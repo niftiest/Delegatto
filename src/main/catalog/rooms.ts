@@ -1,5 +1,5 @@
 import type { Catalog } from './db'
-import type { Room, RoomAuthor, RoomMember, RoomPost } from '../../shared/rooms'
+import type { Room, RoomAuthor, RoomMember, RoomPost, RoomPostHit } from '../../shared/rooms'
 
 /** Group chats in the catalog: rooms, their members, their posts, and deliveries held
  *  while a room is paused. Pure storage; RoomService decides who gets what. */
@@ -128,4 +128,14 @@ export function takeHeld(db: Catalog, roomId: number): Array<{ memberId: number;
     db.prepare('DELETE FROM room_held WHERE member_id IN (SELECT id FROM room_members WHERE room_id = ?)').run(roomId)
     return rows
   })()
+}
+
+/** Posts holding `query` (any case; `%` and `_` mean themselves), newest first. */
+export function searchRoomPosts(db: Catalog, query: string, limit = 20): RoomPostHit[] {
+  const q = query.trim()
+  if (q === '') return []
+  const like = `%${q.replace(/[\\%_]/g, c => `\\${c}`)}%`
+  return db.prepare(`SELECT p.room_id AS roomId, r.name AS roomName, p.id AS postId, p.text, p.ts
+    FROM room_posts p JOIN rooms r ON r.id = p.room_id
+    WHERE p.text LIKE ? ESCAPE '\\' ORDER BY p.id DESC LIMIT ?`).all(like, limit) as RoomPostHit[]
 }

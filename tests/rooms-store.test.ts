@@ -3,8 +3,7 @@ import { openCatalog } from '../src/main/catalog/db'
 import { upsertProject, upsertSession } from '../src/main/catalog/repos'
 import {
   addMember, addPost, createRoom, getRoom, holdDelivery, listMembers, listPosts, listRooms, memberBySession,
-  removeMember, setAgentStreak, setPaused, takeHeld
-} from '../src/main/catalog/rooms'
+  removeMember, setAgentStreak, setPaused, takeHeld, searchRoomPosts } from '../src/main/catalog/rooms'
 import { MIGRATIONS } from '../src/main/catalog/schema'
 
 function seed() {
@@ -75,5 +74,16 @@ describe('group chat rooms in the catalog', () => {
     for (const m of MIGRATIONS) if (m.toVersion > 12) m.apply(db)
     expect(listRooms(db)).toEqual([])
     expect((db.prepare('SELECT COUNT(*) AS n FROM projects').get() as { n: number }).n).toBe(projectsBefore)
+  })
+
+  it('finds posts by what they say, ignoring case, with % and _ taken literally', () => {
+    const { db } = seed()
+    const room = createRoom(db, { name: 'launch', purpose: '', dropDir: null })
+    addPost(db, room, 'user', 'The new logo is in the drop folder', [], 10)
+    addPost(db, room, 'user', 'about 50% done', [], 20)
+    addPost(db, room, 'user', 'about 50 done', [], 30)
+    expect(searchRoomPosts(db, 'LOGO')).toEqual([{ roomId: room, roomName: 'launch', postId: expect.any(Number), text: 'The new logo is in the drop folder', ts: 10 }])
+    expect(searchRoomPosts(db, '50%').map(h => h.text)).toEqual(['about 50% done'])
+    expect(searchRoomPosts(db, '  ')).toEqual([])
   })
 })

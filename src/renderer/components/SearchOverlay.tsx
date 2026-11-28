@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import type { ChannelRow, ChatTitleHit, SearchHit } from '../../shared/types'
 import { groupSearchHits, parseSnippet, relativeTime, resolveChannelName, type SearchResultGroup } from '../lib'
+import type { RoomPostHit, RoomSummary } from '../../shared/rooms'
 
 const MAX_PROJECTS = 6
 const MAX_CHATS = 8
@@ -16,26 +17,47 @@ export function matchingProjects(channels: ChannelRow[], query: string, max = MA
   return channels.filter(c => resolveChannelName(c.meta, c.cwd, c.dirName).toLowerCase().includes(q)).slice(0, max)
 }
 
+/** Where `query` is in `text`, around its first match, split for highlighting. */
+export function markedExcerpt(text: string, query: string, around = 60): Array<{ text: string; marked: boolean }> {
+  const q = query.trim().toLowerCase()
+  const at = q === '' ? -1 : text.toLowerCase().indexOf(q)
+  if (at < 0) return [{ text: text.slice(0, around * 2), marked: false }]
+  const start = Math.max(0, at - around)
+  const end = Math.min(text.length, at + q.length + around)
+  return [
+    { text: (start > 0 ? '…' : '') + text.slice(start, at), marked: false },
+    { text: text.slice(at, at + q.length), marked: true },
+    { text: text.slice(at + q.length, end) + (end < text.length ? '…' : ''), marked: false }
+  ].filter(seg => seg.text.length > 0)
+}
+
 /** One row the arrow keys can land on, in the order the window shows them. */
 type Row =
   | { kind: 'project'; channel: ChannelRow }
+  | { kind: 'room'; room: RoomSummary }
   | { kind: 'chat'; chat: ChatTitleHit }
   | { kind: 'hit'; group: number; hit: number }
+  | { kind: 'roomHit'; hit: RoomPostHit }
 
 /** Ctrl/Cmd+K: search everything. "Projects / Chats" on top match by name and just open them;
  *  "Chat history" below matches what was said, and goes to that message in its chat. Snippets
  *  are rendered as React text nodes via parseSnippet, never as raw HTML, so untrusted message
  *  text can't inject markup. */
-export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
+export function SearchOverlay({ channels, onClose, onOpen, onOpenProject, onOpenRoom = () => {} }: {
   channels: ChannelRow[]
   onClose: () => void
   /** Opens a chat; with `jump`, at that message. */
   onOpen: (sessionPk: number, projectDir: string, jump: SearchJump | null) => void
   onOpenProject: (channel: ChannelRow) => void
+  /** Opens a group chat; with `postId`, at that post. */
+  onOpenRoom?: (roomId: number, postId: number | null) => void
 }) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<SearchHit[]>([])
   const [chats, setChats] = useState<ChatTitleHit[]>([])
+  const [rooms, setRooms] = useState<RoomSummary[]>([])
+  const [roomHits, setRoomHits] = useState<RoomPostHit[]>([])
+  useEffect(() => { void api.listRooms().then(setRooms).catch(() => {}) }, [])
   const [loading, setLoading] = useState(false)
   const [active, setActive] = useState(0)
   const reqId = useRef(0)
@@ -50,24 +72,30 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
   }, [channels])
 
   const projects = useMemo(() => matchingProjects(channels, query), [channels, query])
+  const namedRooms = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/^#/, '')
+    return q === '' ? [] : rooms.filter(r => r.name.toLowerCase().includes(q)).slice(0, MAX_PROJECTS)
+  }, [rooms, query])
   const groups = useMemo(() => groupSearchHits(hits, channelsByDir), [hits, channelsByDir])
   const rows = useMemo((): Row[] => [
     ...projects.map(channel => ({ kind: 'project' as const, channel })),
+    ...namedRooms.map(room => ({ kind: 'room' as const, room })),
     ...chats.map(chat => ({ kind: 'chat' as const, chat })),
-    ...groups.flatMap((g, gi) => g.hits.map((_, hi) => ({ kind: 'hit' as const, group: gi, hit: hi })))
-  ], [projects, chats, groups])
+    ...groups.flatMap((g, gi) => g.hits.map((_, hi) => ({ kind: 'hit' as const, group: gi, hit: hi }))),
+    ...roomHits.map(hit => ({ kind: 'roomHit' as const, hit }))
+  ], [projects, namedRooms, chats, groups, roomHits])
 
   // Debounced query; drop stale responses so an older query can't overwrite a newer one's results.
   useEffect(() => {
     const q = query.trim()
-    if (q === '') { setHits([]); setChats([]); setLoading(false); return }
+    if (q === '') { setHits([]); setChats([]); setRoomHits([]); setLoading(false); return }
     const id = ++reqId.current
     setLoading(true)
     const t = setTimeout(() => {
-      void Promise.all([api.search(q), api.searchChats(q).catch(() => [])]).then(([found, titled]) => {
+      void Promise.all([api.search(q), api.searchChats(q).catch(() => []), api.searchRooms(q).catch(() => [])]).then(([found, titled, posted]) => {
         if (id !== reqId.current) return // superseded
-        setHits(found); setChats(titled.slice(0, MAX_CHATS)); setActive(0); setLoading(false)
-      }).catch(() => { if (id === reqId.current) { setHits([]); setChats([]); setLoading(false) } })
+        setHits(found); setChats(titled.slice(0, MAX_CHATS)); setRoomHits(posted ?? []); setActive(0); setLoading(false)
+      }).catch(() => { if (id === reqId.current) { setHits([]); setChats([]); setRoomHits([]); setLoading(false) } })
     }, 150)
     return () => clearTimeout(t)
   }, [query])
@@ -75,6 +103,8 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
   function openRow(row: Row | undefined) {
     if (row === undefined) return
     if (row.kind === 'project') { onOpenProject(row.channel); return }
+    if (row.kind === 'room') { onOpenRoom(row.room.id, null); return }
+    if (row.kind === 'roomHit') { onOpenRoom(row.hit.roomId, row.hit.postId); return }
     if (row.kind === 'chat') { onOpen(row.chat.sessionPk, row.chat.projectDir, null); return }
     const g = groups[row.group]
     const h = g?.hits[row.hit]
@@ -95,7 +125,13 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
   }, [active])
 
   const isActive = (i: number): boolean => i === active
-  const named = projects.length + chats.length
+  const named = projects.length + namedRooms.length + chats.length
+  const matches = hits.length + roomHits.length
+  const roomGroups: Array<{ roomId: number; name: string; hits: RoomPostHit[] }> = []
+  for (const h of roomHits) {
+    const g = roomGroups.find(x => x.roomId === h.roomId)
+    if (g !== undefined) g.hits.push(h); else roomGroups.push({ roomId: h.roomId, name: h.roomName, hits: [h] })
+  }
   const nothing = query.trim() !== '' && !loading && rows.length === 0
 
   // Keys are handled once, on the window: the box and the list both sit inside it.
@@ -123,8 +159,19 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
                   )}
                 </div>
               ))}
-              {chats.map((chat, k) => {
+              {namedRooms.map((r, k) => {
                 const i = projects.length + k
+                return (
+                  <div key={`r${r.id}`} className={isActive(i) ? 'search-hit search-name active' : 'search-hit search-name'}
+                    role="option" aria-selected={isActive(i)} onClick={() => onOpenRoom(r.id, null)} onMouseEnter={() => setActive(i)}>
+                    <span className="search-name-kind">Group chat</span>
+                    <span className="search-snippet">#{r.name}</span>
+                    <span className="search-name-note">{r.memberCount} member{r.memberCount === 1 ? '' : 's'}</span>
+                  </div>
+                )
+              })}
+              {chats.map((chat, k) => {
+                const i = projects.length + namedRooms.length + k
                 const project = channelsByDir.get(chat.projectDir)
                 return (
                   <div key={`c${chat.sessionPk}`} className={isActive(i) ? 'search-hit search-name active' : 'search-hit search-name'}
@@ -138,13 +185,30 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
               })}
             </div>
           )}
-          {hits.length > 0 && (
+          {matches > 0 && (
             <div className="search-section">
-              <div className="search-section-head">Chat history <span className="search-count">{hits.length} match{hits.length === 1 ? '' : 'es'}</span></div>
+              <div className="search-section-head">Chat history <span className="search-count">{matches} match{matches === 1 ? '' : 'es'}</span></div>
               {groups.map((g, gi) => (
                 <SearchGroup key={g.sessionPk} group={g} first={named + groups.slice(0, gi).reduce((n, x) => n + x.hits.length, 0)}
                   active={active} onHover={setActive}
                   onPick={h => onOpen(g.sessionPk, g.projectDir, h.uuid === null ? null : { uuid: h.uuid, seq: h.seq })} />
+              ))}
+              {roomGroups.map(g => (
+                <div key={`rg${g.roomId}`} className="search-group">
+                  <div className="search-group-head">#{g.name}</div>
+                  {g.hits.map(h => {
+                    const row = named + hits.length + roomHits.indexOf(h)
+                    return (
+                      <div key={h.postId} className={isActive(row) ? 'search-hit active' : 'search-hit'} role="option" aria-selected={isActive(row)}
+                        title="Go to this post" onClick={() => onOpenRoom(h.roomId, h.postId)} onMouseEnter={() => setActive(row)}>
+                        <span className="search-snippet">
+                          {markedExcerpt(h.text, query).map((seg, i) => seg.marked ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>)}
+                        </span>
+                        <time className="search-hit-time">{relativeTime(new Date(h.ts).toISOString())}</time>
+                      </div>
+                    )
+                  })}
+                </div>
               ))}
             </div>
           )}

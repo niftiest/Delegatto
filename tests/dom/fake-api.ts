@@ -41,6 +41,7 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   postToRoom: () => undefined,
   pauseRoom: () => undefined,
   resumeRoom: () => undefined,
+  searchRooms: () => [],
   syncIncoming: () => [],
   syncStatus: () => SYNC_OFF,
   syncChatInfo: () => ({ synced: false, elsewhere: null, conflict: null, pendingSecrets: 0, codeNote: null }),

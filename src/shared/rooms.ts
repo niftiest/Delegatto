@@ -45,6 +45,9 @@ export type RoomPost = {
   delivered: number[]
 }
 
+/** A post that matched a search. */
+export type RoomPostHit = { roomId: number; roomName: string; postId: number; text: string; ts: number }
+
 /** A room as the chat list shows it. */
 export type RoomSummary = Room & { memberCount: number }
 

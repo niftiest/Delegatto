@@ -66,3 +66,24 @@ describe('searching everything', () => {
     expect(onOpen).toHaveBeenCalledWith(22, ledger.dirName, { uuid: 'msg-40', seq: 40 })
   })
 })
+
+describe('searching group chats', () => {
+  const launch = { id: 5, name: 'launch', purpose: '', dropDir: null, paused: false, agentStreak: 0, membersVersion: 1, createdAt: 0, memberCount: 2 }
+  it('lists a group chat by name, and its posts under #name, each opening the room', async () => {
+    fake.override({
+      search: () => Promise.resolve([]), searchChats: () => Promise.resolve([]),
+      listRooms: () => Promise.resolve([launch]),
+      searchRooms: () => Promise.resolve([{ roomId: 5, roomName: 'launch', postId: 7, text: 'the launch plan is ready', ts: 0 }])
+    })
+    const onOpenRoom = vi.fn()
+    await renderSettled(<SearchOverlay channels={[plant]} onClose={() => {}} onOpen={() => {}} onOpenProject={() => {}} onOpenRoom={onOpenRoom} />)
+    await typeQuery('lau')
+    const named = screen.getAllByRole('option').find(o => o.textContent?.startsWith('Group chat'))
+    expect(named?.textContent).toContain('#launch')
+    fireEvent.click(named!)
+    expect(onOpenRoom).toHaveBeenLastCalledWith(5, null)
+    expect(screen.getByText('#launch', { selector: '.search-group-head' })).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('option').find(o => o.textContent?.includes('plan is ready'))!)
+    expect(onOpenRoom).toHaveBeenLastCalledWith(5, 7)
+  })
+})

@@ -1,5 +1,5 @@
 import type { PlanUsage } from './plan-usage'
-import type { RoomMemberView, RoomPost, RoomSummary } from './rooms'
+import type { RoomMemberView, RoomPost, RoomPostHit, RoomSummary } from './rooms'
 import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-types'
 import type { FolderTrust, ShellRun } from './shell-run-types'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from './project-memory-types'
@@ -47,6 +47,7 @@ export const ENGINE_IPC = {
   pauseRoom: 'rooms:pause',
   resumeRoom: 'rooms:resume',
   roomChanged: 'rooms:changed',
+  searchRooms: 'rooms:search',
   /** push: the same, when it changes. */
   planUsageChanged: 'engine:planUsageChanged',
   killEngine: 'engine:kill',
@@ -296,6 +297,8 @@ export type EngineApi = {
   postToRoom(roomId: number, text: string): Promise<void>
   pauseRoom(roomId: number): Promise<void>
   resumeRoom(roomId: number): Promise<void>
+  /** Group chat posts that say `query`, newest first. */
+  searchRooms(query: string): Promise<RoomPostHit[]>
   /** A room's posts, members or state changed. */
   onRoomChanged(cb: (roomId: number) => void): () => void
   /** Gracefully stop the engine with this pid; resolves true if one was found. */

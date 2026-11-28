@@ -14,8 +14,10 @@ function tagAtCursor(text: string, cursor: number): { start: number; prefix: str
 const timeOf = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
 /** A group chat: the user and Claude agents, each working in its own project, in one conversation. */
-export function RoomView({ roomId, channels, onOpenChat }: {
+export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
   roomId: number
+  /** A post to bring into view, picked in search. */
+  focusPostId?: number | null
   channels: ChannelRow[]
   /** Opens a member's own chat. */
   onOpenChat: (sessionPk: number, projectId: number) => void
@@ -59,7 +61,12 @@ export function RoomView({ roomId, channels, onOpenChat }: {
     return () => { live = false; off() }
   }, [memberPks])
 
-  useEffect(() => { endRef.current?.scrollIntoView?.({ block: 'end' }) }, [posts.length])
+  useEffect(() => {
+    if (posts.length === 0) return
+    const target = focusPostId === null ? null : document.querySelector(`.room-post[data-post="${focusPostId}"]`)
+    if (target !== null) target.scrollIntoView?.({ block: 'center' })
+    else endRef.current?.scrollIntoView?.({ block: 'end' })
+  }, [posts.length, focusPostId])
   useEffect(() => { boxRef.current?.focus() }, [roomId])
 
   const byId = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
@@ -124,7 +131,7 @@ export function RoomView({ roomId, channels, onOpenChat }: {
           const projectName = project !== undefined ? resolveChannelName(project.meta, project.cwd, project.dirName) : from?.projectName
           const to = p.delivered.map(id => byId.get(id)).filter(m => m !== undefined).map(m => '@' + m.tag)
           return (
-            <div key={p.id} className={`room-post${p.author === 'system' ? ' room-post-system' : ''}${p.author === 'user' ? ' room-post-user' : ''}`}>
+            <div key={p.id} data-post={p.id} className={`room-post${p.id === focusPostId ? ' room-post-found' : ''}${p.author === 'system' ? ' room-post-system' : ''}${p.author === 'user' ? ' room-post-user' : ''}`}>
               {project !== undefined && projectName !== undefined
                 ? <ChannelAvatar icon={resolveChannelIcon(project.meta, projectName)} />
                 : <span className="ch-avatar room-avatar" aria-hidden="true">{p.author === 'user' ? 'You' : 'D'}</span>}

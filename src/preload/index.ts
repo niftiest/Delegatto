@@ -138,6 +138,7 @@ const api: DelegattoApi & EngineApi = {
   postToRoom: (roomId, text) => ipcRenderer.invoke(ENGINE_IPC.postToRoom, roomId, text),
   pauseRoom: roomId => ipcRenderer.invoke(ENGINE_IPC.pauseRoom, roomId),
   resumeRoom: roomId => ipcRenderer.invoke(ENGINE_IPC.resumeRoom, roomId),
+  searchRooms: query => ipcRenderer.invoke(ENGINE_IPC.searchRooms, query),
   onRoomChanged: cb => {
     const listener = (_e: IpcRendererEvent, roomId: number): void => cb(roomId)
     ipcRenderer.on(ENGINE_IPC.roomChanged, listener)

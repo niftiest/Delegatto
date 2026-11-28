@@ -87,6 +87,9 @@ export function App() {
   // Group chats: the list, and the one shown in place of a chat, if any.
   const [rooms, setRooms] = useState<RoomSummary[]>([])
   const [roomId, setRoomId] = useState<number | null>(null)
+  /** A post to show in the open room, picked in search. */
+  const [roomPost, setRoomPost] = useState<number | null>(null)
+  const openRoom = (id: number, postId: number | null = null): void => { setRoomPost(postId); setRoomId(id) }
   const [newRoomOpen, setNewRoomOpen] = useState(false)
   useEffect(() => {
     const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
@@ -728,7 +731,7 @@ export function App() {
             onManageMemory={setMemoryChannel}
             onOpenManage={() => setManageOpen(true)} onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
             onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={roomId !== null ? null : project?.id ?? null} width={navWidth}
-            rooms={rooms} selectedRoomId={roomId} onSelectRoom={setRoomId} onNewRoom={() => setNewRoomOpen(true)}
+            rooms={rooms} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
             unread={unread} remote={remoteProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
             onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
@@ -784,7 +787,7 @@ export function App() {
             onDismiss={() => setDismissedPerms(prev => new Set(prev).add(blocked.req.id))} />
         )}
         {roomId !== null && (
-          <RoomView key={roomId} roomId={roomId} channels={channels}
+          <RoomView key={roomId} roomId={roomId} channels={channels} focusPostId={roomPost}
             onOpenChat={(pk, projectId) => {
               const c = channels.find(x => x.id === projectId)
               if (c !== undefined) void openSearchResult(pk, c.dirName).then(focusComposer)
@@ -875,7 +878,7 @@ export function App() {
       )}
       {newRoomOpen && (
         <NewRoomDialog channels={channels} onCancel={() => setNewRoomOpen(false)}
-          onCreated={id => { setNewRoomOpen(false); void api.listRooms().then(setRooms); setRoomId(id) }} />
+          onCreated={id => { setNewRoomOpen(false); void api.listRooms().then(setRooms); openRoom(id) }} />
       )}
       {searchOpen && (
         <SearchOverlay
@@ -883,6 +886,7 @@ export function App() {
           onClose={() => setSearchOpen(false)}
           onOpen={(pk, dir, jump) => void openSearchResult(pk, dir, jump).then(focusComposer)}
           onOpenProject={p => { setSearchOpen(false); void openProject(p).then(focusComposer) }}
+          onOpenRoom={(id, postId) => { setSearchOpen(false); setSidebarExpanded(true); openRoom(id, postId) }}
         />
       )}
       {memoryChannel !== null && <MemoryDialog projectId={memoryChannel.id} title={resolveChannelName(memoryChannel.meta, memoryChannel.cwd, memoryChannel.dirName)} onClose={() => setMemoryChannel(null)} />}

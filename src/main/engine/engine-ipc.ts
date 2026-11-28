@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Catalog } from '../catalog/db'
 import { getEngineSessionInfo } from '../catalog/repos'
-import { getRoom, listMembers, listPosts, memberBySession } from '../catalog/rooms'
+import { getRoom, listMembers, listPosts, memberBySession, searchRoomPosts } from '../catalog/rooms'
 import { RoomService } from '../rooms/service'
 import { createRoomsApi } from '../rooms/rooms-api'
 import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
@@ -664,6 +664,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.postToRoom, (_e, roomId: number, text: string) => roomsApi.postToRoom(roomId, text))
   ipcMain.handle(ENGINE_IPC.pauseRoom, (_e, roomId: number) => roomsApi.pauseRoom(roomId))
   ipcMain.handle(ENGINE_IPC.resumeRoom, (_e, roomId: number) => roomsApi.resumeRoom(roomId))
+  ipcMain.handle(ENGINE_IPC.searchRooms, (_e, query: unknown) => (typeof query === 'string' ? searchRoomPosts(db, query) : []))
   const chromeOn = (): boolean => chromeEnabledFor(getSettings(db).chromeIntegration, () => claudeChromeDefault())
   const claudeInfo = new ClaudeInfoService({ claudeBin, chromeEnabled: chromeOn })
   const planUsage = new PlanUsageTracker(join(app.getPath('userData'), 'plan-usage.json'))
@@ -1145,7 +1146,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       lockMonitor.dispose()
       ipcMain.removeHandler(ENGINE_IPC.listEngines)
       ipcMain.removeHandler(ENGINE_IPC.planUsage)
-      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
+      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
       for (const ch of [ENGINE_IPC.loginState, ENGINE_IPC.loginStart, ENGINE_IPC.loginSubmitCode, ENGINE_IPC.loginCancel]) ipcMain.removeHandler(ch)
       login.cancel()
       planStopped = true

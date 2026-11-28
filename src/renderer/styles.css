@@ -1806,3 +1806,4 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .room-member-role { flex:1 1 40%; min-width:0; }
 .room-member-remove { flex:none; padding:4px 9px; }
 .room-member-add { align-self:flex-start; }
+.room-post-found .room-post-text { background:color-mix(in srgb, var(--accent) 18%, transparent); border-radius:4px; }
