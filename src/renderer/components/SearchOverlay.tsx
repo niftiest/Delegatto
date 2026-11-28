@@ -116,6 +116,11 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject }: {
                   <span className="search-name-kind">Project</span>
                   <span className="search-snippet">{resolveChannelName(c.meta, c.cwd, c.dirName)}</span>
                   {c.archived === true && <span className="search-name-note">archived</span>}
+                  {/* The folder tells apart projects with near-identical names. Trimmed from the
+                      left, so the end of the path, the part that differs, stays in view. */}
+                  {c.cwd !== null && c.cwd.length > 0 && (
+                    <span className="search-path" title={c.cwd}><bdi>{c.cwd}</bdi></span>
+                  )}
                 </div>
               ))}
               {chats.map((chat, k) => {

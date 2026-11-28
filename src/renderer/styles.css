@@ -984,6 +984,8 @@ details[open] > .shell-output-summary .shell-output-preview { visibility:hidden;
 .search-section-head .search-count { padding:0; font-weight:400; font-size:11.5px; }
 .search-name-kind { flex:none; width:52px; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--mu); }
 .search-name-note { flex:none; max-width:40%; font-size:11.5px; color:var(--mu); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.search-path { flex:0 1 auto; min-width:0; max-width:55%; font-family:var(--mono); font-size:11px; color:var(--mu); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
+.search-path bdi { direction:ltr; unicode-bidi:isolate; }
 
 /* ── Settings window ── */
 .settings-window { display:flex; width:min(1100px, calc(100vw - 48px)); height:min(900px, calc(100vh - 48px));

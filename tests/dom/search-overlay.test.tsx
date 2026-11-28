@@ -37,8 +37,10 @@ describe('searching everything', () => {
     const sections = document.querySelectorAll('.search-section')
     expect([...sections].map(s => s.querySelector('.search-section-head')?.textContent)).toEqual(['Projects / Chats', 'Chat history 2 matches'])
     expect(within(sections[0] as HTMLElement).getAllByRole('option').map(o => o.textContent)).toEqual([
-      'ProjectPlantPal', 'ProjectPlant ledger', expect.stringContaining('Plant watering schedule')
+      'ProjectPlantPalD:\\GIT\\PlantPal', 'ProjectPlant ledgerD:\\GIT\\LedgerLite', expect.stringContaining('Plant watering schedule')
     ])
+    // Each project shows its folder, to tell apart projects with near-identical names.
+    expect(within(sections[0] as HTMLElement).getAllByRole('option')[1]!.querySelector('.search-path')?.getAttribute('title')).toBe('D:\\GIT\\LedgerLite')
   })
 
   it('opens a project or chat as it is, and goes to the very message from a history match', async () => {
