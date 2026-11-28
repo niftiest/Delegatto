@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 
-export const SCHEMA_VERSION = 12
+export const SCHEMA_VERSION = 13
 
 // The base (v1) schema. Applied unconditionally on every open (see db.ts) --
 // every statement here has been additive-safe (CREATE ... IF NOT EXISTS)
@@ -181,6 +181,46 @@ function addRewoundColumn(db: Database.Database): void {
   if (!cols.some(c => c.name === 'rewound')) db.exec('ALTER TABLE messages ADD COLUMN rewound INTEGER NOT NULL DEFAULT 0')
 }
 
+// v13: group chats ("rooms"): the user and Claude agents, each in its own project folder.
+const MIGRATION_13_ROOMS = `
+CREATE TABLE IF NOT EXISTS rooms (
+  id              INTEGER PRIMARY KEY,
+  name            TEXT NOT NULL,
+  purpose         TEXT NOT NULL DEFAULT '',
+  drop_dir        TEXT,
+  paused          INTEGER NOT NULL DEFAULT 0,
+  agent_streak    INTEGER NOT NULL DEFAULT 0,
+  members_version INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS room_members (
+  id               INTEGER PRIMARY KEY,
+  room_id          INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  project_id       INTEGER NOT NULL,
+  session_pk       INTEGER NOT NULL,
+  tag              TEXT NOT NULL,
+  role             TEXT NOT NULL DEFAULT '',
+  briefed_version  INTEGER NOT NULL DEFAULT 0,
+  last_post_id     INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (room_id, tag)
+);
+CREATE TABLE IF NOT EXISTS room_posts (
+  id             INTEGER PRIMARY KEY,
+  room_id        INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  author_kind    TEXT NOT NULL,
+  author_member  INTEGER,
+  text           TEXT NOT NULL,
+  ts             INTEGER NOT NULL,
+  delivered_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS room_posts_room ON room_posts(room_id, id);
+CREATE TABLE IF NOT EXISTS room_held (
+  member_id INTEGER NOT NULL REFERENCES room_members(id) ON DELETE CASCADE,
+  post_id   INTEGER NOT NULL,
+  PRIMARY KEY (member_id, post_id)
+);
+`
+
 export const MIGRATIONS: Migration[] = [
   { toVersion: 2, apply: db => db.exec(MIGRATION_2_CHANNEL_METADATA) },
   { toVersion: 3, apply: db => db.exec(MIGRATION_3_SETTINGS) },
@@ -197,5 +237,6 @@ export const MIGRATIONS: Migration[] = [
   // Routine resume notes were read as rewinds, hiding messages: a synced chat's, for one, when
   // the other PC's Claude noted its place before they arrived. Chats with anything hidden are
   // read again from the start (an offset past the end reads as rewritten), keeping pins.
-  { toVersion: 12, apply: db => db.exec('UPDATE sessions SET indexed_offset = 9007199254740991, file_size = -1 WHERE id IN (SELECT DISTINCT session_pk FROM messages WHERE rewound = 1)') }
+  { toVersion: 12, apply: db => db.exec('UPDATE sessions SET indexed_offset = 9007199254740991, file_size = -1 WHERE id IN (SELECT DISTINCT session_pk FROM messages WHERE rewound = 1)') },
+  { toVersion: 13, apply: db => db.exec(MIGRATION_13_ROOMS) }
 ]
