@@ -39,6 +39,11 @@ describe('a group chat', () => {
     expect(shown[2]!.classList.contains('room-post-system')).toBe(true)
   })
 
+  it('puts the cursor in the message box once the room has loaded', async () => {
+    await mountRoom()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Message #launch')
+  })
+
   it('posts what was typed on Enter', async () => {
     await mountRoom()
     const box = screen.getByRole('textbox', { name: 'Message #launch' })

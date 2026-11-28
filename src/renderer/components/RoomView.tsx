@@ -23,6 +23,8 @@ export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
   onOpenChat: (sessionPk: number, projectId: number) => void
 }) {
   const [room, setRoom] = useState<Room | null>(null)
+  /** The first load has come back, so a missing room really is gone. */
+  const [loaded, setLoaded] = useState(false)
   const [members, setMembers] = useState<RoomMemberView[]>([])
   const [posts, setPosts] = useState<RoomPost[]>([])
   const [working, setWorking] = useState<ReadonlySet<number>>(new Set())
@@ -39,6 +41,7 @@ export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
       setRoom(rooms.find(r => r.id === roomId) ?? null)
       setMembers(m)
       setPosts(p)
+      setLoaded(true)
     }
     void load()
     const off = api.onRoomChanged(id => { if (id === roomId) void load() })
@@ -67,7 +70,9 @@ export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
     if (target !== null) target.scrollIntoView?.({ block: 'center' })
     else endRef.current?.scrollIntoView?.({ block: 'end' })
   }, [posts.length, focusPostId])
-  useEffect(() => { boxRef.current?.focus() }, [roomId])
+  // The box only exists once the room has loaded.
+  const hasRoom = room !== null
+  useEffect(() => { if (hasRoom) boxRef.current?.focus() }, [roomId, hasRoom])
 
   const byId = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
   const channelOf = (projectId: number): ChannelRow | undefined => channels.find(c => c.id === projectId)
@@ -90,6 +95,7 @@ export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
     void api.postToRoom(roomId, text)
   }
 
+  if (room === null && !loaded) return <div className="room" />
   if (room === null) return <div className="room room-missing"><p className="field-note">This group chat isn’t there anymore.</p></div>
 
   const tagHint = members.length > 0 ? `Tag ${members.map(m => '@' + m.tag).join(', ')} or @all` : 'Tag a member or @all'
