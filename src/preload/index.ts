@@ -129,6 +129,20 @@ const api: DelegattoApi & EngineApi = {
   newChat: (options: NewProjectOptions): Promise<NewChatOutcome> => ipcRenderer.invoke(ENGINE_IPC.newChat, options),
   listEngines: () => ipcRenderer.invoke(ENGINE_IPC.listEngines),
   planUsage: () => ipcRenderer.invoke(ENGINE_IPC.planUsage),
+  listRooms: () => ipcRenderer.invoke(ENGINE_IPC.listRooms),
+  createRoom: input => ipcRenderer.invoke(ENGINE_IPC.createRoom, input),
+  roomMembers: roomId => ipcRenderer.invoke(ENGINE_IPC.roomMembers, roomId),
+  addRoomMember: (roomId, member) => ipcRenderer.invoke(ENGINE_IPC.addRoomMember, roomId, member),
+  removeRoomMember: memberId => ipcRenderer.invoke(ENGINE_IPC.removeRoomMember, memberId),
+  roomPosts: roomId => ipcRenderer.invoke(ENGINE_IPC.roomPosts, roomId),
+  postToRoom: (roomId, text) => ipcRenderer.invoke(ENGINE_IPC.postToRoom, roomId, text),
+  pauseRoom: roomId => ipcRenderer.invoke(ENGINE_IPC.pauseRoom, roomId),
+  resumeRoom: roomId => ipcRenderer.invoke(ENGINE_IPC.resumeRoom, roomId),
+  onRoomChanged: cb => {
+    const listener = (_e: IpcRendererEvent, roomId: number): void => cb(roomId)
+    ipcRenderer.on(ENGINE_IPC.roomChanged, listener)
+    return () => { ipcRenderer.off(ENGINE_IPC.roomChanged, listener) }
+  },
   onPlanUsageChanged: cb => {
     const listener = (_e: unknown, usage: PlanUsage): void => cb(usage)
     ipcRenderer.on(ENGINE_IPC.planUsageChanged, listener)

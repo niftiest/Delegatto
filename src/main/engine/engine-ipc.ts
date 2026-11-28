@@ -8,6 +8,11 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Catalog } from '../catalog/db'
 import { getEngineSessionInfo } from '../catalog/repos'
+import { getRoom, listMembers, listPosts, memberBySession } from '../catalog/rooms'
+import { RoomService } from '../rooms/service'
+import { createRoomsApi } from '../rooms/rooms-api'
+import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
+import { recapFor } from '../rooms/format'
 import { getSettings, updateSettings } from '../catalog/settings'
 import { claudeHome } from '../indexer/discover'
 import { ENGINE_IPC, type RewindMode, type ClearChatOutcome, type EngineImageInput, type NewProjectOptions, type NewChatOutcome } from '../../shared/engine-ipc-contract'
@@ -236,7 +241,12 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     idleReapMs: () => getSettings(db).idleReapMin * 60 * 1000,
     transportFactory: (spec) => new Transport(spec, { claudeBin: claudeBin() }),
     isExternallyLive: isSessionExternallyLive,
-    trustToAttest: cwd => trustToAttest(cwd)
+    trustToAttest: cwd => trustToAttest(cwd),
+    // A group chat member's chat is told about the room tools when it starts.
+    sdkServersFor: sessionKey => {
+      const row = db.prepare('SELECT id FROM sessions WHERE file_path = ?').get(sessionKey) as { id: number } | undefined
+      return row !== undefined && memberBySession(db, row.id) !== null ? [ROOM_TOOL_SERVER] : []
+    }
   })
 
   // Fix 2: without this tick, reapIdle() was never called in production --
@@ -290,6 +300,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     pool,
     makeWatcher: () => new SessionWatcher(),
     bridge,
+    answerMcp: (sessionPk, _server, message) => handleMcp(message, { sessionPk }, roomTools),
     lookupSession: (sessionPk): SessionInfo | null => {
       const info = getEngineSessionInfo(db, sessionPk)
       if (info === null) return null
@@ -602,6 +613,57 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     pool.releaseIdle(info.filePath)
     return { ok: true, cwd: info.cwd, sessionId: outcome.result.sessionId, unchanged: false }
   })
+  // Group chats: Delegatto carries the posts; members post with the room_post tool.
+  const projectRow = db.prepare('SELECT dir_name AS dirName, cwd FROM projects WHERE id = ?')
+  const projectInfo = (id: number): { dirName: string; cwd: string | null } | undefined => projectRow.get(id) as { dirName: string; cwd: string | null } | undefined
+  const rooms = new RoomService({
+    db,
+    send: (pk, text) => { coordinator.send(pk, text) },
+    folderOk: pk => { const info = getEngineSessionInfo(db, pk); return info !== null && info.cwd !== null && existsSync(info.cwd) },
+    notify: roomId => { hub.send(ENGINE_IPC.roomChanged, roomId) },
+    now: () => Date.now(),
+    projectName: id => { const p = projectInfo(id); return p?.cwd != null ? basename(p.cwd) : p?.dirName ?? '?' },
+    cwdOf: id => projectInfo(id)?.cwd ?? null
+  })
+  const roomTools: RoomTools = {
+    post: (pk, text) => {
+      const member = memberBySession(db, pk)
+      if (member === null) return "This chat isn't in a group chat."
+      const wasPaused = getRoom(db, member.roomId)?.paused === true
+      const post = rooms.post(member.roomId, { memberId: member.id }, text)
+      if (post === null) return "That group chat no longer exists."
+      if (wasPaused) return 'Posted. The group chat is paused, so it goes out when the user resumes it.'
+      const tags = listMembers(db, member.roomId).filter(m => post.delivered.includes(m.id)).map(m => '@' + m.tag)
+      return tags.length > 0 ? `Posted. It went to ${tags.join(', ')}.` : 'Posted. Only the user sees it, since no one was tagged.'
+    },
+    recent: (pk, limit) => {
+      const member = memberBySession(db, pk)
+      if (member === null) return "This chat isn't in a group chat."
+      return recapFor(listPosts(db, member.roomId).slice(-limit), listMembers(db, member.roomId), limit)
+    }
+  }
+  const roomsApi = createRoomsApi({
+    db,
+    service: rooms,
+    startChat: projectId => {
+      const cwd = projectInfo(projectId)?.cwd ?? null
+      if (cwd === null) return { ok: false, error: "That project's folder isn't known." }
+      if (!isFolderTrusted(cwd)) return { ok: false, error: `${basename(cwd)} hasn't been trusted yet; open a chat there first.` }
+      const outcome = startNewChat({ db, makeSessionId: () => randomUUID(), cwdExists, claudeHomeDir: claudeHome() }, { cwd, skipPermissions: false })
+      return outcome.ok ? { ok: true, sessionPk: outcome.result.sessionPk } : { ok: false, error: outcome.error }
+    },
+    folderOk: cwd => existsSync(cwd),
+    restartChat: pk => { const info = getEngineSessionInfo(db, pk); if (info !== null) pool.restartForReload(info.filePath) }
+  })
+  ipcMain.handle(ENGINE_IPC.listRooms, () => roomsApi.listRooms())
+  ipcMain.handle(ENGINE_IPC.createRoom, (_e, input: Parameters<typeof roomsApi.createRoom>[0]) => roomsApi.createRoom(input))
+  ipcMain.handle(ENGINE_IPC.roomMembers, (_e, roomId: number) => roomsApi.roomMembers(roomId))
+  ipcMain.handle(ENGINE_IPC.addRoomMember, (_e, roomId: number, m: Parameters<typeof roomsApi.addRoomMember>[1]) => roomsApi.addRoomMember(roomId, m))
+  ipcMain.handle(ENGINE_IPC.removeRoomMember, (_e, memberId: number) => roomsApi.removeRoomMember(memberId))
+  ipcMain.handle(ENGINE_IPC.roomPosts, (_e, roomId: number) => roomsApi.roomPosts(roomId))
+  ipcMain.handle(ENGINE_IPC.postToRoom, (_e, roomId: number, text: string) => roomsApi.postToRoom(roomId, text))
+  ipcMain.handle(ENGINE_IPC.pauseRoom, (_e, roomId: number) => roomsApi.pauseRoom(roomId))
+  ipcMain.handle(ENGINE_IPC.resumeRoom, (_e, roomId: number) => roomsApi.resumeRoom(roomId))
   const chromeOn = (): boolean => chromeEnabledFor(getSettings(db).chromeIntegration, () => claudeChromeDefault())
   const claudeInfo = new ClaudeInfoService({ claudeBin, chromeEnabled: chromeOn })
   const planUsage = new PlanUsageTracker(join(app.getPath('userData'), 'plan-usage.json'))
@@ -1083,6 +1145,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       lockMonitor.dispose()
       ipcMain.removeHandler(ENGINE_IPC.listEngines)
       ipcMain.removeHandler(ENGINE_IPC.planUsage)
+      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
       for (const ch of [ENGINE_IPC.loginState, ENGINE_IPC.loginStart, ENGINE_IPC.loginSubmitCode, ENGINE_IPC.loginCancel]) ipcMain.removeHandler(ch)
       login.cancel()
       planStopped = true

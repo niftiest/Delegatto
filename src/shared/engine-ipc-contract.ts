@@ -1,4 +1,5 @@
 import type { PlanUsage } from './plan-usage'
+import type { Room, RoomMemberView, RoomPost } from './rooms'
 import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-types'
 import type { FolderTrust, ShellRun } from './shell-run-types'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from './project-memory-types'
@@ -36,6 +37,16 @@ export const ENGINE_IPC = {
   listEngines: 'engine:list',
   /** invoke: what's known of the account's plan and how much of it is used. */
   planUsage: 'engine:planUsage',
+  listRooms: 'rooms:list',
+  createRoom: 'rooms:create',
+  roomMembers: 'rooms:members',
+  addRoomMember: 'rooms:addMember',
+  removeRoomMember: 'rooms:removeMember',
+  roomPosts: 'rooms:posts',
+  postToRoom: 'rooms:post',
+  pauseRoom: 'rooms:pause',
+  resumeRoom: 'rooms:resume',
+  roomChanged: 'rooms:changed',
   /** push: the same, when it changes. */
   planUsageChanged: 'engine:planUsageChanged',
   killEngine: 'engine:kill',
@@ -275,6 +286,18 @@ export type EngineApi = {
   listEngines(): Promise<EngineSnapshot[]>
   planUsage(): Promise<PlanUsage>
   onPlanUsageChanged(cb: (usage: PlanUsage) => void): () => void
+  /** Group chats: the user and Claude agents, each in its own project folder. */
+  listRooms(): Promise<Room[]>
+  createRoom(input: { name: string; purpose: string; dropDir: string | null; members: Array<{ projectId: number; tag: string; role: string }> }): Promise<{ ok: true; roomId: number } | { ok: false; error: string }>
+  roomMembers(roomId: number): Promise<RoomMemberView[]>
+  addRoomMember(roomId: number, member: { projectId: number; tag: string; role: string }): Promise<{ ok: true; memberId: number } | { ok: false; error: string }>
+  removeRoomMember(memberId: number): Promise<void>
+  roomPosts(roomId: number): Promise<RoomPost[]>
+  postToRoom(roomId: number, text: string): Promise<void>
+  pauseRoom(roomId: number): Promise<void>
+  resumeRoom(roomId: number): Promise<void>
+  /** A room's posts, members or state changed. */
+  onRoomChanged(cb: (roomId: number) => void): () => void
   /** Gracefully stop the engine with this pid; resolves true if one was found. */
   killEngine(pid: number): Promise<boolean>
   /** Opens a native "choose a folder" dialog for the New-Chat working
