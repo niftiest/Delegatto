@@ -638,6 +638,11 @@ export class EngineCoordinator {
   }
 
   private askPermission(sessionKey: string, requestId: string, args: Record<string, unknown>): void {
+    // The group chat tools only post to, or read, the user's own room: never worth a prompt.
+    if (args.tool_name === 'mcp__delegatto__room_post' || args.tool_name === 'mcp__delegatto__room_recent') {
+      this.deps.pool.respond?.(sessionKey, requestId, { behavior: 'allow', updatedInput: args.input ?? {} })
+      return
+    }
     const { id, answer } = this.deps.bridge.handleRequest(args, sessionKey)
     const key = `${sessionKey}\0${requestId}`
     this.asked.set(key, id)

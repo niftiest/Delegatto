@@ -778,6 +778,19 @@ describe('EngineCoordinator -- permission requests from Claude Code', () => {
     expect(answered(pool)).toEqual([])
   })
 
+  it('lets the group chat tools run without asking, as they only post to the user\'s own room', () => {
+    const { coordinator, pool, bridge } = makeCoordinator()
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', { kind: 'permissionAsked', requestId: 'r1', args: { tool_name: 'mcp__delegatto__room_post', input: { message: 'hi' } } })
+    pool.emit('session-1', { kind: 'permissionAsked', requestId: 'r2', args: { tool_name: 'mcp__delegatto__room_recent', input: {} } })
+    pool.emit('session-1', asked('r3', 'mcp__delegatto__approve'))
+    expect(answered(pool)).toEqual([
+      { requestId: 'r1', response: { behavior: 'allow', updatedInput: { message: 'hi' } } },
+      { requestId: 'r2', response: { behavior: 'allow', updatedInput: {} } }
+    ])
+    expect(bridge.handled).toHaveLength(1)
+  })
+
   it('takes back every card of a process that exits, and only that chat', () => {
     const other: SessionInfo = { ...SESSION, sessionPk: 2, sessionKey: 'session-2', filePath: 'C:\\proj\\.claude\\session-2.jsonl' }
     const { coordinator, pool, bridge } = makeCoordinator({ lookupSession: makeLookup(SESSION, other) })
