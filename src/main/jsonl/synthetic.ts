@@ -46,9 +46,15 @@ export function bashEcho(text: string): string | null {
   return input === null ? null : `!${input.trim()}`
 }
 
+/** A group chat post Delegatto delivered into a member's chat, or null. */
+export function roomMessage(text: string): { room: string; from: string; body: string } | null {
+  const m = /^<room-message room="([^"]*)" from="([^"]*)">\r?\n([\s\S]*?)\r?\n<\/room-message>/.exec(text.trimStart())
+  return m === null ? null : { room: m[1]!, from: m[2]!, body: m[3]! }
+}
+
 /** The text a human would recognise from a stored row, for chat-list previews,
  *  titles and search. Empty for rows that aren't part of the conversation. */
 export function displayText(flags: SyntheticFlags, text: string): string {
   if (flags.isMeta === true || flags.isCompactSummary === true) return ''
-  return commandEcho(text) ?? bashEcho(text) ?? commandOutput(text) ?? text
+  return roomMessage(text)?.body ?? commandEcho(text) ?? bashEcho(text) ?? commandOutput(text) ?? text
 }

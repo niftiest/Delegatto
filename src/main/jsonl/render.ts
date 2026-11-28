@@ -1,6 +1,6 @@
 import { blocksOf, type LocalCommandRow } from './parse'
 import type { MessageRow } from './rows'
-import { bashEcho, commandEcho, commandOutput, COMPACT_LABEL } from './synthetic'
+import { bashEcho, commandEcho, commandOutput, COMPACT_LABEL, roomMessage } from './synthetic'
 import type { RenderItem, ToolResult } from '../../shared/types'
 
 function resultText(content: unknown): string {
@@ -131,6 +131,11 @@ export function buildRenderItems(rows: Array<MessageRow | LocalCommandRow>, emit
           // Anything else Claude Code writes in Claude's place: a failed API call, a limit.
           if (role === 'assistant' && (model === SYNTHETIC_MODEL || row.isApiErrorMessage === true)) {
             items.push({ kind: 'notice', uuid: row.uuid, ts, text, label: text.split('\n')[0]!.slice(0, 160) })
+            break
+          }
+          const fromRoom = role === 'user' ? roomMessage(text) : null
+          if (fromRoom !== null) {
+            items.push({ kind: 'notice', uuid: row.uuid, ts, text: fromRoom.body, label: `From ${fromRoom.room} · ${fromRoom.from}` })
             break
           }
           const command = role === 'user' ? commandItem(row.uuid, ts, text) : null
