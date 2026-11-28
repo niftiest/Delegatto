@@ -12,6 +12,9 @@ import { Resizer } from './components/Resizer'
 import { IndexProgress } from './components/IndexProgress'
 import { ArchivedNotice, archivedNotice, readArchivedSeen, writeArchivedSeen } from './components/ArchivedNotice'
 import { NewChatDialog } from './components/NewChatDialog'
+import { NewRoomDialog } from './components/NewRoomDialog'
+import { RoomView } from './components/RoomView'
+import type { RoomSummary } from '../shared/rooms'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
 import { BlockedBanner } from './components/BlockedBanner'
@@ -81,6 +84,15 @@ export function App() {
   const [railSlot, setRailSlot] = useState<HTMLElement | null>(null)
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem('cc.blade.collapsed') === 'true')
   const [newChatOpen, setNewChatOpen] = useState(false)
+  // Group chats: the list, and the one shown in place of a chat, if any.
+  const [rooms, setRooms] = useState<RoomSummary[]>([])
+  const [roomId, setRoomId] = useState<number | null>(null)
+  const [newRoomOpen, setNewRoomOpen] = useState(false)
+  useEffect(() => {
+    const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
+    load()
+    return api.onRoomChanged(load)
+  }, [])
   // A folder to start in: only from an empty project's own New chat button.
   const [newChatCwd, setNewChatCwd] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -325,6 +337,7 @@ export function App() {
   // promise then settles when that first load has.
   function openSession(next: SessionSummary): Promise<void> {
     ++navReqId.current
+    setRoomId(null)
     setSession(next)
     const pane = paneRef.current
     if (pane !== null) return pane.openSession(next)
@@ -339,6 +352,7 @@ export function App() {
 
   async function openProject(next: ChannelRow) {
     const reqId = ++navReqId.current
+    setRoomId(null)
     paneRef.current?.supersede()
     setProject(next)
     // Opening a channel reads it: clear any unread glow it carried.
@@ -688,7 +702,7 @@ export function App() {
     rail.setExpanded(open)
     window.localStorage.setItem('cc.ui.rail', open ? '1' : '0')
   }
-  const chatOpen = session !== null && project !== null
+  const chatOpen = session !== null && project !== null && roomId === null
 
   return (
     <div className="shell" data-density={settings?.density ?? 'comfortable'} data-nav-density={settings?.navDensity ?? 'comfortable'}>
@@ -713,7 +727,8 @@ export function App() {
           <Nav onShowInExplorer={c => { void api.showProjectFolder(c.id).then(r => { if (!r.ok) noticeOpenChat(r.error) }) }}
             onManageMemory={setMemoryChannel}
             onOpenManage={() => setManageOpen(true)} onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
-            onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={project?.id ?? null} width={navWidth}
+            onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={roomId !== null ? null : project?.id ?? null} width={navWidth}
+            rooms={rooms} selectedRoomId={roomId} onSelectRoom={setRoomId} onNewRoom={() => setNewRoomOpen(true)}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
             unread={unread} remote={remoteProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
             onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
@@ -768,7 +783,14 @@ export function App() {
             onDeny={() => onResolvePermission(blocked.sessionPk, blocked.req.id, 'deny', undefined, 'Denied by user')}
             onDismiss={() => setDismissedPerms(prev => new Set(prev).add(blocked.req.id))} />
         )}
-        {chatOpen
+        {roomId !== null && (
+          <RoomView key={roomId} roomId={roomId} channels={channels}
+            onOpenChat={(pk, projectId) => {
+              const c = channels.find(x => x.id === projectId)
+              if (c !== undefined) void openSearchResult(pk, c.dirName).then(focusComposer)
+            }} />
+        )}
+        {roomId !== null ? null : chatOpen
           ? <ChatPane ref={paneRef} session={session} project={project} sessions={sessions}
               data={data} rail={rail} sync={paneSync} railSlot={railSlot} hidden={manageOpen}
               variant="main" focused={true} onFocus={() => {}}
@@ -850,6 +872,10 @@ export function App() {
           onCreate={createChat}
           onOpenProject={openLinkedProject}
         />
+      )}
+      {newRoomOpen && (
+        <NewRoomDialog channels={channels} onCancel={() => setNewRoomOpen(false)}
+          onCreated={id => { setNewRoomOpen(false); void api.listRooms().then(setRooms); setRoomId(id) }} />
       )}
       {searchOpen && (
         <SearchOverlay

@@ -45,6 +45,9 @@ export type RoomPost = {
   delivered: number[]
 }
 
+/** A room as the chat list shows it. */
+export type RoomSummary = Room & { memberCount: number }
+
 /** A member as the window shows it. */
 export type RoomMemberView = RoomMember & { projectName: string; cwd: string | null }
 

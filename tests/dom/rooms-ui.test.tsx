@@ -1,0 +1,81 @@
+// @vitest-environment happy-dom
+import { describe, it, expect } from 'vitest'
+import { fireEvent, screen } from '@testing-library/react'
+import { fake } from './fake-api'
+import { channel, flush, renderSettled } from './render'
+import { RoomView } from '../../src/renderer/components/RoomView'
+import { NewRoomDialog } from '../../src/renderer/components/NewRoomDialog'
+import type { Room, RoomMemberView, RoomPost } from '../../src/shared/rooms'
+
+const brand = channel(1, 'brand')
+const site = channel(2, 'site')
+const room = (paused = false): Room => ({ id: 5, name: 'launch', purpose: 'Ship the site', dropDir: null, paused, agentStreak: 0, membersVersion: 1, createdAt: 0 })
+const member = (id: number, projectId: number, tag: string, role: string): RoomMemberView => ({
+  id, roomId: 5, projectId, sessionPk: 100 + id, tag, role, briefedVersion: 1, lastPostId: 0, projectName: tag === 'designer' ? 'brand' : 'site', cwd: null
+})
+const members = [member(1, 1, 'designer', 'logos'), member(2, 2, 'webdev', 'the site')]
+const posts: RoomPost[] = [
+  { id: 1, roomId: 5, author: 'user', text: '@designer make a logo', ts: 1000, delivered: [1] },
+  { id: 2, roomId: 5, author: { memberId: 1 }, text: 'On it', ts: 2000, delivered: [] },
+  { id: 3, roomId: 5, author: 'system', text: 'No one here is tagged @copy.', ts: 3000, delivered: [] }
+]
+
+async function mountRoom(paused = false) {
+  fake.override({
+    listRooms: () => Promise.resolve([{ ...room(paused), memberCount: 2 }]),
+    roomMembers: () => Promise.resolve(members),
+    roomPosts: () => Promise.resolve(posts)
+  })
+  await renderSettled(<RoomView roomId={5} channels={[brand, site]} onOpenChat={() => {}} />)
+}
+
+describe('a group chat', () => {
+  it('shows the posts in order, and who each one went to', async () => {
+    await mountRoom()
+    const shown = [...document.querySelectorAll('.room-post')]
+    expect(shown.map(p => p.querySelector('.room-post-text')?.textContent)).toEqual(['@designer make a logo', 'On it', 'No one here is tagged @copy.'])
+    expect(shown[0]!.querySelector('.room-post-to')?.textContent).toBe('→ @designer')
+    expect(shown[1]!.querySelector('.room-post-author')?.textContent).toContain('@designer')
+    expect(shown[2]!.classList.contains('room-post-system')).toBe(true)
+  })
+
+  it('posts what was typed on Enter', async () => {
+    await mountRoom()
+    const box = screen.getByRole('textbox', { name: 'Message #launch' })
+    fireEvent.change(box, { target: { value: 'hi @designer' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await flush()
+    expect(fake.fn('postToRoom')).toHaveBeenCalledWith(5, 'hi @designer')
+  })
+
+  it('says when deliveries are held, and resumes', async () => {
+    await mountRoom(true)
+    expect(screen.getByText('Paused: deliveries are held.')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resume' })[0]!)
+    await flush()
+    expect(fake.fn('resumeRoom')).toHaveBeenCalledWith(5)
+  })
+})
+
+describe('starting a group chat', () => {
+  it('needs two members, and sends their tags in lowercase', async () => {
+    fake.override({ createRoom: () => Promise.resolve({ ok: true, roomId: 9 }) })
+    await renderSettled(<NewRoomDialog channels={[brand, site]} onCancel={() => {}} onCreated={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'launch' } })
+    const create = screen.getByRole('button', { name: 'Create group chat' }) as HTMLButtonElement
+    fireEvent.change(screen.getByLabelText('Member 1 project'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('Member 1 tag'), { target: { value: 'Designer' } })
+    await flush()
+    expect(create.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Member 2 project'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Member 2 tag'), { target: { value: 'WebDev' } })
+    await flush()
+    expect(create.disabled).toBe(false)
+    fireEvent.click(create)
+    await flush()
+    expect(fake.fn('createRoom')).toHaveBeenCalledWith({
+      name: 'launch', purpose: '', dropDir: null,
+      members: [{ projectId: 1, tag: 'designer', role: '' }, { projectId: 2, tag: 'webdev', role: '' }]
+    })
+  })
+})

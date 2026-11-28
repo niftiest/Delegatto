@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { Catalog } from '../catalog/db'
 import { addMember, createRoom, deleteRoom, getMember, listMembers, listPosts, listRooms, removeMember } from '../catalog/rooms'
-import { RESERVED_TAGS, type Room, type RoomMemberView, type RoomPost } from '../../shared/rooms'
+import { RESERVED_TAGS, type RoomMemberView, type RoomPost, type RoomSummary } from '../../shared/rooms'
 import type { RoomService } from './service'
 
 export type NewMember = { projectId: number; tag: string; role: string }
@@ -55,8 +55,8 @@ export function createRoomsApi(deps: RoomsApiDeps) {
   const restartAll = (roomId: number): void => { for (const m of listMembers(db, roomId)) deps.restartChat(m.sessionPk) }
 
   return {
-    listRooms(): Room[] {
-      return listRooms(db)
+    listRooms(): RoomSummary[] {
+      return listRooms(db).map(r => ({ ...r, memberCount: listMembers(db, r.id).length }))
     },
 
     createRoom(input: { name: string; purpose: string; dropDir: string | null; members: NewMember[] }): RoomsResult<{ roomId: number }> {

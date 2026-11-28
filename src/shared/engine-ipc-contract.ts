@@ -1,5 +1,5 @@
 import type { PlanUsage } from './plan-usage'
-import type { Room, RoomMemberView, RoomPost } from './rooms'
+import type { RoomMemberView, RoomPost, RoomSummary } from './rooms'
 import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-types'
 import type { FolderTrust, ShellRun } from './shell-run-types'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from './project-memory-types'
@@ -287,7 +287,7 @@ export type EngineApi = {
   planUsage(): Promise<PlanUsage>
   onPlanUsageChanged(cb: (usage: PlanUsage) => void): () => void
   /** Group chats: the user and Claude agents, each in its own project folder. */
-  listRooms(): Promise<Room[]>
+  listRooms(): Promise<RoomSummary[]>
   createRoom(input: { name: string; purpose: string; dropDir: string | null; members: Array<{ projectId: number; tag: string; role: string }> }): Promise<{ ok: true; roomId: number } | { ok: false; error: string }>
   roomMembers(roomId: number): Promise<RoomMemberView[]>
   addRoomMember(roomId: number, member: { projectId: number; tag: string; role: string }): Promise<{ ok: true; memberId: number } | { ok: false; error: string }>

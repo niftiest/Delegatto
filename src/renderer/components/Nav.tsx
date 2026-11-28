@@ -10,6 +10,44 @@ import { GroupedNav } from './GroupedNav'
 import { UsageFooter } from './UsageFooter'
 import { useFollowSelected, useRevealChannel } from './useRevealChannel'
 import { ChannelContextMenu } from './ChannelContextMenu'
+import type { RoomSummary } from '../../shared/rooms'
+
+/** The group chats, above the projects. */
+export function RoomsSection({ rooms, selectedRoomId, onSelectRoom, onNewRoom }: {
+  rooms: RoomSummary[]
+  selectedRoomId: number | null
+  onSelectRoom: (roomId: number) => void
+  onNewRoom: () => void
+}) {
+  const [collapsed, setCollapsed] = useState(false)
+  return (
+    <div className="nav-section nav-rooms">
+      <div className="nav-rooms-head">
+        <button type="button" className="nav-section-head" aria-expanded={!collapsed} onClick={() => setCollapsed(c => !c)}>
+          <span className={`nav-section-caret${collapsed ? ' collapsed' : ''}`} aria-hidden="true">▾</span>
+          <span>Group chats</span>
+          <span className="nav-sub" style={{ marginLeft: 'auto' }}>{rooms.length}</span>
+        </button>
+        <button type="button" className="nav-rooms-new" title="New group chat" aria-label="New group chat" onClick={onNewRoom}>+</button>
+      </div>
+      {!collapsed && rooms.length === 0 && <div className="nav-section-empty">Put agents from different projects in one chat. Press + to start one.</div>}
+      {!collapsed && rooms.map(r => (
+        <div key={r.id} className="ch room-row" role="option" tabIndex={0} aria-selected={r.id === selectedRoomId} data-room={r.id} title={r.purpose || `#${r.name}`}
+          onClick={() => onSelectRoom(r.id)}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectRoom(r.id) } }}>
+          <span className="ch-avatar room-row-hash" aria-hidden="true">#</span>
+          <div className="ch-body">
+            <div className="ch-top">
+              <span className="ch-name">{r.name}</span>
+              {r.paused && <span className="room-row-paused" title="Paused">❚❚</span>}
+            </div>
+            <div className="ch-preview">{r.memberCount} member{r.memberCount === 1 ? '' : 's'}{r.purpose ? ` · ${r.purpose}` : ''}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** Chats running and elevation level, which used to fill the footer. Hidden for now,
  *  kept in case they're wanted later. */
@@ -40,8 +78,14 @@ function EmptyProjects() {
 export function Nav({
   reveal = null, onRevealed, channels, groups, selectedId, width, unread, remote, showRepos, totalCost, elevated, activeChats, planUsage, session, onSelect, onShowInExplorer, onManageMemory, onNewChat, onOpenSearch, onOpenManage, onOpenSettings, onCollapse, onOpenPool,
   onRename, onToggleStar, onMoveToGroup, onCreateGroup, onDeleteGroup, onRenameGroup, onSetGroupIcon, onSetIcon,
-  onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject
+  onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject,
+  rooms = [], selectedRoomId = null, onSelectRoom = () => {}, onNewRoom = () => {}
 }: {
+  /** Group chats, listed above the projects. */
+  rooms?: RoomSummary[]
+  selectedRoomId?: number | null
+  onSelectRoom?: (roomId: number) => void
+  onNewRoom?: () => void
   /** A project to bring into view, opened from outside this list. */
   reveal?: number | null
   onRevealed?: () => void
@@ -132,6 +176,7 @@ export function Nav({
       )}
       {channels.length === 0 && <EmptyProjects />}
       <div className="nav-list" ref={listRef}>
+        <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />
         <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />
       </div>

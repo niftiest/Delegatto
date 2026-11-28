@@ -8,7 +8,7 @@ import { plainPreview, resolveChannelName, resolveChannelIcon, relativeTime, typ
  *  initials-default (deterministic text + background color, same look the
  *  pre-metadata nav always had), an emoji on a neutral background, a flat
  *  color swatch, or an uploaded image (cropped to fill the circle). */
-function ChannelAvatar({ icon }: { icon: ResolvedIcon }) {
+export function ChannelAvatar({ icon }: { icon: ResolvedIcon }) {
   switch (icon.kind) {
     case 'initials':
       return <span className="ch-avatar" style={{ background: icon.color }} aria-hidden="true">{icon.text}</span>
