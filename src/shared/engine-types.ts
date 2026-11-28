@@ -69,6 +69,8 @@ export type LiveEvent =
   | { kind: 'toolResults'; results: Array<{ toolUseId: string; text: string; isError: boolean }> }
   /** A job Claude scheduled has fired; `content` is Claude Code's text for it. Read in main. */
   | { kind: 'scheduledFire'; content: string }
+  /** A JSON-RPC message for a tool server hosted in this app. Handled in main, answered with mcp_response. */
+  | { kind: 'mcpMessage'; requestId: string; serverName: string; message: unknown }
   /** Claude Code wants a tool approved. Handled in the main process, never sent to the window. */
   | { kind: 'permissionAsked'; requestId: string; args: Record<string, unknown> }
   /** Claude Code stopped waiting for an answer it had asked for. Also handled in main. */

@@ -314,6 +314,8 @@ export class Transport {
       if (asked !== null) {
         if (asked.subtype === 'elicitation') this.emitEvent({ kind: 'elicitation', request: elicitationFrom(asked) })
         else if (asked.subtype === 'can_use_tool') this.emitEvent({ kind: 'permissionAsked', requestId: asked.requestId, args: asked.request })
+        // A tool call for a server hosted in this app (group chat tools): main answers it.
+        else if (asked.subtype === 'mcp_message' && typeof asked.request.server_name === 'string') this.emitEvent({ kind: 'mcpMessage', requestId: asked.requestId, serverName: asked.request.server_name, message: asked.request.message })
         // Nothing else is ever asked of this app. Silence would leave Claude Code waiting.
         else this.respond(asked.requestId, null, `Delegatto can't answer ${asked.subtype || 'that request'}.`)
         continue

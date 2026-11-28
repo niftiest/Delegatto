@@ -24,8 +24,8 @@ class FakePool implements PoolLike {
   interruptCalls: string[] = []
   turnRunning = false
   isTurnRunning(): boolean { return this.turnRunning }
-  responses: Array<{ requestId: string; response: unknown }> = []
-  respond(_sessionKey: string, requestId: string, response: unknown): void { this.responses.push({ requestId, response }) }
+  responses: Array<{ requestId: string; response: unknown; error?: string }> = []
+  respond(_sessionKey: string, requestId: string, response: unknown, error?: string): void { this.responses.push(error === undefined ? { requestId, response } : { requestId, response, error }) }
   private subscribers = new Map<string, Array<(e: LiveEvent) => void>>()
 
   send(sessionKey: string, spec: SpawnSpec, msg: object): void {
@@ -151,6 +151,7 @@ function makeCoordinator(opts: {
   defaults?: EngineDefaults
   isExternallyLive?: (sessionKey: string) => boolean
   contextForMessage?: (sessionPk: number) => ContentBlock[]
+  answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
 } = {}): {
   coordinator: EngineCoordinator
   pool: FakePool
@@ -176,7 +177,8 @@ function makeCoordinator(opts: {
     rulesStore,
     defaults: opts.defaults ?? makeDefaults(),
     isExternallyLive: opts.isExternallyLive ?? (() => false),
-    ...(opts.contextForMessage !== undefined ? { contextForMessage: opts.contextForMessage } : {})
+    ...(opts.contextForMessage !== undefined ? { contextForMessage: opts.contextForMessage } : {}),
+    ...(opts.answerMcp !== undefined ? { answerMcp: opts.answerMcp } : {})
   })
 
   return { coordinator, pool, watchers, bridge, rulesStore }
@@ -711,6 +713,37 @@ describe('EngineCoordinator.watchSession (read-only tailing while locked)', () =
     const { coordinator, watchers } = makeCoordinator()
     expect(coordinator.watchSession(999)).toBe(false)
     expect(watchers).toHaveLength(0)
+  })
+})
+
+describe('EngineCoordinator -- tool calls for servers hosted in this app', () => {
+  const mcp = (requestId: string, serverName = 'delegatto', message: unknown = { jsonrpc: '2.0', id: 3, method: 'tools/list' }): LiveEvent =>
+    ({ kind: 'mcpMessage', requestId, serverName, message })
+
+  it('answers with the server reply under mcp_response, for the chat that asked, and keeps it from the window', () => {
+    const asks: Array<[number, string]> = []
+    const { coordinator, pool } = makeCoordinator({ answerMcp: (pk, server) => { asks.push([pk, server]); return { jsonrpc: '2.0', id: 3, result: { tools: [] } } } })
+    const seen: LiveEvent[] = []
+    coordinator.onEvent((_pk, e) => seen.push(e))
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', mcp('m1'))
+    expect(asks).toEqual([[1, 'delegatto']])
+    expect(pool.responses).toEqual([{ requestId: 'm1', response: { mcp_response: { jsonrpc: '2.0', id: 3, result: { tools: [] } } } }])
+    expect(seen.some(e => e.kind === 'mcpMessage')).toBe(false)
+  })
+
+  it('answers a notification with an empty result, as Claude Code expects', () => {
+    const { coordinator, pool } = makeCoordinator({ answerMcp: () => null })
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', mcp('m2', 'delegatto', { jsonrpc: '2.0', method: 'notifications/initialized' }))
+    expect(pool.responses).toEqual([{ requestId: 'm2', response: { mcp_response: { jsonrpc: '2.0', result: {} } } }])
+  })
+
+  it('refuses a server this app does not host', () => {
+    const { coordinator, pool } = makeCoordinator()
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', mcp('m3', 'someone-else'))
+    expect(pool.responses).toEqual([{ requestId: 'm3', response: null, error: "Delegatto doesn't host the someone-else tool server." }])
   })
 })
 

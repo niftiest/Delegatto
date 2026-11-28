@@ -810,6 +810,7 @@ export function reduceLivePreview(prev: LivePreview | null, event: LiveEvent): L
     case 'taskProgress':
     case 'toolResults':
     case 'scheduledFire':
+    case 'mcpMessage':
     case 'commandLifecycle':
     case 'permissionAsked':
     case 'permissionCancelled':

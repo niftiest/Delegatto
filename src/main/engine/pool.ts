@@ -125,6 +125,7 @@ interface Entry {
  */
 export class SessionPool {
   private readonly idleReapMs: () => number
+  private readonly sdkServersFor: (sessionKey: string) => string[]
   private readonly transportFactory: TransportFactory
   private readonly trustToAttest: (cwd: string) => string | null
   private readonly isExternallyLive: (sessionKey: string) => boolean
@@ -162,9 +163,13 @@ export class SessionPool {
     /** The folder the user trusted in Delegatto's own prompt, to tell Claude Code at
      *  startup so it records the same answer a terminal would; null to say nothing. */
     trustToAttest?: (cwd: string) => string | null
+    /** Tool servers hosted in this app that this chat should be told about when it starts
+     *  (a group chat member gets `delegatto`); none by default. */
+    sdkServersFor?: (sessionKey: string) => string[]
   }) {
     const idleReapMs = opts.idleReapMs
     this.trustToAttest = opts.trustToAttest ?? (() => null)
+    this.sdkServersFor = opts.sdkServersFor ?? (() => [])
     this.idleReapMs = typeof idleReapMs === 'function' ? idleReapMs : () => idleReapMs
     this.transportFactory = opts.transportFactory
     this.isExternallyLive = opts.isExternallyLive ?? (() => false)
@@ -407,9 +412,9 @@ export class SessionPool {
   }
 
   /** Answers something a chat's process asked. */
-  respond(sessionKey: string, requestId: string, response: unknown): void {
+  respond(sessionKey: string, requestId: string, response: unknown, error?: string): void {
     const entry = this.live.get(sessionKey)
-    if (entry !== undefined && !entry.disposed) entry.transport.respond?.(requestId, response)
+    if (entry !== undefined && !entry.disposed) entry.transport.respond?.(requestId, response, error)
   }
 
   request(sessionKey: string, subtype: string, extra?: object, timeoutMs?: number): Promise<unknown> | null {
@@ -538,7 +543,12 @@ export class SessionPool {
     // workspaceTrust: Claude Code then records the folder as trusted itself, so a terminal
     // there doesn't ask again. Only sent after the user answered Delegatto's own prompt.
     const trusted = this.trustToAttest(spec.cwd)
-    transport.request?.('initialize', { perTaskStopAffordance: true, ...(trusted !== null ? { workspaceTrust: { accepted: true, directory: trusted } } : {}) })?.catch(() => { /* an older CLI; the turn still runs */ })
+    const sdkServers = this.sdkServersFor(sessionKey)
+    transport.request?.('initialize', {
+      perTaskStopAffordance: true,
+      ...(trusted !== null ? { workspaceTrust: { accepted: true, directory: trusted } } : {}),
+      ...(sdkServers.length > 0 ? { sdkMcpServers: sdkServers } : {})
+    })?.catch(() => { /* an older CLI; the turn still runs */ })
     if (msg !== null) transport.send(msg)
   }
 

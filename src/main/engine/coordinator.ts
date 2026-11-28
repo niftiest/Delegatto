@@ -40,7 +40,7 @@ export interface PoolLike {
   wake(sessionKey: string, spec: SpawnSpec): void
   on(sessionKey: string, cb: (e: LiveEvent) => void): void
   isTurnRunning(sessionKey: string): boolean
-  respond?(sessionKey: string, requestId: string, response: unknown): void
+  respond?(sessionKey: string, requestId: string, response: unknown, error?: string): void
   changeLive?(sessionKey: string, subtype: 'set_model' | 'set_permission_mode', extra: object, spec: Partial<SpawnSpec>): Promise<boolean>
   /** This chat's process was given a folder while running, so it needs no restart for it. */
   noteDirAdded?(sessionKey: string, dir: string): void
@@ -78,6 +78,9 @@ export type EngineDefaults = {
 
 export type EngineCoordinatorDeps = {
   pool: PoolLike
+  /** Answers a JSON-RPC message for the `delegatto` tool server hosted in this app (group chat
+   *  tools); null for a notification. Without it, no server is hosted here. */
+  answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
   makeWatcher: () => WatcherLike
   bridge: BridgeLike
   lookupSession: (sessionPk: number) => SessionInfo | null
@@ -614,12 +617,24 @@ export class EngineCoordinator {
     this.subscribedKeys.add(sessionKey)
     this.deps.pool.on(sessionKey, (e) => {
       if (e.kind === 'permissionAsked') { this.askPermission(sessionKey, e.requestId, e.args); return }
+      if (e.kind === 'mcpMessage') { this.answerMcp(sessionKey, sessionPk, e.requestId, e.serverName, e.message); return }
       if (e.kind === 'permissionCancelled') { this.cancelPermission(sessionKey, sessionPk, e.requestId); return }
       // Nothing is left to answer for a process that has gone.
       if (e.kind === 'exit') for (const requestId of [...this.asked.keys()].filter(k => k.startsWith(`${sessionKey}\0`))) this.cancelPermission(sessionKey, sessionPk, requestId.slice(sessionKey.length + 1))
       this.emitEvent(sessionPk, e)
       if (e.kind === 'result' && this.shellOutputWaiting.has(sessionPk)) this.deliverShellOutput(sessionPk)
     })
+  }
+
+  /** A tool call for a server hosted in this app. A notification still gets an (empty) answer:
+   *  Claude Code waits on every mcp_message it sends. */
+  private answerMcp(sessionKey: string, sessionPk: number, requestId: string, serverName: string, message: unknown): void {
+    if (this.deps.answerMcp === undefined || serverName !== 'delegatto') {
+      this.deps.pool.respond?.(sessionKey, requestId, null, `Delegatto doesn't host the ${serverName} tool server.`)
+      return
+    }
+    const reply = this.deps.answerMcp(sessionPk, serverName, message)
+    this.deps.pool.respond?.(sessionKey, requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {} } })
   }
 
   private askPermission(sessionKey: string, requestId: string, args: Record<string, unknown>): void {
