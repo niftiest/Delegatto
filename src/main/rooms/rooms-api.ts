@@ -62,6 +62,7 @@ export function createRoomsApi(deps: RoomsApiDeps) {
     createRoom(input: { name: string; purpose: string; dropDir: string | null; members: NewMember[] }): RoomsResult<{ roomId: number }> {
       const name = input.name.trim().replace(/^#/, '')
       if (name.length === 0) return { ok: false, error: 'Give the group chat a name.' }
+      if (name.includes('"')) return { ok: false, error: 'A group chat name can\'t have a double quote in it.' }
       if (input.members.length < 2) return { ok: false, error: 'A group chat needs at least two members.' }
       if (input.dropDir !== null && input.dropDir.trim().length > 0 && !deps.folderOk(input.dropDir.trim())) return { ok: false, error: "The drop folder doesn't exist." }
       const checked = memberCheck(input.members, [])
@@ -107,6 +108,18 @@ export function createRoomsApi(deps: RoomsApiDeps) {
 
     postToRoom(roomId: number, text: string): void {
       if (text.trim().length > 0) deps.service.post(roomId, 'user', text.trim())
+    },
+
+    /** Deletes the room with its members and posts. The members' own chats stay, without the room tools. */
+    deleteRoom(roomId: number): void {
+      const members = listMembers(db, roomId)
+      db.transaction(() => {
+        db.prepare('DELETE FROM room_held WHERE member_id IN (SELECT id FROM room_members WHERE room_id = ?)').run(roomId)
+        db.prepare('DELETE FROM room_posts WHERE room_id = ?').run(roomId)
+        db.prepare('DELETE FROM room_members WHERE room_id = ?').run(roomId)
+        deleteRoom(db, roomId)
+      })()
+      for (const m of members) deps.restartChat(m.sessionPk)
     },
 
     pauseRoom(roomId: number): void { deps.service.pause(roomId) },

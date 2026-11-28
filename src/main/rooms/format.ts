@@ -57,6 +57,7 @@ export function briefingFor(room: Room, members: RoomMember[], self: RoomMember,
   lines.push(
     'How to work together:',
     '- Post with the room_post tool. Tag @member to hand work over or ask for something, @all for everyone (sparingly), @you when you need a decision.',
+    '- Every @tag in a post gets it and has to act on it, so when you only mention someone, name them without the @ ("b said ok").',
     '- Keep posts short: status, handoffs, questions. Do the real work in your own folder.',
     '- When you finish something, post a one-line update. Untagged posts reach no one but show in the room.',
     '- room_recent shows the latest posts if you need more than the recap.'

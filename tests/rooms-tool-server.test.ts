@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { handleMcp, ROOM_TOOL_SERVER } from '../src/main/rooms/tool-server'
+import { briefingFor } from '../src/main/rooms/format'
 import { Transport, type ChildLike } from '../src/main/engine/transport'
 import { SessionPool, type TransportLike } from '../src/main/engine/pool'
 import type { LiveEvent } from '../src/shared/engine-types'
@@ -78,5 +79,15 @@ describe('carrying tool calls to and from Claude Code', () => {
     pool.send('member', { cwd: 'c' } as never, {})
     pool.send('other', { cwd: 'c' } as never, {})
     expect(asked.map(a => (a.body as { sdkMcpServers?: string[] }).sdkMcpServers)).toEqual([['delegatto'], undefined])
+  })
+})
+
+describe('telling agents who a tag reaches', () => {
+  it('says in the tool and the briefing that every @tag gets the post', () => {
+    const reply = handleMcp(rpc('tools/list'), { sessionPk: 7 }, tools) as { result: { tools: Array<{ description: string }> } }
+    expect(reply.result.tools[0]!.description).toMatch(/Every @tag .* gets the post/)
+    const room = { id: 1, name: 'launch', purpose: '', dropDir: null, paused: false, agentStreak: 0, membersVersion: 1, createdAt: 0 }
+    const self = { id: 1, roomId: 1, projectId: 1, sessionPk: 7, tag: 'a', role: '', briefedVersion: 0, lastPostId: 0 }
+    expect(briefingFor(room, [self], self, () => 'p', () => null)).toMatch(/Every @tag in a post gets it.*name them without the @/)
   })
 })

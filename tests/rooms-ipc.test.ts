@@ -53,6 +53,21 @@ describe('the group chat API', () => {
     expect(err([{ projectId: t.pa, tag: 'a', role: '' }])).toMatch(/two/)
     expect(err([{ projectId: t.pa, tag: 'a', role: '' }, { projectId: t.pb, tag: 'b', role: '' }])).toMatch(/folder/)
     expect(t.api.listRooms()).toEqual([])
+    expect(t.api.createRoom({ name: 'the "big" one', purpose: '', dropDir: null, members: two(t.pa, t.pb) })).toMatchObject({ ok: false, error: expect.stringMatching(/quote/) })
+  })
+
+  it('deletes a room with its members and posts, and restarts the member chats without the room tools', () => {
+    const t = setup()
+    const r = t.api.createRoom({ name: 'launch', purpose: '', dropDir: null, members: two(t.pa, t.pb) })
+    const roomId = r.ok ? r.roomId : -1
+    t.api.postToRoom(roomId, '@designer go')
+    const pks = t.api.roomMembers(roomId).map(m => m.sessionPk)
+    t.restarted.length = 0
+    t.api.deleteRoom(roomId)
+    expect(t.api.listRooms()).toEqual([])
+    expect(t.api.roomMembers(roomId)).toEqual([])
+    expect(listPosts(t.db, roomId)).toEqual([])
+    expect(t.restarted.sort()).toEqual(pks.sort())
   })
 
   it('posts through the service, and restarts a member chat when the members change', () => {

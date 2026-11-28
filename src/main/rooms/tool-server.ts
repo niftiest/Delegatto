@@ -14,7 +14,7 @@ export type RoomTools = {
 const TOOLS = [
   {
     name: 'room_post',
-    description: 'Post to your group chat. Tag @member to hand work over or ask something, @all for everyone, @you for the user. Keep it short; do the work in your own folder.',
+    description: 'Post to your group chat. Tag @member to hand work over or ask something, @all for everyone, @you for the user. Every @tag in the message gets the post, so name others without the @ when they needn\'t act. Keep it short; do the work in your own folder.',
     inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'What to post, with @tags for who should get it.' } }, required: ['message'] }
   },
   {

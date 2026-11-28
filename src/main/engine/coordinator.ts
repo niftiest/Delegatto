@@ -633,7 +633,14 @@ export class EngineCoordinator {
       this.deps.pool.respond?.(sessionKey, requestId, null, `Delegatto doesn't host the ${serverName} tool server.`)
       return
     }
-    const reply = this.deps.answerMcp(sessionPk, serverName, message)
+    let reply: object | null
+    try {
+      reply = this.deps.answerMcp(sessionPk, serverName, message)
+    } catch (err) {
+      // Claude Code holds the tool call until it hears back.
+      this.deps.pool.respond?.(sessionKey, requestId, null, `The group chat tool failed: ${err instanceof Error ? err.message : String(err)}`)
+      return
+    }
     this.deps.pool.respond?.(sessionKey, requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {} } })
   }
 

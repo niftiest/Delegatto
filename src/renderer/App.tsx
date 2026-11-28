@@ -788,6 +788,7 @@ export function App() {
         )}
         {roomId !== null && (
           <RoomView key={roomId} roomId={roomId} channels={channels} focusPostId={roomPost}
+            onDeleted={() => { setRoomId(null); void api.listRooms().then(setRooms) }}
             onOpenChat={(pk, projectId) => {
               const c = channels.find(x => x.id === projectId)
               if (c !== undefined) void openSearchResult(pk, c.dirName).then(focusComposer)

@@ -47,6 +47,7 @@ export const ENGINE_IPC = {
   pauseRoom: 'rooms:pause',
   resumeRoom: 'rooms:resume',
   roomChanged: 'rooms:changed',
+  deleteRoom: 'rooms:delete',
   searchRooms: 'rooms:search',
   /** push: the same, when it changes. */
   planUsageChanged: 'engine:planUsageChanged',
@@ -295,6 +296,8 @@ export type EngineApi = {
   removeRoomMember(memberId: number): Promise<void>
   roomPosts(roomId: number): Promise<RoomPost[]>
   postToRoom(roomId: number, text: string): Promise<void>
+  /** Deletes a group chat; its members' own chats stay. */
+  deleteRoom(roomId: number): Promise<void>
   pauseRoom(roomId: number): Promise<void>
   resumeRoom(roomId: number): Promise<void>
   /** Group chat posts that say `query`, newest first. */

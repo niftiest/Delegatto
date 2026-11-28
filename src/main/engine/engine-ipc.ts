@@ -663,6 +663,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.roomPosts, (_e, roomId: number) => roomsApi.roomPosts(roomId))
   ipcMain.handle(ENGINE_IPC.postToRoom, (_e, roomId: number, text: string) => roomsApi.postToRoom(roomId, text))
   ipcMain.handle(ENGINE_IPC.pauseRoom, (_e, roomId: number) => roomsApi.pauseRoom(roomId))
+  ipcMain.handle(ENGINE_IPC.deleteRoom, (_e, roomId: number) => { roomsApi.deleteRoom(roomId); hub.send(ENGINE_IPC.roomChanged, roomId) })
   ipcMain.handle(ENGINE_IPC.resumeRoom, (_e, roomId: number) => roomsApi.resumeRoom(roomId))
   ipcMain.handle(ENGINE_IPC.searchRooms, (_e, query: unknown) => (typeof query === 'string' ? searchRoomPosts(db, query) : []))
   const chromeOn = (): boolean => chromeEnabledFor(getSettings(db).chromeIntegration, () => claudeChromeDefault())
@@ -1146,7 +1147,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       lockMonitor.dispose()
       ipcMain.removeHandler(ENGINE_IPC.listEngines)
       ipcMain.removeHandler(ENGINE_IPC.planUsage)
-      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
+      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms', 'deleteRoom'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
       for (const ch of [ENGINE_IPC.loginState, ENGINE_IPC.loginStart, ENGINE_IPC.loginSubmitCode, ENGINE_IPC.loginCancel]) ipcMain.removeHandler(ch)
       login.cancel()
       planStopped = true

@@ -739,6 +739,13 @@ describe('EngineCoordinator -- tool calls for servers hosted in this app', () =>
     expect(pool.responses).toEqual([{ requestId: 'm2', response: { mcp_response: { jsonrpc: '2.0', result: {} } } }])
   })
 
+  it('answers with an error when the tool server fails, so the chat is never left waiting', () => {
+    const { coordinator, pool } = makeCoordinator({ answerMcp: () => { throw new Error('database is locked') } })
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', mcp('m4'))
+    expect(pool.responses).toEqual([{ requestId: 'm4', response: null, error: 'The group chat tool failed: database is locked' }])
+  })
+
   it('refuses a server this app does not host', () => {
     const { coordinator, pool } = makeCoordinator()
     coordinator.send(1, 'hello')

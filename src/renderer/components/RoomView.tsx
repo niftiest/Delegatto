@@ -14,13 +14,15 @@ function tagAtCursor(text: string, cursor: number): { start: number; prefix: str
 const timeOf = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
 /** A group chat: the user and Claude agents, each working in its own project, in one conversation. */
-export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
+export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, focusPostId = null }: {
   roomId: number
   /** A post to bring into view, picked in search. */
   focusPostId?: number | null
   channels: ChannelRow[]
   /** Opens a member's own chat. */
   onOpenChat: (sessionPk: number, projectId: number) => void
+  /** The room was deleted from here. */
+  onDeleted?: () => void
 }) {
   const [room, setRoom] = useState<Room | null>(null)
   /** The first load has come back, so a missing room really is gone. */
@@ -29,6 +31,7 @@ export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
   const [posts, setPosts] = useState<RoomPost[]>([])
   const [working, setWorking] = useState<ReadonlySet<number>>(new Set())
   const [draft, setDraft] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [cursor, setCursor] = useState(0)
   const boxRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
@@ -122,7 +125,15 @@ export function RoomView({ roomId, channels, onOpenChat, focusPostId = null }: {
         <button type="button" className="btn-secondary" onClick={() => void (room.paused ? api.resumeRoom(roomId) : api.pauseRoom(roomId))}>
           {room.paused ? 'Resume' : 'Pause'}
         </button>
+        <button type="button" className="btn-secondary" onClick={() => setConfirmDelete(true)}>Delete</button>
       </header>
+      {confirmDelete && (
+        <div className="room-paused room-confirm" role="alert">
+          <span>Delete #{room.name}? Its posts go; each member's own chat stays.</span>
+          <button type="button" className="btn-primary" onClick={() => { setConfirmDelete(false); void api.deleteRoom(roomId).then(onDeleted) }}>Yes, delete</button>
+          <button type="button" className="btn-secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
+        </div>
+      )}
       {room.paused && (
         <div className="room-paused" role="status">
           <span>Paused: deliveries are held.</span>

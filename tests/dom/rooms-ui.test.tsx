@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
 import { fake } from './fake-api'
 import { channel, flush, renderSettled } from './render'
@@ -26,8 +26,9 @@ async function mountRoom(paused = false) {
     roomMembers: () => Promise.resolve(members),
     roomPosts: () => Promise.resolve(posts)
   })
-  await renderSettled(<RoomView roomId={5} channels={[brand, site]} onOpenChat={() => {}} />)
+  await renderSettled(<RoomView roomId={5} channels={[brand, site]} onOpenChat={() => {}} onDeleted={deleted} />)
 }
+const deleted = vi.fn()
 
 describe('a group chat', () => {
   it('shows the posts in order, and who each one went to', async () => {
@@ -51,6 +52,17 @@ describe('a group chat', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     await flush()
     expect(fake.fn('postToRoom')).toHaveBeenCalledWith(5, 'hi @designer')
+  })
+
+  it('deletes the group chat only after asking', async () => {
+    await mountRoom()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(fake.fn('deleteRoom')).not.toHaveBeenCalled()
+    expect(screen.getByText(/Delete #launch\?/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    await flush()
+    expect(fake.fn('deleteRoom')).toHaveBeenCalledWith(5)
+    expect(deleted).toHaveBeenCalled()
   })
 
   it('says when deliveries are held, and resumes', async () => {

@@ -40,6 +40,7 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   roomPosts: () => [],
   postToRoom: () => undefined,
   pauseRoom: () => undefined,
+  deleteRoom: () => undefined,
   resumeRoom: () => undefined,
   searchRooms: () => [],
   syncIncoming: () => [],
