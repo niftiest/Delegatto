@@ -57,7 +57,9 @@ function tasksOf(entry: Entry): BackgroundTask[] {
  *  under it: background tasks other than housekeeping (ambient) or ones that run elsewhere
  *  (off_host), and any job Claude scheduled. */
 function holdsProcess(entry: Entry): boolean {
-  return entry.backgroundTasks.some(t => t.ambient !== true && t.offHost !== true) || entry.scheduled.list().length > 0
+  return entry.backgroundTasks.some(t => t.ambient !== true && t.offHost !== true) || entry.scheduled.list().length > 0 ||
+    // Under Remote Control, closing the process would end it on claude.ai too.
+    entry.remote === true
 }
 
 function mergeBackgroundTasks(known: BackgroundTask[], incoming: BackgroundTask[], now: number): BackgroundTask[] {
@@ -79,6 +81,8 @@ function uuidOf(msg: object): string | null {
 }
 
 interface Entry {
+  /** Under Remote Control: see holdsProcess. */
+  remote?: boolean
   transport: TransportLike
   /** The spec this transport was spawned with (model/effort for the HUD). */
   spec: SpawnSpec
@@ -415,6 +419,12 @@ export class SessionPool {
   respond(sessionKey: string, requestId: string, response: unknown, error?: string): void {
     const entry = this.live.get(sessionKey)
     if (entry !== undefined && !entry.disposed) entry.transport.respond?.(requestId, response, error)
+  }
+
+  /** This chat's process is under Remote Control (or not any more), so it's kept open meanwhile. */
+  setRemote(sessionKey: string, on: boolean): void {
+    const entry = this.live.get(sessionKey)
+    if (entry !== undefined && !entry.disposed) entry.remote = on
   }
 
   request(sessionKey: string, subtype: string, extra?: object, timeoutMs?: number): Promise<unknown> | null {

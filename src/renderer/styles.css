@@ -1821,3 +1821,8 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 [data-theme="terminal"] .turn-tool-images { justify-content:flex-start; margin:0 0 0 2ch; }
 .tool-card-images { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; padding:0 10px 8px; }
 .tool-card-images .chat-image img { max-height:120px; max-width:200px; width:auto; height:auto; }
+
+/* Remote Control in Project options. */
+.project-remote-note { font-size:11.5px; color:var(--mu); padding:0 2px 6px; }
+.project-remote-link { display:flex; gap:12px; padding:0 2px 6px; }
+.project-remote-link .project-options-link { padding:0; }

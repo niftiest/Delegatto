@@ -20,7 +20,7 @@ import type { ContentBlock } from '../src/shared/types'
 // ---------------------------------------------------------------------------
 
 class FakePool implements PoolLike {
-  wake(): void {}
+  wake(_sessionKey?: string): void {}
   sent: Array<{ sessionKey: string; spec: SpawnSpec; msg: object }> = []
   interruptCalls: string[] = []
   turnRunning = false
@@ -929,5 +929,53 @@ describe('EngineCoordinator -- a message that failed because the sign-in ran out
     pool.emit('session-1', failedResult)
     expect(coordinator.resendAfterSignIn()).toEqual([])
     expect(pool.sent).toHaveLength(1)
+  })
+})
+
+describe('EngineCoordinator -- Remote Control for one chat', () => {
+  class RemotePool extends FakePool {
+    asked: Array<{ subtype: string; extra?: object }> = []
+    remote = new Map<string, boolean>()
+    answer: unknown = { session_url: 'https://claude.ai/code/session_abc', bridge_session_id: 'cse_abc' }
+    woke: string[] = []
+    override wake(sessionKey: string): void { this.woke.push(sessionKey) }
+    request(_key: string, subtype: string, extra?: object): Promise<unknown> { this.asked.push({ subtype, extra }); return Promise.resolve(this.answer) }
+    setRemote(key: string, on: boolean): void { this.remote.set(key, on) }
+  }
+
+  it('turns it on, starting the chat if needed, and hands back its claude.ai link', async () => {
+    const pool = new RemotePool()
+    const { coordinator } = makeCoordinator({ pool })
+    const seen: LiveEvent[] = []
+    coordinator.onEvent((_pk, e) => seen.push(e))
+    expect(await coordinator.setRemoteControl(1, true)).toEqual({ ok: true, url: 'https://claude.ai/code/session_abc' })
+    expect(pool.woke).toEqual(['session-1'])
+    expect(pool.asked).toEqual([{ subtype: 'remote_control', extra: { enabled: true } }])
+    expect(pool.remote.get('session-1')).toBe(true)
+    expect(coordinator.remoteControlUrl(1)).toBe('https://claude.ai/code/session_abc')
+    expect(seen).toContainEqual({ kind: 'remoteControl', url: 'https://claude.ai/code/session_abc' })
+  })
+
+  it('turns it off, and counts it off when the chat\'s process ends', async () => {
+    const pool = new RemotePool()
+    const { coordinator } = makeCoordinator({ pool })
+    const seen: LiveEvent[] = []
+    coordinator.onEvent((_pk, e) => seen.push(e))
+    await coordinator.setRemoteControl(1, true)
+    pool.answer = {}
+    expect(await coordinator.setRemoteControl(1, false)).toEqual({ ok: true, url: null })
+    expect(pool.remote.get('session-1')).toBe(false)
+    await coordinator.setRemoteControl(1, true)
+    pool.emit('session-1', { kind: 'exit', code: 0 })
+    expect(coordinator.remoteControlUrl(1)).toBeNull()
+    expect(seen.filter(e => e.kind === 'remoteControl').at(-1)).toEqual({ kind: 'remoteControl', url: null })
+  })
+
+  it('says why when Claude Code refuses', async () => {
+    const pool = new RemotePool()
+    pool.request = () => Promise.reject(new Error('Remote Control cannot be enabled from inside a remote session'))
+    const { coordinator } = makeCoordinator({ pool })
+    expect(await coordinator.setRemoteControl(1, true)).toEqual({ ok: false, error: 'Remote Control cannot be enabled from inside a remote session' })
+    expect(coordinator.remoteControlUrl(1)).toBeNull()
   })
 })

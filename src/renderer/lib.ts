@@ -844,6 +844,7 @@ export function reduceLivePreview(prev: LivePreview | null, event: LiveEvent): L
     case 'retry':
     case 'hook':
     case 'informational':
+    case 'remoteControl':
     case 'writesLost':
     case 'thinkingDelta':
     case 'taskStarted':
@@ -1378,6 +1379,8 @@ export type AppCommand =
   /** Claude Code's focus view: just your prompt and the replies. Here, this project's
    *  tool calls and thoughts switched off (or back on). Null `on` toggles. */
   | { kind: 'focus'; on: boolean | null }
+  /** Remote Control for this chat: on, off, or (null) the other way from now. */
+  | { kind: 'remoteControl'; on: boolean | null }
   /** Only changes the terminal's own look: says so, and what does the job here. */
   | { kind: 'note'; text: string }
   /** What the header's pickers do, so the choice lasts past this chat's process. '' is the default. */
@@ -1422,6 +1425,7 @@ export function appCommandOf(text: string): AppCommand | null {
     case 'plugin': case 'plugins': return pluginCommand(args)
     case 'marketplace': return pluginCommand(`marketplace ${args}`)
     case 'focus': return { kind: 'focus', on: args.toLowerCase() === 'on' ? true : args.toLowerCase() === 'off' ? false : null }
+    case 'remote-control': case 'rc': return { kind: 'remoteControl', on: args.toLowerCase() === 'on' ? true : args.toLowerCase() === 'off' ? false : null }
     default: return null
   }
 }

@@ -47,6 +47,8 @@ export const ENGINE_IPC = {
   pauseRoom: 'rooms:pause',
   resumeRoom: 'rooms:resume',
   roomChanged: 'rooms:changed',
+  setRemoteControl: 'engine:setRemoteControl',
+  remoteControlUrl: 'engine:remoteControlUrl',
   deleteRoom: 'rooms:delete',
   searchRooms: 'rooms:search',
   /** push: the same, when it changes. */
@@ -288,6 +290,10 @@ export type EngineApi = {
   listEngines(): Promise<EngineSnapshot[]>
   planUsage(): Promise<PlanUsage>
   onPlanUsageChanged(cb: (usage: PlanUsage) => void): () => void
+  /** Remote Control for one chat, as /remote-control: on gives its claude.ai link. */
+  setRemoteControl(sessionPk: number, enabled: boolean): Promise<{ ok: true; url: string | null } | { ok: false; error: string }>
+  /** The chat's claude.ai link while it's under Remote Control from Delegatto, else null. */
+  remoteControlUrl(sessionPk: number): Promise<string | null>
   /** Group chats: the user and Claude agents, each in its own project folder. */
   listRooms(): Promise<RoomSummary[]>
   createRoom(input: { name: string; purpose: string; dropDir: string | null; members: Array<{ projectId: number; tag: string; role: string }> }): Promise<{ ok: true; roomId: number } | { ok: false; error: string }>

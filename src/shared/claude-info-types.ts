@@ -68,7 +68,7 @@ export const TERMINAL_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'artifacts', 'autofix-pr', 'background', 'brief', 'bug', 'cd', 'cloud-plugins', 'daemon', 'design-login',
   'desktop', 'feedback', 'ide', 'install', 'install-github-app',
   'install-slack-app', 'keybindings', 'login', 'logout', 'loops', 'mobile', 'passes',
-  'powerup', 'privacy-settings', 'radio', 'rate-limit-options', 'rc', 'remote-control', 'remote-env',
+  'powerup', 'privacy-settings', 'radio', 'rate-limit-options', 'remote-env',
   'restart', 'sandbox', 'scroll-speed', 'send-to-project', 'session', 'setup-bedrock', 'setup-vertex',
   'statusline', 'stickers', 'subtask', 'teleport', 'terminal-setup', 'todos', 'tui', 'ultraplan', 'upgrade',
   'vim', 'voice', 'web-setup', 'wellbeing', 'workflows'
@@ -90,6 +90,7 @@ export const APP_COMMANDS: ReadonlyArray<Pick<ClaudeCommand, 'name' | 'descripti
   { name: 'copy', description: 'Copy Claude’s last reply (or /copy N for the Nth-latest)', argumentHint: '[N]', aliases: [] },
   { name: 'plan', description: 'Turn on plan mode, optionally with what to plan', argumentHint: '[description]', aliases: [] },
   { name: 'focus', description: 'Hide tool calls and thoughts in this project, or show them again', argumentHint: '[on|off]', aliases: [] },
+  { name: 'remote-control', description: 'Continue this chat from claude.ai or the Claude app', argumentHint: '[on|off]', aliases: ['rc'] },
   { name: 'chrome', description: 'Claude in Chrome settings', argumentHint: '', aliases: [] },
   { name: 'color', description: 'In the terminal, the prompt bar’s color; here, how to tell chats apart', argumentHint: '', aliases: [] },
   { name: 'release-notes', description: 'Claude Code’s release notes', argumentHint: '', aliases: [] },

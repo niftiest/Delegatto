@@ -21,7 +21,7 @@ import { UpdateIcon } from './UpdatesPanel'
 import { TextWithLinks } from './Markdown'
 import type { DeleteTarget } from '../../shared/manage-types'
 import { McpChip } from './McpChip'
-import { ProjectOptions } from './ProjectOptions'
+import { ProjectOptions, type RemoteControlState } from './ProjectOptions'
 import { OpenInTerminalButton } from './OpenInTerminalButton'
 import { SplitLauncher } from './SplitLauncher'
 import { DialogTarget } from './DialogHost'
@@ -426,6 +426,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       setLastEventAt(Date.now())
       setLivePreview(prev => reduceLivePreview(prev, ev))
       if (ev.kind === 'thinkingDelta') setLiveThinking(t => (t ?? '') + ev.text)
+      if (ev.kind === 'remoteControl') setRc(r => (r.busy ? r : { on: ev.url !== null, url: ev.url, busy: false }))
       else if (ev.kind === 'delta' || ev.kind === 'assistant' || clearsRunning(ev)) setLiveThinking(null)
       if (ev.kind === 'init' && ev.mcpServers !== undefined) setMcpServers(ev.mcpServers)
       if (ev.kind === 'init' && ev.agents !== undefined) setInitAgents(ev.agents)
@@ -782,6 +783,31 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   /** Terminal commands Delegatto answers itself (see appCommandOf), with the screen or
    *  action that does the same job here. Called through a ref: onSend is memoized, and
    *  this reads the chat's current state. */
+  // Remote Control for this chat: on with its claude.ai link, or off; busy while it changes.
+  const [rc, setRc] = useState<RemoteControlState>({ on: false, url: null, busy: false })
+  useEffect(() => {
+    let live = true
+    setRc({ on: false, url: null, busy: false })
+    void api.remoteControlUrl(session.id).then(url => { if (live && url !== null) setRc({ on: true, url, busy: false }) }).catch(() => {})
+    return () => { live = false }
+  }, [session.id])
+  const setRemoteControl = (pk: number, enabled: boolean): void => {
+    setRc(r => ({ ...r, busy: true }))
+    void api.setRemoteControl(pk, enabled).then(result => {
+      if (sessionPkRef.current !== pk) return
+      if (!result.ok) {
+        setRc(r => ({ ...r, busy: false }))
+        setTerminalNotice(`Remote Control couldn't be turned ${enabled ? 'on' : 'off'}: ${result.error}`)
+        return
+      }
+      setRc({ on: enabled, url: result.url, busy: false })
+      const note = !enabled ? 'Remote Control is off for this chat.'
+        : result.url !== null ? `Remote Control is on. Continue this chat at ${result.url} or in the Claude app.`
+        : 'Remote Control is on. Find this chat in the Claude app or at claude.ai/code.'
+      setGoodNotice(note); setTerminalNotice(note)
+    }).catch(err => { setRc(r => ({ ...r, busy: false })); setTerminalNotice(String(err)) })
+  }
+
   const runAppCommandRef = useRef<(pk: number, cmd: AppCommand, images?: ComposerImage[]) => void>(() => {})
   runAppCommandRef.current = (pk: number, cmd: AppCommand, images: ComposerImage[] = []): void => {
     // Only /plan with a description sends anything on, so it's the one that takes pictures along.
@@ -868,6 +894,9 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         api.setSessionOverrides(pk, { effort: cmd.value })
         setTimeout(() => setHeaderRev(r => r + 1), 300)
         say(cmd.value === '' ? 'Effort is back to the default for this project.' : `Effort is ${cmd.value} for this project.`)
+        return
+      case 'remoteControl':
+        setRemoteControl(pk, cmd.on ?? !(rc.on || remote.some(r => r.sessionPk === pk)))
         return
       case 'focus': {
         const focused = settings !== null && effectiveToolDisplay(settings.toolDisplay, projectSettings) === 'hidden' && effectiveThinkingDisplay(settings.thinkingDisplay, projectSettings) === 'hidden'
@@ -1142,7 +1171,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           onOpenSettings={() => app.openSettings('appearance')}
           session={session} sessions={sessions} onOpenChat={s => onOpenChat(s)} onFork={forkChat}
           summary={`${permissionModeLabel(chatMode)} · ${liveModel ?? session.model ?? 'Default model'}`}
-          sync={syncStates.get(project.id) ?? null} onSync={app.syncProject}>
+          sync={syncStates.get(project.id) ?? null} onSync={app.syncProject}
+          remote={{ ...rc, on: rc.on || remote.some(r => r.sessionPk === session.id) }} onRemote={on => setRemoteControl(session.id, on)} onOpenLink={url => { void api.openLink(url) }}>
           <ChatHeaderControls key={`${session.id}-${headerRev}`} session={session} liveModel={liveModel} mode={chatMode} onChangeMode={changeChatMode} />
         </ProjectOptions>
       )}

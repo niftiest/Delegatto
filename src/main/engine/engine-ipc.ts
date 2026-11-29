@@ -655,6 +655,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     folderOk: cwd => existsSync(cwd),
     restartChat: pk => { const info = getEngineSessionInfo(db, pk); if (info !== null) pool.restartForReload(info.filePath) }
   })
+  ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
+  ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
   ipcMain.handle(ENGINE_IPC.listRooms, () => roomsApi.listRooms())
   ipcMain.handle(ENGINE_IPC.createRoom, (_e, input: Parameters<typeof roomsApi.createRoom>[0]) => roomsApi.createRoom(input))
   ipcMain.handle(ENGINE_IPC.roomMembers, (_e, roomId: number) => roomsApi.roomMembers(roomId))
@@ -1148,7 +1150,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       lockMonitor.dispose()
       ipcMain.removeHandler(ENGINE_IPC.listEngines)
       ipcMain.removeHandler(ENGINE_IPC.planUsage)
-      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms', 'deleteRoom'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
+      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms', 'deleteRoom', 'setRemoteControl', 'remoteControlUrl'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
       for (const ch of [ENGINE_IPC.loginState, ENGINE_IPC.loginStart, ENGINE_IPC.loginSubmitCode, ENGINE_IPC.loginCancel]) ipcMain.removeHandler(ch)
       login.cancel()
       planStopped = true

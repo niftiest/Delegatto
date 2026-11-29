@@ -35,6 +35,15 @@ export type SessionInfo = {
 
 export type ImageBlockInput = { mediaType: string; dataBase64: string }
 
+/** Turning Remote Control on connects to claude.ai, which can take a few seconds. */
+const REMOTE_CONTROL_WAIT_MS = 30_000
+
+/** The claude.ai link in Claude Code's answer to remote_control, if it has one. */
+function remoteSessionUrl(answer: unknown): string | null {
+  const url = (answer as { session_url?: unknown } | null)?.session_url
+  return typeof url === 'string' && url.length > 0 ? url : null
+}
+
 export interface PoolLike {
   send(sessionKey: string, spec: SpawnSpec, msg: object): void
   interrupt(sessionKey: string): void
@@ -45,6 +54,8 @@ export interface PoolLike {
   changeLive?(sessionKey: string, subtype: 'set_model' | 'set_permission_mode', extra: object, spec: Partial<SpawnSpec>): Promise<boolean>
   /** This chat's process was given a folder while running, so it needs no restart for it. */
   noteDirAdded?(sessionKey: string, dir: string): void
+  request?(sessionKey: string, subtype: string, extra?: object, timeoutMs?: number): Promise<unknown> | null
+  setRemote?(sessionKey: string, on: boolean): void
 }
 
 export interface WatcherLike {
@@ -263,6 +274,34 @@ export class EngineCoordinator {
    *  the main process. */
   /** `uuid` names the message, so it can be followed in the queue and withdrawn. `typed`
    *  says a person typed it, as opposed to the app sending something by itself. */
+  /** Each chat under Remote Control, with its claude.ai link. */
+  private readonly remoteUrls = new Map<number, string | null>()
+
+  /** The chat's claude.ai link while it's under Remote Control, else null. */
+  remoteControlUrl(sessionPk: number): string | null {
+    return this.remoteUrls.get(sessionPk) ?? null
+  }
+
+  /** Turns Remote Control on or off for one chat, starting its process first if it has none,
+   *  as /remote-control does in the terminal. On, it hands back the chat's claude.ai link. */
+  async setRemoteControl(sessionPk: number, enabled: boolean): Promise<{ ok: true; url: string | null } | { ok: false; error: string }> {
+    const info = this.deps.lookupSession(sessionPk)
+    if (info === null) return { ok: false, error: 'That chat is no longer in the list.' }
+    if (this.deps.isExternallyLive(info.sessionKey)) return { ok: false, error: 'This chat is open in a terminal. Use /remote-control there.' }
+    if (enabled && !this.wake(sessionPk)) return { ok: false, error: "This chat can't start here: its project folder may be missing." }
+    let answer: unknown
+    try {
+      answer = await (this.deps.pool.request?.(info.sessionKey, 'remote_control', { enabled }, REMOTE_CONTROL_WAIT_MS) ?? Promise.reject(new Error('This chat isn’t running.')))
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+    const url = enabled ? remoteSessionUrl(answer) : null
+    this.deps.pool.setRemote?.(info.sessionKey, enabled)
+    if (enabled) this.remoteUrls.set(sessionPk, url); else this.remoteUrls.delete(sessionPk)
+    this.emitEvent(sessionPk, { kind: 'remoteControl', url })
+    return { ok: true, url }
+  }
+
   /** The message each chat's current turn was started with, until that turn ends. */
   private readonly turnMessage = new Map<number, { text: string; images?: ImageBlockInput[] }>()
   /** Messages whose turn failed because the sign-in had run out, to send again after signing in. */
@@ -652,6 +691,8 @@ export class EngineCoordinator {
       // Nothing is left to answer for a process that has gone.
       if (e.kind === 'exit') for (const requestId of [...this.asked.keys()].filter(k => k.startsWith(`${sessionKey}\0`))) this.cancelPermission(sessionKey, sessionPk, requestId.slice(sessionKey.length + 1))
       this.noteSignInFailure(sessionPk, e)
+      // Remote Control lives in the process: when it ends, so does that.
+      if (e.kind === 'exit' && this.remoteUrls.delete(sessionPk)) this.emitEvent(sessionPk, { kind: 'remoteControl', url: null })
       this.emitEvent(sessionPk, e)
       if (e.kind === 'result' && this.shellOutputWaiting.has(sessionPk)) this.deliverShellOutput(sessionPk)
     })

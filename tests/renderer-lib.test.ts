@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { appCommandOf as appCommandOfRc } from '../src/renderer/lib'
+import { APP_COMMANDS, TERMINAL_ONLY_COMMANDS } from '../src/shared/claude-info-types'
 import {
   channelName, isStaleResponse, stableItemKeys, shouldScrollToBottom, followAfterScroll, relativeTime, clamp,
   channelInitials, avatarColor, collapsePastedText, queueReducer, imageFromDataUrl, buildOutgoingText,
@@ -1324,5 +1326,16 @@ describe('terminalOnlyCommand', () => {
     for (const text of ['/compact', '/usage', '/model opus', '/mcp', '/context', '/build a login page', '/usr/bin is a path', 'please run /hooks later', '/hooksy']) {
       expect(terminalOnlyCommand(text)).toBeNull()
     }
+  })
+})
+
+describe('/rc and /remote-control', () => {
+  it('toggle, or turn on or off, Remote Control for the chat', () => {
+    expect(appCommandOfRc('/rc')).toEqual({ kind: 'remoteControl', on: null })
+    expect(appCommandOfRc('/remote-control on')).toEqual({ kind: 'remoteControl', on: true })
+    expect(appCommandOfRc('/rc off')).toEqual({ kind: 'remoteControl', on: false })
+    expect(TERMINAL_ONLY_COMMANDS.has('rc')).toBe(false)
+    expect(TERMINAL_ONLY_COMMANDS.has('remote-control')).toBe(false)
+    expect(APP_COMMANDS.find(c => c.name === 'remote-control')?.aliases).toEqual(['rc'])
   })
 })

@@ -73,6 +73,8 @@ export type LiveEvent =
   | { kind: 'scheduledFire'; content: string }
   /** A JSON-RPC message for a tool server hosted in this app. Handled in main, answered with mcp_response. */
   | { kind: 'mcpMessage'; requestId: string; serverName: string; message: unknown }
+  /** Remote Control for this chat went on (with its claude.ai link) or off (null). Sent by main. */
+  | { kind: 'remoteControl'; url: string | null }
   /** Claude Code wants a tool approved. Handled in the main process, never sent to the window. */
   | { kind: 'permissionAsked'; requestId: string; args: Record<string, unknown> }
   /** Claude Code stopped waiting for an answer it had asked for. Also handled in main. */

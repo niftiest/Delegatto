@@ -19,7 +19,14 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange:
 /** Everything about the open chat and its project that doesn't need to sit in the header:
  *  mode, model, effort and cost, and the choices Settings leaves to
  *  "Choose per project". */
-export function ProjectOptions({ settings, chat, onChange, onOpenSettings, session, sessions, onOpenChat, onFork, summary, sync, onSync, children }: {
+/** Remote Control for the open chat: whether it's on, its claude.ai link, and whether a change is under way. */
+export type RemoteControlState = { on: boolean; url: string | null; busy: boolean }
+
+export function ProjectOptions({ settings, chat, onChange, onOpenSettings, session, sessions, onOpenChat, onFork, summary, sync, onSync, remote = null, onRemote = () => {}, onOpenLink = () => {}, children }: {
+  /** Remote Control for this chat; no value leaves the option out. */
+  remote?: RemoteControlState | null
+  onRemote?: (enabled: boolean) => void
+  onOpenLink?: (url: string) => void
   /** Sync's state for this project; no value leaves the option out. */
   sync: ProjectSyncState | null
   onSync: (state: ProjectSyncState) => void
@@ -69,6 +76,19 @@ export function ProjectOptions({ settings, chat, onChange, onOpenSettings, sessi
           )}
           {sync !== null && (
             <Switch label="Sync across your PCs" on={sync.kind === 'on'} onChange={() => { setOpen(false); onSync(sync) }} />
+          )}
+          {remote !== null && (
+            <div className="project-remote">
+              <Switch label="Remote Control for this chat" on={remote.on} onChange={on => { if (!remote.busy) onRemote(on) }} />
+              {remote.busy && <div className="project-remote-note">Connecting…</div>}
+              {!remote.busy && remote.on && remote.url !== null && (
+                <div className="project-remote-link">
+                  <button type="button" className="project-options-link" onClick={() => onOpenLink(remote.url!)}>Open on claude.ai</button>
+                  <button type="button" className="project-options-link" onClick={() => { void navigator.clipboard?.writeText(remote.url!) }}>Copy link</button>
+                </div>
+              )}
+              {!remote.busy && !remote.on && <div className="project-remote-note">Continue this chat from claude.ai or the Claude app.</div>}
+            </div>
           )}
           <Switch label="Tool calls" on={tools !== 'hidden'}
             onChange={on => onChange({ toolDisplay: on ? shownToolDisplay(settings.toolDisplay) : 'hidden' })} />
