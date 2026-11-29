@@ -35,6 +35,9 @@ export type SessionInfo = {
 
 export type ImageBlockInput = { mediaType: string; dataBase64: string }
 
+/** How long Send now waits for Claude Code to say it has the message. */
+const SEND_NOW_WAIT_MS = 8_000
+
 /** Turning Remote Control on connects to claude.ai, which can take a few seconds. */
 const REMOTE_CONTROL_WAIT_MS = 30_000
 
@@ -274,6 +277,42 @@ export class EngineCoordinator {
    *  the main process. */
   /** `uuid` names the message, so it can be followed in the queue and withdrawn. `typed`
    *  says a person typed it, as opposed to the app sending something by itself. */
+  /** Where each message stamped with a uuid has got to, as Claude Code reports it. */
+  private readonly lifecycle = new Map<string, string>()
+  private readonly lifecycleWaiters = new Map<string, Array<(state: string) => void>>()
+
+  private noteLifecycle(uuid: string, state: string): void {
+    if (state === 'completed' || state === 'cancelled') this.lifecycle.delete(uuid); else this.lifecycle.set(uuid, state)
+    for (const resolve of this.lifecycleWaiters.get(uuid) ?? []) resolve(state)
+    this.lifecycleWaiters.delete(uuid)
+  }
+
+  /** Asks Claude Code to take a message sent mid-turn in right away (its Send now), rather than
+   *  at Claude's next step. Claude Code only acts on a message it has queued, so this waits for
+   *  that first. 'already': Claude has it, or nothing is running. */
+  async sendNow(sessionPk: number, uuid: string): Promise<{ ok: boolean; outcome: string }> {
+    const info = this.resolveCachedOrLookup(sessionPk)
+    if (info === null) return { ok: false, outcome: 'gone' }
+    let state = this.lifecycle.get(uuid) ?? null
+    if (state === null) {
+      state = await new Promise<string | null>(resolve => {
+        const timer = setTimeout(() => resolve(null), SEND_NOW_WAIT_MS)
+        const list = this.lifecycleWaiters.get(uuid) ?? []
+        list.push(s => { clearTimeout(timer); resolve(s) })
+        this.lifecycleWaiters.set(uuid, list)
+      })
+    }
+    if (state === null) return { ok: false, outcome: 'not-queued' }
+    if (state !== 'queued') return { ok: true, outcome: 'already' }
+    try {
+      const answer = await (this.deps.pool.request?.(info.sessionKey, 'interrupt', { send_now: true, message_uuid: uuid }) ?? Promise.resolve(null))
+      const outcome = (answer as { send_now?: unknown } | null)?.send_now
+      return { ok: true, outcome: typeof outcome === 'string' ? outcome : 'sent' }
+    } catch (err) {
+      return { ok: false, outcome: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
   /** Each chat under Remote Control, with its claude.ai link. */
   private readonly remoteUrls = new Map<number, string | null>()
 
@@ -691,6 +730,7 @@ export class EngineCoordinator {
       // Nothing is left to answer for a process that has gone.
       if (e.kind === 'exit') for (const requestId of [...this.asked.keys()].filter(k => k.startsWith(`${sessionKey}\0`))) this.cancelPermission(sessionKey, sessionPk, requestId.slice(sessionKey.length + 1))
       this.noteSignInFailure(sessionPk, e)
+      if (e.kind === 'commandLifecycle') this.noteLifecycle(e.uuid, e.state)
       // Remote Control lives in the process: when it ends, so does that.
       if (e.kind === 'exit' && this.remoteUrls.delete(sessionPk)) this.emitEvent(sessionPk, { kind: 'remoteControl', url: null })
       this.emitEvent(sessionPk, e)

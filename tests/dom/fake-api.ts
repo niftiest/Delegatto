@@ -34,6 +34,7 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   planUsage: () => NO_PLAN_USAGE,
   listRooms: () => [],
   remoteControlUrl: () => null,
+  sendNow: () => ({ ok: true, outcome: 'stopped' }),
   setRemoteControl: () => ({ ok: true, url: 'https://claude.ai/code/session_test' }),
   createRoom: () => ({ ok: false, error: 'not in tests' }),
   roomMembers: () => [],

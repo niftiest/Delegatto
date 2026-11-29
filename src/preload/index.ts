@@ -129,6 +129,7 @@ const api: DelegattoApi & EngineApi = {
   newChat: (options: NewProjectOptions): Promise<NewChatOutcome> => ipcRenderer.invoke(ENGINE_IPC.newChat, options),
   listEngines: () => ipcRenderer.invoke(ENGINE_IPC.listEngines),
   planUsage: () => ipcRenderer.invoke(ENGINE_IPC.planUsage),
+  sendNow: (sessionPk, uuid) => ipcRenderer.invoke(ENGINE_IPC.sendNow, sessionPk, uuid),
   setRemoteControl: (sessionPk, enabled) => ipcRenderer.invoke(ENGINE_IPC.setRemoteControl, sessionPk, enabled),
   remoteControlUrl: sessionPk => ipcRenderer.invoke(ENGINE_IPC.remoteControlUrl, sessionPk),
   listRooms: () => ipcRenderer.invoke(ENGINE_IPC.listRooms),

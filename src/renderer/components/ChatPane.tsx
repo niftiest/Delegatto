@@ -1332,7 +1332,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           // fresh Composer instance per session, so nothing bleeds from one
           // session into another. What's in progress survives the switch: text
           // via draftsRef, chips and the queue in composeStore.
-          <Composer key={`composer-${session.id}`} sessionPk={session.id} running={running && !stale} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn} cwd={project.cwd ?? null} suggestion={suggestion}
+          <Composer key={`composer-${session.id}`} sessionPk={session.id} running={running && !stale}
+            alwaysSendNow={settings?.alwaysSendNow ?? false} onSendNow={uuid => { void api.sendNow(session.id, uuid) }} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn} cwd={project.cwd ?? null} suggestion={suggestion}
             agents={initAgents} skills={initSkills}
             onShellCommand={command => { void api.shellRun(session.id, command) }}
             onHijack={async () => {

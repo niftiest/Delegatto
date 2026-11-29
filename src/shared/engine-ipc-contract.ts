@@ -48,6 +48,7 @@ export const ENGINE_IPC = {
   resumeRoom: 'rooms:resume',
   roomChanged: 'rooms:changed',
   setRemoteControl: 'engine:setRemoteControl',
+  sendNow: 'engine:sendNow',
   remoteControlUrl: 'engine:remoteControlUrl',
   deleteRoom: 'rooms:delete',
   searchRooms: 'rooms:search',
@@ -290,6 +291,8 @@ export type EngineApi = {
   listEngines(): Promise<EngineSnapshot[]>
   planUsage(): Promise<PlanUsage>
   onPlanUsageChanged(cb: (usage: PlanUsage) => void): () => void
+  /** Claude takes this message (sent mid-turn) in right away, stopping what it's doing if it must. */
+  sendNow(sessionPk: number, uuid: string): Promise<{ ok: boolean; outcome: string }>
   /** Remote Control for one chat, as /remote-control: on gives its claude.ai link. */
   setRemoteControl(sessionPk: number, enabled: boolean): Promise<{ ok: true; url: string | null } | { ok: false; error: string }>
   /** The chat's claude.ai link while it's under Remote Control from Delegatto, else null. */

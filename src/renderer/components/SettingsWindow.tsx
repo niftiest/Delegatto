@@ -173,6 +173,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <Select label="Prompt suggestions" hint={`Claude predicts your next message as a chip above the box. Each one uses a small amount of your plan or API budget. ${PER_PROJECT_HINT}`} value={settings.promptSuggestions}
                 options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]}
                 on={v => patch({ promptSuggestions: v as AppSettings['promptSuggestions'] })} />
+              <Toggle label="Always send messages right away while Claude works" hint="Claude takes in what you send at once, stopping what it's doing if it has to, instead of reading it at its next step. With this off, the green Send now button does it for one message." value={settings.alwaysSendNow} on={v => patch({ alwaysSendNow: v })} />
               <Toggle label="Show session blade" hint="A column listing a project's sessions, for projects with more than one." value={settings.showBlade} on={v => patch({ showBlade: v })} />
               <Toggle label="Show context rail" hint="The right-hand Files / Context / Usage panel." value={settings.showContextRail} on={v => patch({ showContextRail: v })} />
               <Toggle label="Expand thinking by default" value={settings.thinkingExpanded} on={v => patch({ thinkingExpanded: v })} />

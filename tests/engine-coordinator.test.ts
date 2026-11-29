@@ -979,3 +979,34 @@ describe('EngineCoordinator -- Remote Control for one chat', () => {
     expect(coordinator.remoteControlUrl(1)).toBeNull()
   })
 })
+
+describe('EngineCoordinator -- Send now', () => {
+  class NowPool extends FakePool {
+    asked: Array<{ subtype: string; extra?: object }> = []
+    request(_key: string, subtype: string, extra?: object): Promise<unknown> { this.asked.push({ subtype, extra }); return Promise.resolve({ send_now: 'stopped', still_queued: [] }) }
+  }
+  const lifecycle = (uuid: string, state: string): LiveEvent => ({ kind: 'commandLifecycle', uuid, state })
+
+  it('asks Claude Code to take a queued message in now, once it has it', async () => {
+    const pool = new NowPool()
+    const { coordinator } = makeCoordinator({ pool })
+    coordinator.send(1, 'go')
+    coordinator.send(1, 'actually, stop and do this', undefined, 'm2', true)
+    const asked = coordinator.sendNow(1, 'm2')
+    await new Promise(r => setTimeout(r, 0))
+    expect(pool.asked).toEqual([])
+    pool.emit('session-1', lifecycle('m2', 'queued'))
+    expect(await asked).toEqual({ ok: true, outcome: 'stopped' })
+    expect(pool.asked).toEqual([{ subtype: 'interrupt', extra: { send_now: true, message_uuid: 'm2' } }])
+  })
+
+  it('does nothing for a message Claude is already answering', async () => {
+    const pool = new NowPool()
+    const { coordinator } = makeCoordinator({ pool })
+    coordinator.send(1, 'go', undefined, 'm1', true)
+    pool.emit('session-1', lifecycle('m1', 'started'))
+    expect(await coordinator.sendNow(1, 'm1')).toEqual({ ok: true, outcome: 'already' })
+    expect(pool.asked).toEqual([])
+  })
+})
+

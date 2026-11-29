@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   openRouterKey: '', avatarModel: 'openai/gpt-image-1', claudeIcon: { kind: 'initials' },
   claudeBin: 'claude', idleReapMin: 10, extraFlags: [],
   confirmBeforeBypass: false,
+  alwaysSendNow: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
   mcpWarnIgnore: [], trustedFolders: []
 }

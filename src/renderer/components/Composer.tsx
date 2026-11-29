@@ -92,7 +92,7 @@ export function runningHint(queued: number): string {
     : 'Enter queues for Claude\'s next step · Esc stops'
 }
 
-export function Composer({ sessionPk, running, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint }: {
+export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint }: {
   /** True while a turn is in flight for this session. Enter queues instead
    *  of sending, and Esc interrupts, only while this is true. */
   running: boolean
@@ -136,6 +136,10 @@ export function Composer({ sessionPk, running, focused = true, settled = false, 
    *  Claude Code is told a person wrote it; false when only pasted text would set off the
    *  ultracode keyword (see sendsAsTyped). */
   onSend: (text: string, images: ComposerImage[], pastedTexts: PastedTextChip[], uuid?: string, typed?: boolean) => void
+  /** Every message sent while Claude works goes in right away (Settings), so no Send now button. */
+  alwaysSendNow?: boolean
+  /** Claude takes this message, already sent, in right away. */
+  onSendNow?: (uuid: string) => void
   /** The user sent something themselves, as opposed to a queued message going by itself. */
   onSubmit?: () => void
   onInterrupt: () => void
@@ -499,7 +503,7 @@ export function Composer({ sessionPk, running, focused = true, settled = false, 
     void filesToImageChips(e.dataTransfer.files).then(addImages)
   }
 
-  function attemptSend() {
+  function attemptSend(now = false) {
     // Guard against an empty send using what would actually go out: box text
     // combined with any pasted chips (a lone image with no text still
     // counts as non-empty; nothing at all is a no-op) -- neither sent nor
@@ -529,6 +533,7 @@ export function Composer({ sessionPk, running, focused = true, settled = false, 
       const uuid = wouldSend.trimStart().startsWith('/') ? null : crypto.randomUUID()
       dispatchQueue({ type: 'add', msg: { id: localId('queued'), text: wouldSend, images: imageChips, uuid, typed } })
       if (uuid !== null) onSend(wouldSend, imageChips, [], uuid, typed)
+      if (uuid !== null && (now || alwaysSendNow)) onSendNow?.(uuid)
     } else {
       // Not running: hand the parent the raw pieces and let it do the
       // combine (it calls buildOutgoingText(text, pastedTexts) itself before
@@ -669,6 +674,10 @@ export function Composer({ sessionPk, running, focused = true, settled = false, 
             <li key={m.id} className="queue-item">
               <span className="queue-num">{i + 1}</span>
               <span className="queue-text">{m.text}</span>
+              {m.uuid && !alwaysSendNow && onSendNow !== undefined && (
+                <button type="button" className="queue-btn queue-send-now" title="Send now: Claude takes this in right away" aria-label="Send this now" disabled={queueBusy}
+                  onClick={() => onSendNow(m.uuid!)}>⏵⏵</button>
+              )}
               <button type="button" className="queue-btn queue-edit" title="Edit" aria-label="Edit" disabled={queueBusy}
                 onClick={() => void editQueued(m)}>✎</button>
               <button type="button" className="queue-btn" title="Move up" aria-label="Move up" disabled={queueBusy || i === 0}
@@ -765,8 +774,12 @@ export function Composer({ sessionPk, running, focused = true, settled = false, 
             onKeyDown={handleKeyDown}
           />
         </div>
+        {running && !alwaysSendNow && !blocked && onSendNow !== undefined && (text.trim().length > 0 || imageChips.length > 0 || pastedChips.length > 0) && !/^\s*[/!]/.test(text) && (
+          <button type="button" className="composer-send composer-send-now" title="Send now: Claude takes this in right away, stopping what it's doing if it has to"
+            aria-label="Send now" onClick={() => attemptSend(true)}>⏵⏵</button>
+        )}
         <button type="button" className="composer-send" title="Send" aria-label="Send message"
-          disabled={blocked} onClick={attemptSend}>
+          disabled={blocked} onClick={() => attemptSend()}>
           ➤
         </button>
       </div>
