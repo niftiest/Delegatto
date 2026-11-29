@@ -11,6 +11,7 @@ import {
 } from '../src/main/engine/coordinator'
 import type { SpawnSpec } from '../src/main/engine/transport'
 import type { LiveEvent, PermissionRequest, PermissionDecision } from '../src/shared/engine-types'
+import { RESENT_AFTER_SIGN_IN } from '../src/shared/engine-types'
 import type { StreamedRow } from '../src/main/jsonl/stream'
 import type { ContentBlock } from '../src/shared/types'
 
@@ -888,5 +889,45 @@ describe('EngineCoordinator -- ! output', () => {
     coordinator.deliverShellOutput(1)
     expect(pool.sent).toHaveLength(0)
     expect(taken).toBe(0)
+  })
+})
+
+describe('EngineCoordinator -- a message that failed because the sign-in ran out', () => {
+  const authFailed: LiveEvent = { kind: 'assistant', uuid: 'x', blocks: [{ type: 'text', text: 'Failed to authenticate' }] as never, apiError: 'authentication_failed', synthetic: true }
+  const failedResult: LiveEvent = { kind: 'result', isError: true, costUsd: 0, text: 'Failed to authenticate: this login reached its time limit' }
+  const okResult: LiveEvent = { kind: 'result', isError: false, costUsd: 0, text: '' }
+  const sentTexts = (pool: FakePool) => pool.sent.map(s => JSON.stringify(s.msg))
+
+  it('is sent again, once, after signing in, and the chat is told', () => {
+    const { coordinator, pool } = makeCoordinator()
+    const seen: LiveEvent[] = []
+    coordinator.onEvent((_pk, e) => seen.push(e))
+    coordinator.send(1, 'done minus the latency message')
+    pool.emit('session-1', authFailed)
+    pool.emit('session-1', failedResult)
+    expect(coordinator.resendAfterSignIn()).toEqual([1])
+    expect(coordinator.resendAfterSignIn()).toEqual([])
+    expect(pool.sent).toHaveLength(2)
+    expect(sentTexts(pool)[1]).toContain('done minus the latency message')
+    expect(seen).toContainEqual({ kind: 'other', type: RESENT_AFTER_SIGN_IN })
+  })
+
+  it('is dropped when a newer message is sent first', () => {
+    const { coordinator, pool } = makeCoordinator()
+    coordinator.send(1, 'old')
+    pool.emit('session-1', failedResult)
+    coordinator.send(1, 'newer')
+    expect(coordinator.resendAfterSignIn()).toEqual([])
+    expect(sentTexts(pool).filter(t => t.includes('old'))).toHaveLength(1)
+  })
+
+  it('leaves alone a failure in a turn the user did not start', () => {
+    const { coordinator, pool } = makeCoordinator()
+    coordinator.send(1, 'earlier')
+    pool.emit('session-1', okResult)
+    pool.emit('session-1', authFailed)
+    pool.emit('session-1', failedResult)
+    expect(coordinator.resendAfterSignIn()).toEqual([])
+    expect(pool.sent).toHaveLength(1)
   })
 })

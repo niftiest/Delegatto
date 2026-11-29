@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import type { ChannelRow, SessionSummary, RenderItem } from '../../shared/types'
-import { FOLDER_MISSING, type BackgroundTask, type ExternalLock } from '../../shared/engine-types'
+import { FOLDER_MISSING, RESENT_AFTER_SIGN_IN, type BackgroundTask, type ExternalLock } from '../../shared/engine-types'
 import { currentWindow, planLabel, type PlanUsage } from '../../shared/plan-usage'
 import { costOfSession } from '../../shared/models'
 import { ContextRail, ContextRailStrip } from './ContextRail'
@@ -454,6 +454,10 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         if (ev.outcome === 'error' && ev.exitCode !== 2) setTerminalNotice(`The ${ev.name} hook failed${ev.output.length > 0 ? `: ${ev.output.slice(0, 400)}` : '.'}`)
       }
       if (ev.kind === 'delta' || ev.kind === 'assistant' || clearsRunning(ev)) setLiveActivity(null)
+      if (ev.kind === 'other' && ev.type === RESENT_AFTER_SIGN_IN) {
+        const note = "You're signed in again, so your last message was sent again."
+        setGoodNotice(note); setTerminalNotice(note)
+      }
       if (ev.kind === 'other' && ev.type === FOLDER_MISSING) {
         const unsent = lastSentRef.current
         void (unsent.length > 0 ? navigator.clipboard.writeText(unsent).then(() => true, () => false) : Promise.resolve(false)).then(copied => {

@@ -758,7 +758,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     cwd: () => homedir(),
     openUrl: url => { void shell.openExternal(url) },
     onChange: state => { hub.send(ENGINE_IPC.loginChanged, state) },
-    onSignedIn: () => { reloadChatsIn(null); planUsageRefresh() },
+    // Running chats start again on the new login, then anything that failed on the old one is sent again.
+    onSignedIn: () => { reloadChatsIn(null); coordinator.resendAfterSignIn(); planUsageRefresh() },
     planName
   })
   ipcMain.handle(ENGINE_IPC.loginState, () => login.state)

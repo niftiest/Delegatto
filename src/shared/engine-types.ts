@@ -30,6 +30,8 @@ export const PERMISSION_MODES = [
 export const SHELL_OUTPUT_SENT = 'shell-output-sent'
 /** `other` event type: nothing was sent, because the project's folder no longer exists. */
 export const FOLDER_MISSING = 'folder-missing'
+/** `other` event type: a message that failed on an expired sign-in was sent again once the user signed in. */
+export const RESENT_AFTER_SIGN_IN = 'resent-after-sign-in'
 
 /** How a submitted message ended before reaching Claude. `kept`: Claude reads it next turn anyway. */
 export type PromptEnding = { kind: string | null; kept: boolean; reason: string | null }

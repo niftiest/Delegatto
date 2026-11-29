@@ -1,9 +1,10 @@
 import { safeExtraFlags, type SpawnSpec } from './transport'
+import { isSignedOutError } from '../../shared/login-types'
 import { alwaysAllowChanges, outsideFolder, sessionRuleStrings } from '../../shared/permission-scope'
 import { allowAlwaysRule } from './permission-bridge'
 import type { StreamedRow } from '../jsonl/stream'
 import type { ContentBlock } from '../../shared/types'
-import { FOLDER_MISSING, SHELL_OUTPUT_SENT, type PermissionSuggestion, type LiveEvent, type PermissionRequest, type PermissionDecision } from '../../shared/engine-types'
+import { FOLDER_MISSING, SHELL_OUTPUT_SENT, type PermissionSuggestion, type LiveEvent, type PermissionRequest, type PermissionDecision, RESENT_AFTER_SIGN_IN } from '../../shared/engine-types'
 
 /** Engine core: ties the primitives built in Tasks 1-5 (pool, watcher,
  *  permission bridge, transport) into the one thing the IPC boundary
@@ -262,7 +263,35 @@ export class EngineCoordinator {
    *  the main process. */
   /** `uuid` names the message, so it can be followed in the queue and withdrawn. `typed`
    *  says a person typed it, as opposed to the app sending something by itself. */
+  /** The message each chat's current turn was started with, until that turn ends. */
+  private readonly turnMessage = new Map<number, { text: string; images?: ImageBlockInput[] }>()
+  /** Messages whose turn failed because the sign-in had run out, to send again after signing in. */
+  private readonly awaitingSignIn = new Map<number, { text: string; images?: ImageBlockInput[] }>()
+
+  /** After the user signs in again: sends each message that failed on the expired sign-in,
+   *  once, and tells its chat. Returns the chats it sent in. */
+  resendAfterSignIn(): number[] {
+    const waiting = [...this.awaitingSignIn]
+    this.awaitingSignIn.clear()
+    for (const [sessionPk, message] of waiting) {
+      this.send(sessionPk, message.text, message.images)
+      this.emitEvent(sessionPk, { kind: 'other', type: RESENT_AFTER_SIGN_IN })
+    }
+    return waiting.map(([sessionPk]) => sessionPk)
+  }
+
+  /** Notes a turn the user started failing on an expired sign-in. */
+  private noteSignInFailure(sessionPk: number, e: LiveEvent): void {
+    const signedOut = (e.kind === 'assistant' && e.apiError !== undefined && (e.apiError === 'authentication_failed' || isSignedOutError(e.apiError)))
+      || (e.kind === 'result' && e.isError && isSignedOutError(e.text))
+    const message = this.turnMessage.get(sessionPk)
+    if (signedOut && message !== undefined) this.awaitingSignIn.set(sessionPk, message)
+    if (e.kind === 'result' || e.kind === 'exit') this.turnMessage.delete(sessionPk)
+  }
+
   send(sessionPk: number, text: string, images?: ImageBlockInput[], uuid?: string, typed = false): void {
+    // A newer message replaces one still waiting for a sign-in.
+    this.awaitingSignIn.delete(sessionPk)
     const info = this.deps.lookupSession(sessionPk)
     if (info === null) {
       this.emitEvent(sessionPk, unknownSessionEvent())
@@ -291,6 +320,7 @@ export class EngineCoordinator {
     if (text.length === 0 && before.length === 0 && (images === undefined || images.length === 0)) return
     const userMessage = buildUserMessage(text, images, before, uuid, typed)
     if (text.length === 0) this.emitEvent(sessionPk, { kind: 'other', type: SHELL_OUTPUT_SENT })
+    if (text.length > 0 || (images !== undefined && images.length > 0)) this.turnMessage.set(sessionPk, { text, ...(images !== undefined ? { images } : {}) })
     this.deps.pool.send(info.sessionKey, spec, userMessage)
   }
 
@@ -621,6 +651,7 @@ export class EngineCoordinator {
       if (e.kind === 'permissionCancelled') { this.cancelPermission(sessionKey, sessionPk, e.requestId); return }
       // Nothing is left to answer for a process that has gone.
       if (e.kind === 'exit') for (const requestId of [...this.asked.keys()].filter(k => k.startsWith(`${sessionKey}\0`))) this.cancelPermission(sessionKey, sessionPk, requestId.slice(sessionKey.length + 1))
+      this.noteSignInFailure(sessionPk, e)
       this.emitEvent(sessionPk, e)
       if (e.kind === 'result' && this.shellOutputWaiting.has(sessionPk)) this.deliverShellOutput(sessionPk)
     })
