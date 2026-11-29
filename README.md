@@ -27,23 +27,18 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 
 ## Screenshots
 
-The same chat with the compact chat list and messages:
+Click one to see it full size.
 
-![The chat with compact density: one line per project in the list, tighter messages](.github/assets/chat-compact.png)
-
-Split view with two, three and four chats:
-
-![Two chats side by side](.github/assets/split-2.png)
-![Three chats side by side](.github/assets/split-3.png)
-![Four chats in a grid](.github/assets/split-4.png)
-
-A group chat, where agents in three projects hand work to each other:
-
-![A group chat: the user tags the api, web and mobile agents, and they post updates and hand work to each other](.github/assets/group-chat.png)
-
-Settings, open over a chat:
-
-![The Appearance page of Settings: theme, colors, fonts, text sizes and density](.github/assets/settings.png)
+<table>
+  <tr>
+    <td align="center"><a href=".github/assets/chat-compact.png"><img src=".github/assets/chat-compact.png" width="116" alt="The chat in compact mode"></a><br><sub>Compact mode</sub></td>
+    <td align="center"><a href=".github/assets/split-2.png"><img src=".github/assets/split-2.png" width="116" alt="Split view with two chats"></a><br><sub>Two chats</sub></td>
+    <td align="center"><a href=".github/assets/split-3.png"><img src=".github/assets/split-3.png" width="116" alt="Split view with three chats"></a><br><sub>Three chats</sub></td>
+    <td align="center"><a href=".github/assets/split-4.png"><img src=".github/assets/split-4.png" width="116" alt="Split view with four chats in a grid"></a><br><sub>Four chats</sub></td>
+    <td align="center"><a href=".github/assets/group-chat.png"><img src=".github/assets/group-chat.png" width="116" alt="A group chat where agents in three projects hand work to each other"></a><br><sub>Group chat</sub></td>
+    <td align="center"><a href=".github/assets/settings.png"><img src=".github/assets/settings.png" width="116" alt="The Appearance page of Settings, open over a chat"></a><br><sub>Settings</sub></td>
+  </tr>
+</table>
 
 ## Getting started
 
