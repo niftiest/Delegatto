@@ -1810,11 +1810,14 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 
 /* What Claude looked at (screenshots a tool handed back): small icons on the bottom-right edge
    of its bubble, like the user's own pictures; click one for full size. */
-.claude-msg { display:flex; flex-direction:column; align-items:flex-end; max-width:100%; width:fit-content; }
-.turn-tool-images { position:relative; z-index:1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; margin:-10px 16px 0 0; }
+.claude-msg { display:flex; flex-direction:column; align-items:stretch; width:100%; max-width:780px; }
+/* Same widths as a bubble on its own, so a message with icons looks like one without. */
+.claude-msg:has(.md-table) { max-width:min(1180px, 100%); }
+[data-theme="terminal"] .claude-msg { max-width:none; }
+.turn-tool-images { align-self:flex-end; position:relative; z-index:1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; margin:-10px 16px 0 0; }
 .turn-tool-images .chat-image { margin:0; width:24px; height:24px; box-sizing:border-box; border-radius:5px; }
 .turn-tool-images .chat-image img { width:100%; height:100%; max-width:none; max-height:none; object-fit:cover; }
-[data-theme="terminal"] .claude-msg { align-items:flex-start; }
+[data-theme="terminal"] .claude-msg .turn-tool-images { align-self:flex-start; }
 [data-theme="terminal"] .turn-tool-images { justify-content:flex-start; margin:0 0 0 2ch; }
 .tool-card-images { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; padding:0 10px 8px; }
 .tool-card-images .chat-image img { max-height:120px; max-width:200px; width:auto; height:auto; }
