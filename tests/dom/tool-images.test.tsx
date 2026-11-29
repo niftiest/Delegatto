@@ -17,7 +17,8 @@ const transcript = (showToolCalls: boolean) =>
 describe('what Claude saw, on its message', () => {
   it('shows the screenshot under the message that follows it', () => {
     const c = transcript(true)
-    const strip = c.querySelector('.bubble-claude + .turn-tool-images, .turn-tool-images')
+    // Like the user's own pictures: small icons on the bubble's bottom-right edge.
+    const strip = c.querySelector('.claude-msg > .bubble-claude + .turn-tool-images')
     expect(strip?.querySelectorAll('img')).toHaveLength(1)
     expect(strip?.previousElementSibling?.textContent).toContain("Search didn't filter the list")
   })

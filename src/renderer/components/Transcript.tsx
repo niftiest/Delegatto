@@ -401,13 +401,14 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
                         ? <ShellOutput key={k} uuid={it.uuid} text={it.text} />
                         : <Markdown key={k} text={it.text} className="bubble-claude" anchor={it.uuid} />
                       if (seen === undefined) return body
+                      // Small icons on the bubble's bottom-right edge, as the user's own pictures are.
                       return (
-                        <Fragment key={k}>
+                        <div key={k} className="claude-msg">
                           {body}
                           <div className="turn-tool-images" aria-label="What Claude looked at">
                             {seen.map((source, i) => <ChatImage key={i} source={source} />)}
                           </div>
-                        </Fragment>
+                        </div>
                       )
                     }
                     if (it.kind === 'tool') return <ToolCard key={k} item={it} defaultOpen={toolCardsExpanded} pending={pendingToolIds?.has(it.toolUseId) ?? false} />

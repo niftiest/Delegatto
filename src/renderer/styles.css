@@ -1808,7 +1808,13 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .room-member-add { align-self:flex-start; }
 .room-post-found .room-post-text { background:color-mix(in srgb, var(--accent) 18%, transparent); border-radius:4px; }
 
-/* What Claude looked at (screenshots a tool handed back), as thumbnails under its message. */
-.turn-tool-images, .tool-card-images { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; }
-.turn-tool-images .chat-image img, .tool-card-images .chat-image img { max-height:120px; max-width:200px; width:auto; height:auto; }
-.tool-card-images { padding:0 10px 8px; }
+/* What Claude looked at (screenshots a tool handed back): small icons on the bottom-right edge
+   of its bubble, like the user's own pictures; click one for full size. */
+.claude-msg { display:flex; flex-direction:column; align-items:flex-end; max-width:100%; width:fit-content; }
+.turn-tool-images { position:relative; z-index:1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; margin:-10px 16px 0 0; }
+.turn-tool-images .chat-image { margin:0; width:24px; height:24px; box-sizing:border-box; border-radius:5px; }
+.turn-tool-images .chat-image img { width:100%; height:100%; max-width:none; max-height:none; object-fit:cover; }
+[data-theme="terminal"] .claude-msg { align-items:flex-start; }
+[data-theme="terminal"] .turn-tool-images { justify-content:flex-start; margin:0 0 0 2ch; }
+.tool-card-images { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; padding:0 10px 8px; }
+.tool-card-images .chat-image img { max-height:120px; max-width:200px; width:auto; height:auto; }
