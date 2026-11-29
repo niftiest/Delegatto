@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process'
 import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, parseContextUsage } from './claude-info'
-import { getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../catalog/project-settings'
+import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { hijackChat } from './hijack'
 import { listMemoryFiles, readMemoryFile, writeMemoryFile } from '../project-memory'
@@ -655,6 +655,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     folderOk: cwd => existsSync(cwd),
     restartChat: pk => { const info = getEngineSessionInfo(db, pk); if (info !== null) pool.restartForReload(info.filePath) }
   })
+  ipcMain.handle(ENGINE_IPC.clearProjectModels, () => clearProjectModels(db))
   ipcMain.handle(ENGINE_IPC.sendNow, (_e, sessionPk: number, uuid: unknown) => (typeof uuid === 'string' ? coordinator.sendNow(sessionPk, uuid) : { ok: false, outcome: 'no message' }))
   ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
@@ -1151,7 +1152,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       lockMonitor.dispose()
       ipcMain.removeHandler(ENGINE_IPC.listEngines)
       ipcMain.removeHandler(ENGINE_IPC.planUsage)
-      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms', 'deleteRoom', 'setRemoteControl', 'remoteControlUrl', 'sendNow'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
+      for (const ch of ['listRooms', 'createRoom', 'roomMembers', 'addRoomMember', 'removeRoomMember', 'roomPosts', 'postToRoom', 'pauseRoom', 'resumeRoom', 'searchRooms', 'deleteRoom', 'setRemoteControl', 'remoteControlUrl', 'sendNow', 'clearProjectModels'] as const) ipcMain.removeHandler(ENGINE_IPC[ch])
       for (const ch of [ENGINE_IPC.loginState, ENGINE_IPC.loginStart, ENGINE_IPC.loginSubmitCode, ENGINE_IPC.loginCancel]) ipcMain.removeHandler(ch)
       login.cancel()
       planStopped = true

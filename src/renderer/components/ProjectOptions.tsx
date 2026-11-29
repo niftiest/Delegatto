@@ -90,6 +90,8 @@ export function ProjectOptions({ settings, chat, onChange, onOpenSettings, sessi
               {!remote.busy && !remote.on && <div className="project-remote-note">Continue this chat from claude.ai or the Claude app.</div>}
             </div>
           )}
+          <Switch label="Messages interrupt Claude" on={chat.alwaysSendNow ?? settings.alwaysSendNow}
+            onChange={on => onChange({ alwaysSendNow: on })} />
           <Switch label="Tool calls" on={tools !== 'hidden'}
             onChange={on => onChange({ toolDisplay: on ? shownToolDisplay(settings.toolDisplay) : 'hidden' })} />
           <Switch label="Claude's thoughts" on={thoughts === 'show'}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSectionCollapsed } from '../section-collapse'
 import { api } from '../api'
 import type { ChannelRow, SessionSummary } from '../../shared/types'
 import type { PlanUsage } from '../../shared/plan-usage'
@@ -19,7 +20,7 @@ export function RoomsSection({ rooms, selectedRoomId, onSelectRoom, onNewRoom }:
   onSelectRoom: (roomId: number) => void
   onNewRoom: () => void
 }) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useSectionCollapsed('rooms')
   return (
     <div className="nav-section nav-rooms">
       <div className="nav-rooms-head">

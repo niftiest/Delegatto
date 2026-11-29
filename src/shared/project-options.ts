@@ -27,6 +27,8 @@ export type ProjectSettings = {
   filesExpanded?: boolean
   /** Folders outside the project that Claude may use, for every chat in it. */
   extraDirs?: string[]
+  /** Messages sent while Claude works go in right away. Unset: Settings decides. */
+  alwaysSendNow?: boolean
 }
 
 /** A project that hasn't chosen follows Settings. */

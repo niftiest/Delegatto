@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { openCatalog } from '../src/main/catalog/db'
-import { getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../src/main/catalog/project-settings'
+import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../src/main/catalog/project-settings'
 import { DEFAULT_SETTINGS, getSettings, updateSettings } from '../src/main/catalog/settings'
 import { effectiveToolDisplay, shownToolDisplay, suggestionsWanted } from '../src/shared/project-options'
 import { parseContextUsage, parseModels } from '../src/main/engine/claude-info'
@@ -75,6 +75,26 @@ describe('project settings', () => {
     add.run(20, 2, 'elsewhere', 'f20')
     return db
   }
+
+  it('keep a project\'s own Send now choice', () => {
+    const db = folders()
+    updateProjectSettings(db, 7, { alwaysSendNow: true })
+    expect(getProjectSettings(db, 8)).toEqual({ alwaysSendNow: true })
+    updateProjectSettings(db, 7, { alwaysSendNow: undefined })
+    expect(getProjectSettings(db, 7)).toEqual({})
+    db.close()
+  })
+
+  it('can put every project back on the model Settings chooses, leaving the rest alone', () => {
+    const db = folders()
+    updateProjectSettings(db, 7, { model: 'opus', effort: 'high' })
+    updateProjectSettings(db, 20, { model: 'haiku' })
+    expect(clearProjectModels(db)).toBe(2)
+    expect(getProjectSettings(db, 7)).toEqual({ effort: 'high' })
+    expect(getProjectSettings(db, 20)).toEqual({})
+    expect(clearProjectModels(db)).toBe(0)
+    db.close()
+  })
 
   it('are shared by every chat in the folder, and no other folder', () => {
     const db = folders()

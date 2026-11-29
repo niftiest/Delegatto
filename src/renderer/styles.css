@@ -1831,3 +1831,6 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .composer-send.composer-send-now { background:#1f7a4d; font-size:11px; letter-spacing:-2px; margin-right:6px; }
 .composer-send.composer-send-now:hover { background:#25915b; }
 .queue-btn.queue-send-now { color:#2e9a62; font-size:10px; letter-spacing:-2px; }
+
+.settings-row-action { padding:2px 0 8px; }
+.settings-row-action .settings-note { margin-top:6px; }

@@ -14,6 +14,7 @@ function clean(raw: unknown): ProjectSettings {
   if (typeof r.skipPermissions === 'boolean') out.skipPermissions = r.skipPermissions
   if (typeof r.promptSuggestions === 'boolean') out.promptSuggestions = r.promptSuggestions
   if (typeof r.filesExpanded === 'boolean') out.filesExpanded = r.filesExpanded
+  if (typeof r.alwaysSendNow === 'boolean') out.alwaysSendNow = r.alwaysSendNow
   if (TOOL_DISPLAYS.includes(r.toolDisplay as ToolDisplay)) out.toolDisplay = r.toolDisplay as ToolDisplay
   if (THINKING_DISPLAYS.includes(r.thinkingDisplay as ThinkingDisplay)) out.thinkingDisplay = r.thinkingDisplay as ThinkingDisplay
   if (Array.isArray(r.extraDirs)) {
@@ -53,4 +54,22 @@ export function updateProjectSettings(db: Catalog, sessionPk: number, patch: Par
   db.prepare('INSERT INTO project_settings (project_id, json) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET json = excluded.json')
     .run(session.projectId, JSON.stringify(next))
   return next
+}
+
+/** Takes every project's own model away, so each follows the model in Settings. Returns how
+ *  many projects had one. Their other choices stay. */
+export function clearProjectModels(db: Catalog): number {
+  const rows = db.prepare('SELECT project_id AS projectId, json FROM project_settings').all() as Array<{ projectId: number; json: string }>
+  const write = db.prepare('UPDATE project_settings SET json = ? WHERE project_id = ?')
+  let changed = 0
+  db.transaction(() => {
+    for (const row of rows) {
+      const settings = parsed(row.json)
+      if (settings.model === undefined) continue
+      delete settings.model
+      write.run(JSON.stringify(settings), row.projectId)
+      changed++
+    }
+  })()
+  return changed
 }

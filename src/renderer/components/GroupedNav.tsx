@@ -1,4 +1,5 @@
 import { RemoteBadge } from './RemoteBadge'
+import { useSectionCollapsed } from '../section-collapse'
 import type { ProjectSyncState } from '../../shared/sync-types'
 import { useEffect, useState } from 'react'
 import type { ChannelRow } from '../../shared/types'
@@ -86,7 +87,7 @@ function Section({ reveal, section, selectedId, unread, remote, syncStates, show
   onContextMenu: (channel: ChannelRow, x: number, y: number) => void
   defaultCollapsed?: boolean
 }) {
-  const [collapsed, setCollapsed] = useState(defaultCollapsed)
+  const [collapsed, setCollapsed] = useSectionCollapsed(section.kind === 'group' ? `group:${section.groupId}` : section.kind === 'time' ? `time:${section.bucket}` : section.kind, defaultCollapsed)
   // Can't be brought into view while its section is shut.
   useEffect(() => {
     if (reveal !== null && section.channels.some(c => c.id === reveal)) setCollapsed(false)

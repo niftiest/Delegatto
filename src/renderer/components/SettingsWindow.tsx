@@ -55,6 +55,8 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const models = useClaudeModels()
   const [section, setSection] = useState<Section>(initialSection ?? 'startup')
+  /** What putting every project on the default model did. */
+  const [modelsNote, setModelsNote] = useState<string | null>(null)
   // Claude Code's own model/effort, shown as what "(default)" means.
   const [claudeDefaults, setClaudeDefaults] = useState<{ model: string | null; effort: string | null }>({ model: null, effort: null })
   useEffect(() => {
@@ -120,6 +122,14 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <Select label="Effort" value={settings.defaultEffort ?? ''}
                 options={[{ value: '', label: `(Claude Code’s: ${claudeDefaults.effort ?? 'default'})` }, ...EFFORTS.map(e => ({ value: e, label: e }))]}
                 on={v => patch({ defaultEffort: v === '' ? null : v })} />
+              <div className="settings-row-action">
+                <button type="button" className="btn-secondary" onClick={() => {
+                  void api.clearProjectModels().then(n => setModelsNote(n === 0
+                    ? 'Every project already uses this model.'
+                    : `${n} project${n === 1 ? '' : 's'} had ${n === 1 ? 'its' : 'their'} own model and now use${n === 1 ? 's' : ''} this one. Running chats switch at their next message.`))
+                }}>Use this model in every project</button>
+                {modelsNote !== null && <p className="settings-note" role="status">{modelsNote}</p>}
+              </div>
               <p className="settings-note">To change Claude Code’s own defaults (for the terminal too), use Settings → Claude Code.</p>
               <Toggle label="Skip permissions by default" hint="Runs new chats with --dangerously-skip-permissions." value={settings.defaultSkipPermissions} on={v => patch({ defaultSkipPermissions: v })} />
               <Toggle label="Confirm before creating a chat that skips permissions" value={settings.confirmBeforeBypass} on={v => patch({ confirmBeforeBypass: v })} />
