@@ -50,7 +50,8 @@ jobs:
       # installer and portable uploads race to create the release, which can
       # split the files across two releases with the same tag.
       - name: Build installer and portable exe
-        run: npx electron-builder --win nsis portable --publish never
+        # electron-builder.release.cjs adds the fuses that close --inspect and Node mode in public builds.
+        run: npx electron-builder --win nsis portable --publish never --config electron-builder.release.cjs
 
       # Anyone can check a download against VirusTotal's scan. Pinned to v5.0.0 by commit,
       # since it's handed the API key. A failed upload doesn't stop the release: the notes
