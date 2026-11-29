@@ -11,10 +11,12 @@ export type TextMenuRequest = {
   canPaste: boolean
   misspelled: string | null
   suggestions: string[]
+  /** The click is on an image, which can be copied. */
+  image: boolean
 }
 
 export type TextMenuAction =
-  | { kind: 'copy' | 'cut' | 'paste' | 'copyLink' | 'addWord' }
+  | { kind: 'copy' | 'cut' | 'paste' | 'copyLink' | 'addWord' | 'copyImage' }
   | { kind: 'replace'; word: string }
 
 /** The part of Electron's context-menu details this reads. */
@@ -27,6 +29,8 @@ export type ContextMenuDetails = {
   misspelledWord: string
   dictionarySuggestions: string[]
   editFlags: { canCut: boolean; canCopy: boolean; canPaste: boolean }
+  /** 'image' when the click is on a picture. */
+  mediaType?: string
 }
 
 const MAX_SUGGESTIONS = 5
@@ -37,7 +41,8 @@ export function textMenuRequest(details: ContextMenuDetails): TextMenuRequest | 
   const linkUrl = COPYABLE_LINK.test(details.linkURL) ? details.linkURL : null
   const selected = details.selectionText.trim().length > 0
   const misspelled = details.misspelledWord.length > 0 ? details.misspelledWord : null
-  if (linkUrl === null && !selected && !details.isEditable) return null
+  const image = details.mediaType === 'image'
+  if (linkUrl === null && !selected && !details.isEditable && !image) return null
   return {
     x: details.x,
     y: details.y,
@@ -47,6 +52,7 @@ export function textMenuRequest(details: ContextMenuDetails): TextMenuRequest | 
     canCopy: selected,
     canPaste: details.isEditable && details.editFlags.canPaste,
     misspelled,
-    suggestions: misspelled === null ? [] : details.dictionarySuggestions.slice(0, MAX_SUGGESTIONS)
+    suggestions: misspelled === null ? [] : details.dictionarySuggestions.slice(0, MAX_SUGGESTIONS),
+    image
   }
 }

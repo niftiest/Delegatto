@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, useState, useSyncExternalStore } from 'react'
+import { rememberMessageTexts } from '../message-text'
 import type { RenderItem } from '../../shared/types'
 import type { PermissionRequest } from '../../shared/engine-types'
 import type { ChannelIcon } from '../../shared/shell-types'
@@ -115,6 +116,8 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
   }, [allItems, showToolCalls, showThinking, limitClearedAt])
   // Worked out before tool cards are filtered out, so a hidden tool's screenshot still shows.
   const toolImages = useMemo(() => toolImagesForTexts(allItems), [allItems])
+  // For the right-click menu's Copy Message.
+  useMemo(() => rememberMessageTexts(allItems), [allItems])
   const parentRef = useRef<HTMLDivElement>(null)
   // Stable React keys so a loadOlder prepend reconciles the existing message
   // DOM in place (no remount), which is what keeps the scroll-preservation

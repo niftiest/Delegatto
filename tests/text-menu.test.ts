@@ -76,3 +76,10 @@ describe('web addresses in your own messages', () => {
     expect(urls('https:// is the scheme')).toEqual([])
   })
 })
+
+describe('the right-click menu on an image', () => {
+  it('says the click is on an image, so it can be copied', () => {
+    expect(textMenuRequest({ ...base, mediaType: 'image' })).toMatchObject({ image: true, canCopy: false })
+    expect(textMenuRequest({ ...base, selectionText: 'x' })?.image).toBe(false)
+  })
+})

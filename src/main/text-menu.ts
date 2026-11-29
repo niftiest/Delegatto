@@ -10,7 +10,7 @@ export function registerTextMenu(win: BrowserWindow): () => void {
 
   const onContextMenu = (_e: Electron.Event, details: Electron.ContextMenuParams): void => {
     // Even with nothing here to offer: the window may have something, like pinning a message.
-    offered = textMenuRequest(details) ?? { x: details.x, y: details.y, linkUrl: null, editable: false, canCut: false, canCopy: false, canPaste: false, misspelled: null, suggestions: [] }
+    offered = textMenuRequest(details) ?? { x: details.x, y: details.y, linkUrl: null, editable: false, canCut: false, canCopy: false, canPaste: false, misspelled: null, suggestions: [], image: false }
     contents.send(IPC.textMenuOpen, offered)
   }
   contents.on('context-menu', onContextMenu)
@@ -24,6 +24,7 @@ export function registerTextMenu(win: BrowserWindow): () => void {
       case 'cut': contents.cut(); break
       case 'paste': contents.paste(); break
       case 'copyLink': if (menu.linkUrl !== null) clipboard.writeText(menu.linkUrl); break
+      case 'copyImage': if (menu.image) contents.copyImageAt(menu.x, menu.y); break
       case 'addWord': if (menu.misspelled !== null) contents.session.addWordToSpellCheckerDictionary(menu.misspelled); break
       case 'replace': if (menu.suggestions.includes(action.word)) contents.replaceMisspelling(action.word); break
     }

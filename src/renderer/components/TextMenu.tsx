@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { api } from '../api'
 import { clampMenuPosition } from '../lib'
 import type { TextMenuAction, TextMenuRequest } from '../../shared/text-menu'
+import { messageText } from '../message-text'
 
 /** The right-click menu for text, in the app's own style. Mouse presses are kept from taking
  *  the focus, since copying and replacing a word act on what's selected in the box. */
@@ -14,6 +15,11 @@ export function TextMenuHost({ pinned, onPin, onUnpin }: {
   const [menu, setMenu] = useState<TextMenuRequest | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const underPointer = useRef<string | null>(null)
+  /** What the message under the pointer shows, in case its text was never remembered. */
+  const shownText = useRef<string | null>(null)
+  /** The click is on a picture in the chat or the full-size viewer. */
+  const onChatImage = useRef(false)
+  const [image, setImage] = useState(false)
   const [pos, setPos] = useState({ x: 0, y: 0 })
   const ref = useRef<HTMLDivElement>(null)
 
@@ -24,14 +30,18 @@ export function TextMenuHost({ pinned, onPin, onUnpin }: {
       const target = e.target instanceof Element ? e.target : null
       const row = target?.closest<HTMLElement>('[data-msg]') ?? null
       underPointer.current = row !== null && row.closest('.subagent-view') === null ? row.dataset.msg ?? null : null
+      shownText.current = row?.innerText ?? null
+      onChatImage.current = target?.closest('.image-viewer, .chat-image, .composer-thumb') != null
     }
     document.addEventListener('contextmenu', onContextMenu, true)
     return () => document.removeEventListener('contextmenu', onContextMenu, true)
   }, [])
   useEffect(() => api.onTextMenu(request => {
     const uuid = underPointer.current
-    const offers = request.linkUrl !== null || request.editable || request.canCopy || request.misspelled !== null
+    const picture = request.image && onChatImage.current
+    const offers = request.linkUrl !== null || request.editable || request.canCopy || request.misspelled !== null || picture
     setMessage(uuid)
+    setImage(picture)
     setMenu(offers || uuid !== null ? request : null)
   }), [])
 
@@ -95,7 +105,12 @@ export function TextMenuHost({ pinned, onPin, onUnpin }: {
       {menu.editable && item('Cut', { kind: 'cut' }, menu.canCut)}
       {hasEditing && item('Copy', { kind: 'copy' }, menu.canCopy)}
       {menu.editable && item('Paste', { kind: 'paste' }, menu.canPaste)}
-      {message !== null && (url !== null || hasEditing) && <div className="ctx-sep" />}
+      {image && item('Copy Image', { kind: 'copyImage' })}
+      {message !== null && (url !== null || hasEditing || image) && <div className="ctx-sep" />}
+      {message !== null && button('Copy Message', () => {
+        const text = messageText(message) ?? shownText.current
+        if (text !== null) void navigator.clipboard.writeText(text)
+      })}
       {message !== null && (pinned.has(message)
         ? button('Unpin Message', () => onUnpin(message))
         : button('Pin Message', () => onPin(message)))}
