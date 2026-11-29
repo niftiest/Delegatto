@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { CONVERSATION_TEXT } from './conversation-text'
 import { dirname } from 'node:path'
 import type { Catalog } from './db'
 import { cwdToProjectDir } from '../indexer/discover'
@@ -85,28 +86,13 @@ export function listProjects(db: Catalog): ProjectSummary[] {
   return db.prepare(`
     SELECT p.id, p.dir_name AS dirName, p.cwd,
            COUNT(s.id) AS sessionCount,
-           MAX(s.last_ts) AS lastActivity,
+           -- The last time someone wrote something, so thoughts and tool calls don't move a
+           -- project up or mark it unread. A chat with no messages yet goes by its last row.
+           MAX(COALESCE(s.last_message_ts, s.last_ts)) AS lastActivity,
            (SELECT m.text
               FROM messages m
               JOIN sessions s2 ON s2.id = m.session_pk
-             WHERE s2.project_id = p.id AND s2.kind = 'main'
-               AND m.is_sidechain = 0 AND m.text IS NOT NULL AND m.text <> ''
-               -- Skip Claude Code's synthetic background-task pings (injected as
-               -- user rows) so the nav preview never shows a raw <task-notification>.
-               AND m.text NOT LIKE '<task-notification>%'
-               -- Claude Code's own notes about a stopped turn, not anyone's words.
-               AND m.rewound = 0 AND m.text NOT LIKE '[Request interrupted by user%'
-               AND m.text <> 'No response requested.'
-               AND COALESCE(m.model, '') <> '<synthetic>'
-               -- The CLI's own context notes, for chats indexed before these
-               -- rows were recognised (see jsonl/synthetic.ts for newer ones).
-               AND m.text NOT LIKE '<local-command%'
-               AND m.text NOT LIKE '<command-%'
-               AND m.text NOT LIKE '<bash-%'
-               AND m.text NOT LIKE '<system-reminder>%'
-               AND m.text NOT LIKE '[Image: %'
-               AND m.text NOT LIKE 'Base directory for this skill:%'
-               AND m.text NOT LIKE 'This session is being continued from a previous conversation%'
+             WHERE s2.project_id = p.id AND s2.kind = 'main' AND ${CONVERSATION_TEXT}
              ORDER BY m.ts DESC, m.seq DESC
              LIMIT 1) AS preview
     FROM projects p
@@ -118,7 +104,7 @@ export function listProjects(db: Catalog): ProjectSummary[] {
 
 const SESSION_COLUMNS = `
   id, session_id AS sessionId, COALESCE(custom_title, ai_title, title) AS title, message_count AS messageCount,
-  last_ts AS lastTs, model, git_branch AS gitBranch,
+  COALESCE(last_message_ts, last_ts) AS lastTs, model, git_branch AS gitBranch,
   input_tokens AS inputTokens, output_tokens AS outputTokens,
   cache_read AS cacheRead, cache_write AS cacheWrite
 `
@@ -127,7 +113,7 @@ export function listSessions(db: Catalog, projectId: number): SessionSummary[] {
   return db.prepare(`
     SELECT ${SESSION_COLUMNS} FROM sessions
     WHERE project_id = ? AND kind = 'main'
-    ORDER BY last_ts DESC NULLS LAST, id DESC
+    ORDER BY COALESCE(last_message_ts, last_ts) DESC NULLS LAST, id DESC
   `).all(projectId) as SessionSummary[]
 }
 

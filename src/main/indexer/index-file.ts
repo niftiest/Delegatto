@@ -1,4 +1,5 @@
 import { isExplicitNote, rewoundUuids } from '../jsonl/rewound'
+import { LAST_MESSAGE_TS } from '../catalog/conversation-text'
 import type { Catalog } from '../catalog/db'
 import { upsertProject, setProjectCwd, upsertSession } from '../catalog/repos'
 import { streamRows } from '../jsonl/stream'
@@ -122,7 +123,7 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
       db.prepare(`
         UPDATE sessions SET
           indexed_offset = 0, indexed_seq = 0, message_count = 0,
-          first_ts = NULL, last_ts = NULL, title = NULL, custom_title = NULL, ai_title = NULL, model = NULL, git_branch = NULL,
+          first_ts = NULL, last_ts = NULL, last_message_ts = NULL, title = NULL, custom_title = NULL, ai_title = NULL, model = NULL, git_branch = NULL,
           input_tokens = 0, output_tokens = 0, cache_read = 0, cache_write = 0, last_usage = NULL
         WHERE id = ?
       `).run(sessionPk)
@@ -194,13 +195,13 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
       UPDATE sessions SET
         indexed_offset = ?, indexed_seq = ?,
         message_count = (SELECT COUNT(*) FROM messages WHERE session_pk = ?),
-        first_ts = COALESCE(first_ts, ?), last_ts = COALESCE(?, last_ts),
+        first_ts = COALESCE(first_ts, ?), last_ts = COALESCE(?, last_ts), last_message_ts = ${LAST_MESSAGE_TS},
         title = COALESCE(title, ?), custom_title = COALESCE(?, custom_title), ai_title = COALESCE(?, ai_title),
         model = COALESCE(?, model), git_branch = COALESCE(git_branch, ?),
         input_tokens = input_tokens + ?, output_tokens = output_tokens + ?,
         cache_read = cache_read + ?, cache_write = cache_write + ?, last_usage = ?
       WHERE id = ?
-    `).run(endOffset, seqEnd, sessionPk, firstTs, lastTs, title, customTitle, aiTitle, model, gitBranch,
+    `).run(endOffset, seqEnd, sessionPk, firstTs, lastTs, sessionPk, title, customTitle, aiTitle, model, gitBranch,
            inputTokens, outputTokens, cacheRead, cacheWrite, lastUsage === null ? null : JSON.stringify(lastUsage), sessionPk)
 
     if (cwd !== null) setProjectCwd(db, projectId, cwd)

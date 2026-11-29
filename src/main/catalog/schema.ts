@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
+import { CONVERSATION_TEXT } from './conversation-text'
 
-export const SCHEMA_VERSION = 13
+export const SCHEMA_VERSION = 14
 
 // The base (v1) schema. Applied unconditionally on every open (see db.ts) --
 // every statement here has been additive-safe (CREATE ... IF NOT EXISTS)
@@ -141,6 +142,14 @@ function addChatNames(db: Database.Database): void {
   db.exec('UPDATE sessions SET indexed_offset = 9007199254740991')
 }
 
+/** When each chat last had a message (not a thought or a tool call), worked out from what's
+ *  already indexed. The chat list's order and its unread mark go by it. */
+function addLastMessageTime(db: Database.Database): void {
+  const cols = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]
+  if (!cols.some(c => c.name === 'last_message_ts')) db.exec('ALTER TABLE sessions ADD COLUMN last_message_ts TEXT')
+  db.exec(`UPDATE sessions SET last_message_ts = (SELECT MAX(m.ts) FROM messages m WHERE m.session_pk = sessions.id AND ${CONVERSATION_TEXT})`)
+}
+
 function addHiddenColumn(db: Database.Database): void {
   const cols = db.prepare('PRAGMA table_info(channel_meta)').all() as { name: string }[]
   if (!cols.some(c => c.name === 'hidden')) {
@@ -238,5 +247,6 @@ export const MIGRATIONS: Migration[] = [
   // the other PC's Claude noted its place before they arrived. Chats with anything hidden are
   // read again from the start (an offset past the end reads as rewritten), keeping pins.
   { toVersion: 12, apply: db => db.exec('UPDATE sessions SET indexed_offset = 9007199254740991, file_size = -1 WHERE id IN (SELECT DISTINCT session_pk FROM messages WHERE rewound = 1)') },
-  { toVersion: 13, apply: db => db.exec(MIGRATION_13_ROOMS) }
+  { toVersion: 13, apply: db => db.exec(MIGRATION_13_ROOMS) },
+  { toVersion: 14, apply: addLastMessageTime }
 ]

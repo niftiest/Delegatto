@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openCatalog } from '../src/main/catalog/db'
 import { indexFile } from '../src/main/indexer/index-file'
+import { listProjects, listSessions } from '../src/main/catalog/repos'
+import { MIGRATIONS } from '../src/main/catalog/schema'
 import type { DiscoveredMain } from '../src/main/indexer/discover'
 
 let dir: string
@@ -160,5 +162,37 @@ describe('indexFile', () => {
     expect(after.input_tokens).toBe(10)
     expect(after.output_tokens).toBe(5)
     expect(after.message_count).toBe(2)
+  })
+})
+
+describe('when a chat last had a message', () => {
+  const row = (uuid: string, ts: string, type: 'user' | 'assistant', content: unknown) => JSON.stringify({
+    type, uuid, parentUuid: null, cwd: 'C:\\Users\\x\\GIT\\Demo', timestamp: ts, message: { role: type, model: type === 'assistant' ? 'claude-opus-5-5' : undefined, content }
+  })
+  const toolCall = (uuid: string, ts: string) => row(uuid, ts, 'assistant', [{ type: 'thinking', thinking: 'hmm' }, { type: 'tool_use', id: `t-${uuid}`, name: 'Bash', input: {} }])
+  const toolResult = (uuid: string, ts: string) => row(uuid, ts, 'user', [{ type: 'tool_result', tool_use_id: `t-${uuid}`, content: 'done' }])
+
+  it('moves only when someone writes, not when Claude thinks or runs tools', async () => {
+    const f = join(dir, 'sess-1.jsonl')
+    writeFileSync(f, [row('u1', '2026-07-23T10:00:00Z', 'user', 'go'), row('a1', '2026-07-23T10:01:00Z', 'assistant', [{ type: 'text', text: 'On it.' }]),
+      toolCall('a2', '2026-07-23T10:05:00Z'), toolResult('a2', '2026-07-23T10:05:30Z'),
+      row('n1', '2026-07-23T10:06:00Z', 'user', '<task-notification>done</task-notification>')].join('\n') + '\n')
+    const db = openCatalog(':memory:')
+    await indexFile(db, fileRecord(f))
+    expect(listProjects(db)[0]!.lastActivity).toBe('2026-07-23T10:01:00Z')
+    expect(listSessions(db, listProjects(db)[0]!.id)[0]!.lastTs).toBe('2026-07-23T10:01:00Z')
+    appendFileSync(f, row('a3', '2026-07-23T10:07:00Z', 'assistant', [{ type: 'text', text: 'Done.' }]) + '\n')
+    await indexFile(db, fileRecord(f))
+    expect(listProjects(db)[0]!.lastActivity).toBe('2026-07-23T10:07:00Z')
+  })
+
+  it('is worked out once for chats indexed before it was kept', async () => {
+    const f = join(dir, 'sess-1.jsonl')
+    writeFileSync(f, [row('u1', '2026-07-23T10:00:00Z', 'user', 'go'), toolCall('a2', '2026-07-23T10:05:00Z')].join('\n') + '\n')
+    const db = openCatalog(':memory:')
+    await indexFile(db, fileRecord(f))
+    db.exec('UPDATE sessions SET last_message_ts = NULL')
+    for (const m of MIGRATIONS) if (m.toVersion === 14) m.apply(db)
+    expect(listProjects(db)[0]!.lastActivity).toBe('2026-07-23T10:00:00Z')
   })
 })
