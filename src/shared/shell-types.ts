@@ -66,6 +66,8 @@ export type AppSettings = {
   themeColors: ThemeColors
   /** Check GitHub for a new Delegatto version on launch and every few hours. */
   autoCheckUpdates: boolean
+  /** On launch, check for a new version and install it before the window shows. */
+  updateOnStart: boolean
   /** Restart into a downloaded update by itself once nothing would be interrupted. */
   autoInstallUpdates: boolean
   /** Claude in Chrome for chats run by Delegatto: 'auto' follows Claude

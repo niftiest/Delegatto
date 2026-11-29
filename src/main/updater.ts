@@ -6,6 +6,7 @@ import { canRestartForUpdate, nothingToInterrupt, settleForRestart, UPDATE_IPC, 
 import { compareVersions } from '../shared/semver'
 import type { ResumeChat } from './update-resume'
 import { UpdateHolds } from './update-holds'
+import { runStartupUpdate } from './startup-update'
 import { downloadPortable, handoffArgs, pickPortableAsset, previousFromArgv, type PortableAsset } from './portable-update'
 
 /** Self-update. Installed (NSIS) builds use electron-updater against the
@@ -32,9 +33,17 @@ declare global {
   interface ImportMeta { readonly env: Record<string, unknown> }
 }
 
-export type UpdaterHandle = { dispose(): void }
+export type UpdaterHandle = {
+  dispose(): void
+  /** While the app starts: update first if there's a new version (see runStartupUpdate). */
+  startupUpdate(report: (text: string, pct?: number) => void): Promise<'restarting' | 'continue'>
+}
 
-export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean; autoInstall: () => boolean; activeWork: () => number; activeChats: () => string[]; resumedChat: ResumeChat | null; saveForRestart: (chat: ResumeChat | null) => void }): UpdaterHandle {
+/** How long the launch screen waits for the update check, and then for the download. */
+const STARTUP_CHECK_MS = 10_000
+const STARTUP_DOWNLOAD_MS = 3 * 60_000
+
+export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean; autoInstall: () => boolean; updateOnStart: () => boolean; activeWork: () => number; activeChats: () => string[]; resumedChat: ResumeChat | null; saveForRestart: (chat: ResumeChat | null) => void }): UpdaterHandle {
   const channel: UpdateStatus['channel'] = !app.isPackaged ? 'dev'
     : process.env.PORTABLE_EXECUTABLE_DIR !== undefined ? 'portable' : 'installer'
   let state: UpdateState = channel === 'dev'
@@ -42,6 +51,8 @@ export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean
     : { state: 'idle' }
 
   const justUpdated = previousFromArgv(process.argv) !== null
+  /** Where the launch screen hears how the startup update is going, while it runs. */
+  let startupReport: ((text: string, pct?: number) => void) | null = null
   /** The user asked to restart once things finish. Cleared by any restart or by cancelling. */
   let waiting: RestartWork | null = null
   let quietSince: number | null = null
@@ -52,6 +63,7 @@ export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean
     state = next
     if (next.state === 'error' || (next.state === 'available' && next.reason !== undefined)) afterDownload = null
     hub.send(UPDATE_IPC.status, status())
+    if (startupReport !== null && next.state === 'downloading') startupReport(`Downloading ${next.version.length > 0 ? next.version : 'the update'}…`, next.percent)
     if (next.state === 'ready' && afterDownload !== null) {
       const mode = afterDownload
       afterDownload = null
@@ -253,6 +265,25 @@ export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean
   }
 
   return {
+    async startupUpdate(report) {
+      if (channel === 'dev' || !opts.updateOnStart()) return 'continue'
+      startupReport = report
+      try {
+        return await runStartupUpdate({
+          check: async () => { const s = await check(); return s },
+          download: () => download(),
+          state: () => state,
+          install: () => restartIntoUpdate(),
+          // Restarts once it's downloaded and nothing would be interrupted.
+          finishLater: () => { if (state.state === 'downloading') { afterDownload = 'whenFinished'; broadcast() } else if (state.state === 'ready') restartWhenReady('whenFinished') },
+          report,
+          checkMs: STARTUP_CHECK_MS,
+          downloadMs: STARTUP_DOWNLOAD_MS
+        })
+      } finally {
+        startupReport = null
+      }
+    },
     dispose() {
       for (const t of timers) clearTimeout(t)
       for (const ch of [UPDATE_IPC.getStatus, UPDATE_IPC.check, UPDATE_IPC.install, UPDATE_IPC.download, UPDATE_IPC.updateAndRestart, UPDATE_IPC.setHold, UPDATE_IPC.work, UPDATE_IPC.restartWhenFinished, UPDATE_IPC.cancelRestart, UPDATE_IPC.openDownload, UPDATE_IPC.setOpenChat, UPDATE_IPC.takeResumedChat]) ipcMain.removeHandler(ch)

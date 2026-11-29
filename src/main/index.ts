@@ -178,8 +178,13 @@ function createWindow(): void {
   } })
   desktop.syncTray()
 
+  /** A new version is being checked for, or installed, before the window shows. */
+  let startupUpdating = false
+  let revealWanted = false
   const reveal = (): void => {
     if (revealed) return
+    // The launch screen stays while a new version is checked for and installed.
+    if (startupUpdating) { revealWanted = true; return }
     revealed = true
     clearTimeout(revealTimer)
     ipcMain.removeListener(IPC.appReady, onAppReady)
@@ -231,7 +236,7 @@ function createWindow(): void {
   win.webContents.on('render-process-gone', reveal)
 
   registerIpc(db, hub, {
-    onIndexProgress: p => splash?.showIndexProgress(p),
+    onIndexProgress: p => { if (!startupUpdating) splash?.showIndexProgress(p) },
     onSettingsChanged: s => {
       desktop?.syncTray()
       // Every window follows, so the split window keeps the main window's theme and sizes.
@@ -260,11 +265,25 @@ function createWindow(): void {
   const updater = registerUpdater(hub, {
     autoCheck: () => getSettings(db).autoCheckUpdates,
     autoInstall: () => getSettings(db).autoInstallUpdates,
+    updateOnStart: () => getSettings(db).updateOnStart,
     activeWork: () => engine?.activeWork() ?? 0,
     activeChats: updaterChats,
     resumedChat: resumed?.chat ?? null,
     saveForRestart: chat => {
       if (win.isDestroyed()) return
+      // Updating while the app starts: the window hasn't shown yet, so keep how it was about to open.
+      if (!revealed) {
+        saveResume(resumePath, {
+          at: Date.now(),
+          bounds: win.getNormalBounds(),
+          maximized: resumed?.maximized === true,
+          minimized: resumed?.minimized === true && !startHidden,
+          hidden: startHidden,
+          focused: !quietly,
+          chat: chat ?? resumed?.chat ?? null
+        })
+        return
+      }
       const minimized = win.isMinimized()
       saveResume(resumePath, {
         at: Date.now(),
@@ -316,6 +335,18 @@ function createWindow(): void {
   })
   win.on('closed', () => { desktop?.dispose(); desktop = null })
   win.on('closed', () => claudeSettings.dispose())
+  // Update before anything else: the launch screen shows it, and the window waits.
+  startupUpdating = true
+  const endStartupUpdate = (): void => {
+    if (!startupUpdating) return
+    startupUpdating = false
+    if (revealWanted) reveal()
+  }
+  void updater.startupUpdate((text, pct) => splash?.setStatus(text, pct)).then(outcome => {
+    // Installing quits the app; if it hasn't after a while, open as usual.
+    if (outcome === 'restarting') setTimeout(endStartupUpdate, 20_000)
+    else endStartupUpdate()
+  }, endStartupUpdate)
   win.on('closed', () => updater.dispose())
   win.on('closed', () => manage.dispose())
   win.on('closed', () => { sync?.dispose(); sync = null })
