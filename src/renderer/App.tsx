@@ -749,7 +749,7 @@ export function App() {
       )}
       {/* Session Blade: on unless turned off in Settings → Appearance, and only
           when a project actually has more than one session to pick between. */}
-      {!manageOpen && (settings?.showBlade ?? true) && sessions.length > 1 && (
+      {!manageOpen && roomId === null && (settings?.showBlade ?? true) && sessions.length > 1 && (
         <>
           <Blade sessions={sessions} selectedId={session?.id ?? null} remote={remoteSessions} collapsed={collapsed} width={bladeWidth}
             onToggle={() => setCollapsed(c => !c)} onSelect={s => void openSession(s).then(focusComposer)} onDelete={s => setDeleteTarget({ scope: 'chat', sessionPk: s.id })} />
@@ -824,7 +824,7 @@ export function App() {
       {/* The main pane's context rail goes here (see ChatPane's railSlot). Its box takes no
           part in the layout, so the rail sits in the window's row as before. */}
       <div ref={setRailSlot} style={{ display: 'contents' }} />
-      {!chatOpen && !manageOpen && (settings?.showContextRail ?? true) && (
+      {!chatOpen && !manageOpen && roomId === null && (settings?.showContextRail ?? true) && (
         rail.expanded
           ? <ContextRail session={null} fsEntries={rail.fsEntries}
               hasKey={(settings?.openRouterKey ?? '').trim().length > 0}
