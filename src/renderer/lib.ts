@@ -156,6 +156,30 @@ export function splitLinks(text: string): TextPart[] {
   return parts
 }
 
+/** Screenshots and other images Claude got back from tools, by the message of Claude's they
+ *  go with: the next one after it looked, or the last one in its turn when none comes after.
+ *  Worked out on the full list, so they still show when tool calls are hidden. */
+export function toolImagesForTexts(items: RenderItem[]): Map<RenderItem, unknown[]> {
+  const out = new Map<RenderItem, unknown[]>()
+  let waiting: unknown[] = []
+  let lastText: RenderItem | null = null
+  const settle = (): void => {
+    if (waiting.length > 0 && lastText !== null) out.set(lastText, [...(out.get(lastText) ?? []), ...waiting])
+    waiting = []
+    lastText = null
+  }
+  for (const item of items) {
+    if (item.kind === 'tool') { if (item.result?.images !== undefined) waiting.push(...item.result.images); continue }
+    if ((item.kind === 'text' || item.kind === 'image') && item.role === 'user') { settle(); continue }
+    if (item.kind === 'text' && item.role === 'assistant') {
+      if (waiting.length > 0) { out.set(item, waiting); waiting = [] }
+      lastText = item
+    }
+  }
+  settle()
+  return out
+}
+
 /** One message of the user's, as positions in a turn's items: its pictures, which show
  *  above it, and its text. A turn can hold several messages, and each keeps its own. */
 export type UserMessageParts = { first: number; images: number[]; texts: number[] }

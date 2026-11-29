@@ -81,6 +81,15 @@ function localCommandItems(row: LocalCommandRow): RenderItem[] {
  *  message catalog: when paging with `emitFor` they belong to the page holding
  *  the message right before them. */
 /** Every tool_result in these rows, by the id of the tool call it answers. */
+/** The image sources in a tool result's content, in order. */
+function resultImages(content: unknown): unknown[] {
+  if (!Array.isArray(content)) return []
+  return content
+    .filter(block => typeof block === 'object' && block !== null && (block as { type?: unknown }).type === 'image')
+    .map(block => (block as { source?: unknown }).source)
+    .filter(source => source !== undefined)
+}
+
 export function collectToolResults(rows: Array<MessageRow | LocalCommandRow>): Map<string, ToolResult> {
   const results = new Map<string, ToolResult>()
   for (const row of rows) {
@@ -89,9 +98,12 @@ export function collectToolResults(rows: Array<MessageRow | LocalCommandRow>): M
       if (block.type !== 'tool_result') continue
       const id = (block as { tool_use_id?: unknown }).tool_use_id
       if (typeof id !== 'string' || id.length === 0) continue
+      const content = (block as { content?: unknown }).content
+      const images = resultImages(content)
       results.set(id, {
-        text: resultText((block as { content?: unknown }).content),
-        isError: (block as { is_error?: unknown }).is_error === true
+        text: resultText(content),
+        isError: (block as { is_error?: unknown }).is_error === true,
+        ...(images.length > 0 ? { images } : {})
       })
     }
   }

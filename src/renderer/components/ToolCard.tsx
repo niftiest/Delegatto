@@ -1,8 +1,17 @@
 import { useContext } from 'react'
 import type { RenderItem } from '../../shared/types'
 import { OpenSubagentContext, isAgentTool } from './SubagentViewer'
+import { ChatImage } from './ChatImage'
 
 type ToolItem = Extract<RenderItem, { kind: 'tool' }>
+
+/** "120 chars", or "1 image" for a result that is only pictures, or both. */
+function resultSize(result: NonNullable<ToolItem['result']>): string {
+  const images = result.images?.length ?? 0
+  const pictures = images === 0 ? null : `${images} image${images === 1 ? '' : 's'}`
+  if (pictures === null) return `${result.text.length} chars`
+  return result.text.length === 0 ? pictures : `${result.text.length} chars · ${pictures}`
+}
 
 export function ToolCard({ item, defaultOpen = false, pending = false }: { item: ToolItem; defaultOpen?: boolean; pending?: boolean }) {
   const isError = item.result?.isError === true
@@ -23,13 +32,16 @@ export function ToolCard({ item, defaultOpen = false, pending = false }: { item:
         <span className="caret" aria-hidden="true">▸</span>
         <span className="nm">{item.name}</span>
         <span className="tool-args">{summary}</span>
-        <span className="meta">{item.result === null ? (pending ? 'running…' : 'no result') : isError ? 'error' : `${item.result.text.length} chars`}</span>
+        <span className="meta">{item.result === null ? (pending ? 'running…' : 'no result') : isError ? 'error' : resultSize(item.result)}</span>
       </summary>
       {isAgentTool(item.name) && openSubagent !== null && (
         <button type="button" className="btn-secondary tool-open-agent" onClick={() => openSubagent(item.toolUseId)}>View what it did</button>
       )}
       <pre>{inputJson.slice(0, 8000)}</pre>
-      {item.result !== null && <pre>{item.result.text.slice(0, 8000)}</pre>}
+      {item.result !== null && item.result.text.length > 0 && <pre>{item.result.text.slice(0, 8000)}</pre>}
+      {item.result?.images !== undefined && (
+        <div className="tool-card-images">{item.result.images.map((source, i) => <ChatImage key={i} source={source} />)}</div>
+      )}
     </details>
   )
 }

@@ -1807,3 +1807,8 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .room-member-remove { flex:none; padding:4px 9px; }
 .room-member-add { align-self:flex-start; }
 .room-post-found .room-post-text { background:color-mix(in srgb, var(--accent) 18%, transparent); border-radius:4px; }
+
+/* What Claude looked at (screenshots a tool handed back), as thumbnails under its message. */
+.turn-tool-images, .tool-card-images { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; }
+.turn-tool-images .chat-image img, .tool-card-images .chat-image img { max-height:120px; max-width:200px; width:auto; height:auto; }
+.tool-card-images { padding:0 10px 8px; }

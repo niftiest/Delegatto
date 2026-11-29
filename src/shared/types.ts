@@ -51,7 +51,8 @@ export type IndexProgress = {
   done: number; total: number; bytesDone: number; bytesTotal: number; current: string
 }
 
-export type ToolResult = { text: string; isError: boolean }
+/** `images`: pictures the tool handed back, such as a screenshot Claude looked at. */
+export type ToolResult = { text: string; isError: boolean; images?: unknown[] }
 
 export type RenderItem =
   /** `literal`: shell output, shown exactly as printed rather than as markdown. */

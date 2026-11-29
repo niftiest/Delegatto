@@ -11,7 +11,7 @@ import { parseQuestions } from '../question-form'
 import type { Elicitation, ElicitationAnswer } from '../../shared/engine-types'
 import { ElicitationCard, QuestionCard } from './QuestionCard'
 import { PlanApprovalCard } from './PlanApprovalCard'
-import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview } from '../lib'
+import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
 import { PinBadge, PinnedMessages } from './PinBadge'
 import { hideClearedLimitNotices, limitCleared } from '../usage-limit'
 
@@ -113,6 +113,8 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     const shown = hideClearedLimitNotices(hideAnsweredCommands(allItems), limitClearedAt)
     return showToolCalls && showThinking ? shown : shown.filter(it => (showToolCalls || it.kind !== 'tool') && (showThinking || it.kind !== 'thinking'))
   }, [allItems, showToolCalls, showThinking, limitClearedAt])
+  // Worked out before tool cards are filtered out, so a hidden tool's screenshot still shows.
+  const toolImages = useMemo(() => toolImagesForTexts(allItems), [allItems])
   const parentRef = useRef<HTMLDivElement>(null)
   // Stable React keys so a loadOlder prepend reconciles the existing message
   // DOM in place (no remount), which is what keeps the scroll-preservation
@@ -393,9 +395,21 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
                     )
                   }
                   const renderItem = (it: RenderItem, k: string): ReactNode => {
-                    if (it.kind === 'text') return it.literal === true
-                      ? <ShellOutput key={k} uuid={it.uuid} text={it.text} />
-                      : <Markdown key={k} text={it.text} className="bubble-claude" anchor={it.uuid} />
+                    if (it.kind === 'text') {
+                      const seen = toolImages.get(it)
+                      const body = it.literal === true
+                        ? <ShellOutput key={k} uuid={it.uuid} text={it.text} />
+                        : <Markdown key={k} text={it.text} className="bubble-claude" anchor={it.uuid} />
+                      if (seen === undefined) return body
+                      return (
+                        <Fragment key={k}>
+                          {body}
+                          <div className="turn-tool-images" aria-label="What Claude looked at">
+                            {seen.map((source, i) => <ChatImage key={i} source={source} />)}
+                          </div>
+                        </Fragment>
+                      )
+                    }
                     if (it.kind === 'tool') return <ToolCard key={k} item={it} defaultOpen={toolCardsExpanded} pending={pendingToolIds?.has(it.toolUseId) ?? false} />
                     if (it.kind === 'image') return <ChatImage key={k} source={it.source} />
                     return null
