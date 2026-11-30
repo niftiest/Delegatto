@@ -1,9 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { LiveEvent } from '../../shared/engine-types'
 import { api } from '../api'
 import type { ChannelRow } from '../../shared/types'
 import type { Room, RoomMemberView, RoomPost } from '../../shared/rooms'
 import { resolveChannelIcon, resolveChannelName } from '../lib'
 import { ChannelAvatar } from './GroupedNav'
+
+/** What a member's chat is doing, as the group chat says it. */
+type Activity = 'thinking' | 'writing' | 'working'
+
+/** The activity an event shows: null when the turn has ended, undefined when it says nothing new. */
+function activityOf(e: LiveEvent): Activity | null | undefined {
+  if (e.kind === 'result' || e.kind === 'exit') return null
+  if (e.kind === 'thinkingDelta') return 'thinking'
+  if (e.kind === 'delta') return 'writing'
+  if (e.kind === 'init') return 'working'
+  if (e.kind === 'assistant') return e.blocks.some(b => b.type === 'tool_use') ? 'working' : undefined
+  return undefined
+}
 
 /** The `@word` being typed just before the cursor, if any. */
 function tagAtCursor(text: string, cursor: number): { start: number; prefix: string } | null {
@@ -29,7 +43,9 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
   const [loaded, setLoaded] = useState(false)
   const [members, setMembers] = useState<RoomMemberView[]>([])
   const [posts, setPosts] = useState<RoomPost[]>([])
-  const [working, setWorking] = useState<ReadonlySet<number>>(new Set())
+  /** What each member's chat is doing right now, by its chat: gone once its turn ends. */
+  const [activity, setActivity] = useState<ReadonlyMap<number, Activity>>(new Map())
+  const working = activity
   const [draft, setDraft] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [cursor, setCursor] = useState(0)
@@ -51,18 +67,25 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
     return () => { live = false; off() }
   }, [roomId])
 
-  // A dot on each member whose chat is working right now.
+  // What each member is doing: the line above the box, and a dot on its chip.
   const memberPks = members.map(m => m.sessionPk).join(',')
   useEffect(() => {
     let live = true
     const pks = members.map(m => m.sessionPk)
+    const put = (pk: number, what: Activity | null): void => setActivity(prev => {
+      if ((prev.get(pk) ?? null) === what) return prev
+      const next = new Map(prev)
+      if (what === null) next.delete(pk); else next.set(pk, what)
+      return next
+    })
     void Promise.all(pks.map(pk => api.isSessionLive(pk).then(on => [pk, on] as const).catch(() => [pk, false] as const))).then(states => {
-      if (live) setWorking(new Set(states.filter(([, on]) => on).map(([pk]) => pk)))
+      if (!live) return
+      for (const [pk, on] of states) if (on) setActivity(prev => (prev.has(pk) ? prev : new Map(prev).set(pk, 'working')))
     })
     const off = api.onEvent((pk, e) => {
       if (!pks.includes(pk)) return
-      if (e.kind === 'init') setWorking(prev => new Set(prev).add(pk))
-      if (e.kind === 'result' || e.kind === 'exit') setWorking(prev => { const n = new Set(prev); n.delete(pk); return n })
+      const what = activityOf(e)
+      if (what !== undefined) put(pk, what)
     })
     return () => { live = false; off() }
   }, [memberPks])
@@ -168,7 +191,12 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
         })}
         <div ref={endRef} />
       </div>
-      <div className="room-composer">
+      <div className="composer room-composer">
+        <div className="room-activity" role="status">
+          {members.filter(m => activity.has(m.sessionPk)).map(m => (
+            <span key={m.id} className="room-activity-item">@{m.tag} is {activity.get(m.sessionPk)}<span className="room-activity-dots" aria-hidden="true">…</span></span>
+          ))}
+        </div>
         {suggestions.length > 0 && (
           <div className="room-suggest" role="listbox" aria-label="Members">
             {suggestions.map(t => (
@@ -177,14 +205,17 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
             ))}
           </div>
         )}
-        <textarea ref={boxRef} className="room-input" aria-label={`Message #${room.name}`} rows={2} value={draft} placeholder={tagHint}
+        <div className="composer-box">
+        <textarea ref={boxRef} className="composer-input" aria-label={`Message #${room.name}`} rows={1} value={draft} placeholder={tagHint}
           onChange={e => { setDraft(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length) }}
           onSelect={e => setCursor(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={e => {
             if (e.key === 'Tab' && suggestions.length > 0) { e.preventDefault(); complete(suggestions[0]!); return }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
           }} />
-        <div className="room-hint">{tagHint} · Enter sends · Shift+Enter for a new line</div>
+          <button type="button" className="composer-send" title="Send" aria-label="Send message" disabled={draft.trim().length === 0} onClick={send}>➤</button>
+        </div>
+        <div className="composer-hint">{tagHint} · Enter sends · Shift+Enter for a new line</div>
       </div>
     </div>
   )

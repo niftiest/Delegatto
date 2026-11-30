@@ -1834,3 +1834,10 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 
 .settings-row-action { padding:2px 0 8px; }
 .settings-row-action .settings-note { margin-top:6px; }
+
+/* The group chat's message box is the chat's own; these add the activity line and member list. */
+.room-composer { border-top:0; padding-top:4px; }
+.room-composer .composer-input { field-sizing:content; }
+.room-activity { min-height:18px; display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--mu); padding:0 4px 6px; }
+.room-activity-dots { display:inline-block; animation:room-pulse 1.2s ease-in-out infinite; }
+.room-composer .room-suggest { left:18px; bottom:calc(100% - 22px); }

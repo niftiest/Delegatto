@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { fake } from './fake-api'
 import { channel, flush, renderSettled } from './render'
 import { RoomView } from '../../src/renderer/components/RoomView'
@@ -94,5 +94,32 @@ describe('starting a group chat', () => {
       name: 'launch', purpose: '', dropDir: null,
       members: [{ projectId: 1, tag: 'designer', role: '' }, { projectId: 2, tag: 'webdev', role: '' }]
     })
+  })
+})
+
+describe('what the agents are doing, in the group chat', () => {
+  it('says who is thinking, writing or working, until their turn ends', async () => {
+    await mountRoom()
+    const line = () => document.querySelector('.room-activity')?.textContent ?? ''
+    expect(line()).toBe('')
+    act(() => { fake.emit('onEvent', 101, { kind: 'thinkingDelta', text: 'hmm' }) })
+    expect(line()).toContain('@designer is thinking')
+    act(() => { fake.emit('onEvent', 102, { kind: 'delta', text: 'Here' }) })
+    expect(line()).toContain('@webdev is writing')
+    act(() => { fake.emit('onEvent', 101, { kind: 'assistant', uuid: 'x', blocks: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] as never }) })
+    expect(line()).toContain('@designer is working')
+    act(() => { fake.emit('onEvent', 101, { kind: 'result', isError: false, costUsd: 0, text: '' }) })
+    act(() => { fake.emit('onEvent', 102, { kind: 'exit', code: 0 }) })
+    expect(line()).toBe('')
+  })
+
+  it('has the same message box as a chat, with a send button', async () => {
+    await mountRoom()
+    const box = screen.getByRole('textbox', { name: 'Message #launch' })
+    expect(box.classList.contains('composer-input')).toBe(true)
+    fireEvent.change(box, { target: { value: '@webdev go' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await flush()
+    expect(fake.fn('postToRoom')).toHaveBeenCalledWith(5, '@webdev go')
   })
 })
