@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Catalog } from './catalog/db'
 import { getSettings } from './catalog/settings'
+import { NotificationKeeper } from './notification-keeper'
 import { getChannelMeta } from './catalog/metadata'
 import { classifyEvent, classifyPermission, notificationBody, shouldNotify, type NotifyKind } from './notify-rules'
 import type { LiveEvent, PermissionRequest } from '../shared/engine-types'
@@ -37,6 +38,8 @@ export function createDesktop(db: Catalog, hub: WindowHub, opts: { quit: () => v
   // One notification per chat per few seconds: a failing turn sends both an
   // error result and a non-zero exit.
   const lastShown = new Map<number, number>()
+  /** Shown notifications, held so a click on one still opens its chat. */
+  const shown = new NotificationKeeper()
 
   const describe = (sessionPk: number): { title: string; dirName: string } | null => {
     const row = db.prepare(`
@@ -93,6 +96,7 @@ export function createDesktop(db: Catalog, hub: WindowHub, opts: { quit: () => v
       const target = bringUp(windowFor(sessionPk))
       if (who !== null && target !== null) target.webContents.send(CLAUDE_SETTINGS_IPC.openChat, sessionPk, who.dirName)
     })
+    shown.hold(n)
     n.show()
   }
 
