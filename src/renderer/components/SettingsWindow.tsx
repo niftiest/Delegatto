@@ -238,7 +238,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <UpdatesPanel autoInstall={settings.autoInstallUpdates} />
               <Toggle label="Check for and install updates when Delegatto starts" hint="While Delegatto opens, it checks for a new version and, if there is one, downloads and installs it before the window shows. Offline or slow, it opens as usual and finishes the update later."
                 value={settings.updateOnStart} on={v => patch({ updateOnStart: v })} />
-              <Toggle label="Check for updates automatically" hint="On launch and every hour. A new version shows up here and in the corner, and nothing downloads until you click Download. Off: only when you click Check for updates."
+              <Toggle label="Check for updates automatically" hint="On launch and every 15 minutes. A new version shows up here and in the corner, and nothing downloads until you click Download. Off: only when you click Check for updates."
                 value={settings.autoCheckUpdates} on={v => patch({ autoCheckUpdates: v })} />
               <Toggle label="Install updates automatically" hint="Once you've downloaded an update, restarts into it when nothing is running, no message is unsent, and you've been away for a few minutes. Off: it waits for you to click Restart to update."
                 value={settings.autoInstallUpdates} on={v => patch({ autoInstallUpdates: v })} />

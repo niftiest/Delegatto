@@ -19,7 +19,8 @@ import { downloadPortable, handoffArgs, pickPortableAsset, previousFromArgv, typ
 const OWNER = 'niftiest'
 const REPO = 'Delegatto'
 const FIRST_CHECK_DELAY_MS = 15_000
-const RECHECK_EVERY_MS = 60 * 60 * 1000
+/** How often a running app looks for a new release: often enough that one shows up soon after it is published. */
+const RECHECK_EVERY_MS = 15 * 60 * 1000
 const RETRY_AFTER_MS = 2 * 60 * 1000
 const MAX_RETRIES = 3
 const IDLE_CHECK_EVERY_MS = 60 * 1000
