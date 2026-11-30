@@ -89,6 +89,16 @@ describe('the room service', () => {
     expect(getRoom(t.db, t.room)).toMatchObject({ paused: false, agentStreak: 0 })
   })
 
+  it('resumes when the user posts in a paused room: what was held goes first, then the new post', () => {
+    const t = setup()
+    for (let i = 0; i < 6; i++) t.service.post(t.room, { memberId: i % 2 === 0 ? t.a : t.b }, i % 2 === 0 ? '@webdev over to you' : '@designer back to you')
+    t.service.post(t.room, { memberId: t.a }, '@webdev held one')
+    expect(t.sent).toHaveLength(6)
+    t.service.post(t.room, 'user', '@designer are you there?')
+    expect(getRoom(t.db, t.room)).toMatchObject({ paused: false, agentStreak: 0 })
+    expect(t.sent.slice(6).map(s => [s.pk, s.text.split('\n')[1]])).toEqual([[t.sb, '@webdev held one'], [t.sa, '@designer are you there?']])
+  })
+
   it('starts the count again when the user posts', () => {
     const t = setup()
     for (let i = 0; i < 5; i++) t.service.post(t.room, { memberId: t.a }, '@webdev next')

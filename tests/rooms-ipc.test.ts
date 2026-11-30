@@ -41,6 +41,18 @@ describe('the group chat API', () => {
     expect(t.api.listRooms().map(x => x.name)).toEqual(['launch'])
   })
 
+  it('names each member chat after the room and its tag, not after the first post', () => {
+    const t = setup()
+    const r = t.api.createRoom({ name: 'launch', purpose: '', dropDir: null, members: two(t.pa, t.pb) })
+    const roomId = r.ok ? r.roomId : -1
+    const titles = () => t.api.roomMembers(roomId).map(m => (t.db.prepare('SELECT custom_title AS c FROM sessions WHERE id = ?').get(m.sessionPk) as { c: string | null }).c)
+    expect(titles()).toEqual(['#launch · @designer', '#launch · @webdev'])
+    // Chats in a room made before this get their names too.
+    t.db.prepare('UPDATE sessions SET custom_title = NULL').run()
+    t.api.nameMemberChats()
+    expect(titles()).toEqual(['#launch · @designer', '#launch · @webdev'])
+  })
+
   it('refuses bad, reserved or repeated tags, fewer than two members, and a missing folder', () => {
     const t = setup({ missing: ['D:\\GIT\\site'] })
     const err = (members: Array<{ projectId: number; tag: string; role: string }>) => {

@@ -659,6 +659,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.sendNow, (_e, sessionPk: number, uuid: unknown) => (typeof uuid === 'string' ? coordinator.sendNow(sessionPk, uuid) : { ok: false, outcome: 'no message' }))
   ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
+  roomsApi.nameMemberChats()
   ipcMain.handle(ENGINE_IPC.listRooms, () => roomsApi.listRooms())
   ipcMain.handle(ENGINE_IPC.createRoom, (_e, input: Parameters<typeof roomsApi.createRoom>[0]) => roomsApi.createRoom(input))
   ipcMain.handle(ENGINE_IPC.roomMembers, (_e, roomId: number) => roomsApi.roomMembers(roomId))

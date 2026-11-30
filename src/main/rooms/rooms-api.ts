@@ -53,8 +53,18 @@ export function createRoomsApi(deps: RoomsApiDeps) {
     return { ok: true, members: out }
   }
   const restartAll = (roomId: number): void => { for (const m of listMembers(db, roomId)) deps.restartChat(m.sessionPk) }
+  /** A member's chat is named for the room and its tag ("#launch · @designer"), so the project's
+   *  chat list doesn't name it after the first post. A name the user gave it stays. */
+  const nameChat = (roomName: string, sessionPk: number, tag: string): void => {
+    db.prepare('UPDATE sessions SET custom_title = ? WHERE id = ? AND (custom_title IS NULL OR custom_title = \'\')').run(`#${roomName} · @${tag}`, sessionPk)
+  }
 
   return {
+    /** Names the member chats of rooms made before they were named. */
+    nameMemberChats(): void {
+      for (const room of listRooms(db)) for (const m of listMembers(db, room.id)) nameChat(room.name, m.sessionPk, m.tag)
+    },
+
     listRooms(): RoomSummary[] {
       return listRooms(db).map(r => ({ ...r, memberCount: listMembers(db, r.id).length }))
     },
@@ -72,6 +82,7 @@ export function createRoomsApi(deps: RoomsApiDeps) {
         const chat = deps.startChat(m.projectId)
         if (!chat.ok) { deleteRoom(db, roomId); return { ok: false, error: chat.error } }
         addMember(db, roomId, { projectId: m.projectId, sessionPk: chat.sessionPk, tag: m.tag, role: m.role })
+        nameChat(name, chat.sessionPk, m.tag)
       }
       return { ok: true, roomId }
     },
@@ -90,6 +101,8 @@ export function createRoomsApi(deps: RoomsApiDeps) {
       const chat = deps.startChat(one.projectId)
       if (!chat.ok) return chat
       const memberId = addMember(db, roomId, { projectId: one.projectId, sessionPk: chat.sessionPk, tag: one.tag, role: one.role })
+      const room = listRooms(db).find(r => r.id === roomId)
+      if (room !== undefined) nameChat(room.name, chat.sessionPk, one.tag)
       restartAll(roomId)
       return { ok: true, memberId }
     },

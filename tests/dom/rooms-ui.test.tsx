@@ -123,3 +123,19 @@ describe('what the agents are doing, in the group chat', () => {
     expect(fake.fn('postToRoom')).toHaveBeenCalledWith(5, '@webdev go')
   })
 })
+
+describe('finishing a tag', () => {
+  it('Enter finishes a half-typed @name, as Tab does, instead of sending it', async () => {
+    await mountRoom()
+    const box = screen.getByRole('textbox', { name: 'Message #launch' }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: '@des', selectionStart: 4 } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await flush()
+    expect(fake.fn('postToRoom')).not.toHaveBeenCalled()
+    expect(box.value).toBe('@designer ')
+    fireEvent.change(box, { target: { value: '@designer hi' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await flush()
+    expect(fake.fn('postToRoom')).toHaveBeenCalledWith(5, '@designer hi')
+  })
+})

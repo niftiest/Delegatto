@@ -27,6 +27,8 @@ export class RoomService {
 
   post(roomId: number, author: RoomAuthor, text: string): RoomPost | null {
     const { db } = this.deps
+    // The user posting is the word from them a pause waits for: what was held goes out first.
+    if (author === 'user' && getRoom(db, roomId)?.paused === true) this.resume(roomId)
     const room = getRoom(db, roomId)
     if (room === null) return null
     const members = listMembers(db, roomId)

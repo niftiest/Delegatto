@@ -210,7 +210,9 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
           onChange={e => { setDraft(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length) }}
           onSelect={e => setCursor(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={e => {
-            if (e.key === 'Tab' && suggestions.length > 0) { e.preventDefault(); complete(suggestions[0]!); return }
+            // Tab or Enter finishes a half-typed @name; Enter sends only once there's none to finish.
+            const halfTyped = typing !== null && !suggestions.includes(typing.prefix)
+            if ((e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && halfTyped)) && suggestions.length > 0) { e.preventDefault(); complete(suggestions[0]!); return }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
           }} />
           <button type="button" className="composer-send" title="Send" aria-label="Send message" disabled={draft.trim().length === 0} onClick={send}>➤</button>
