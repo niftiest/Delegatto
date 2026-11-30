@@ -222,6 +222,11 @@ function parseResult(row: Record<string, unknown>): LiveEvent {
   const isError = row.is_error === true
   const costUsd = typeof row.total_cost_usd === 'number' ? row.total_cost_usd : 0
   const text = typeof row.result === 'string' ? row.result : ''
+  // A turn stopped on purpose (Stop, Esc, Send now) ends 'aborted_…'. Claude Code calls it an
+  // error, but it's what was asked for, whichever way it was asked.
+  if (isError && typeof row.terminal_reason === 'string' && row.terminal_reason.startsWith('aborted')) {
+    return { kind: 'result', isError: false, costUsd, text: '', interrupted: true }
+  }
   return { kind: 'result', isError, costUsd, text: text.length === 0 && isError ? failureText(row) : text }
 }
 

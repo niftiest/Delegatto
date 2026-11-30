@@ -84,6 +84,11 @@ describe('a failed turn says why', () => {
   it('keeps the result text when there is one', () => {
     expect(fail({ subtype: 'success', result: 'API Error: 500' })).toMatchObject({ text: 'API Error: 500' })
   })
+  it('counts a turn that was stopped on purpose as stopped, not failed, whatever stopped it', () => {
+    expect(fail({ subtype: 'error_during_execution', errors: ['[ede_diagnostic] x'], terminal_reason: 'aborted_streaming' }))
+      .toEqual({ kind: 'result', isError: false, costUsd: 0, text: '', interrupted: true })
+    expect(fail({ subtype: 'error_during_execution', terminal_reason: 'aborted_tools' })).toMatchObject({ isError: false, interrupted: true })
+  })
   it('leaves a successful result alone', () => {
     expect(parseEvent(JSON.stringify({ type: 'result', is_error: false, result: '' }))).toMatchObject({ isError: false, text: '' })
   })
