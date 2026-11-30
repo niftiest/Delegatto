@@ -217,7 +217,7 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
           }} />
           <button type="button" className="composer-send" title="Send" aria-label="Send message" disabled={draft.trim().length === 0} onClick={send}>➤</button>
         </div>
-        <div className="composer-hint">{tagHint} · Enter sends · Shift+Enter for a new line</div>
+        <div className="composer-hint">{tagHint} · No tag: goes to whoever spoke last · Enter sends · Shift+Enter for a new line</div>
       </div>
     </div>
   )

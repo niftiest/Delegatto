@@ -99,6 +99,27 @@ describe('the room service', () => {
     expect(t.sent.slice(6).map(s => [s.pk, s.text.split('\n')[1]])).toEqual([[t.sb, '@webdev held one'], [t.sa, '@designer are you there?']])
   })
 
+  it("sends the user's untagged post to whoever spoke last, and says so when no one has yet", () => {
+    const t = setup()
+    t.service.post(t.room, 'user', 'anyone there?')
+    expect(t.sent).toHaveLength(0)
+    expect(t.systemPosts()).toEqual(['No one was tagged, so no one got this. Tag @designer, @webdev or @all.'])
+    t.service.post(t.room, { memberId: t.b }, 'Site build is up. @you have a look?')
+    const reply = t.service.post(t.room, 'user', 'looks good, ship it')
+    expect(t.sent.map(s => s.pk)).toEqual([t.sb])
+    expect(reply?.delivered).toEqual([t.b])
+    // A tag still decides; an agent's own untagged post still reaches no one.
+    t.service.post(t.room, { memberId: t.a }, 'logo done')
+    expect(t.sent).toHaveLength(1)
+  })
+
+  it('tells agents how untagged and @all posts reach them', () => {
+    const t = setup()
+    t.service.post(t.room, 'user', '@designer start')
+    expect(t.sent[0]!.text).toMatch(/no tag goes to whoever posted last/)
+    expect(t.sent[0]!.text).toMatch(/@all.*only the member whose role covers it does the work/)
+  })
+
   it('starts the count again when the user posts', () => {
     const t = setup()
     for (let i = 0; i < 5; i++) t.service.post(t.room, { memberId: t.a }, '@webdev next')
@@ -129,7 +150,7 @@ describe('the room service', () => {
     t.service.post(t.room, { memberId: t.b }, 'site skeleton is up')
     t.service.post(t.room, 'user', 'nice')
     t.service.post(t.room, 'user', '@designer now the favicon')
-    const text = t.sent[1]!.text
+    const text = t.sent.filter(s => s.pk === t.sa).at(-1)!.text
     expect(text).toContain('@webdev: site skeleton is up\n@you: nice')
     expect(text).not.toContain('@you: @designer start')
   })

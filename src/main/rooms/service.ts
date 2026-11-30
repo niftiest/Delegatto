@@ -35,7 +35,14 @@ export class RoomService {
     const post = addPost(db, roomId, author, text, [], this.deps.now())
     const authorId = typeof author === 'object' ? author.memberId : null
     const tags = parseTags(text, members)
-    const targets = members.filter(m => m.id !== authorId && (tags.all || tags.memberIds.includes(m.id)))
+    let targets = members.filter(m => m.id !== authorId && (tags.all || tags.memberIds.includes(m.id)))
+    // The user answering with no tag is answering whoever spoke last, as in a conversation.
+    const untagged = !tags.all && tags.memberIds.length === 0 && tags.unknown.length === 0
+    if (author === 'user' && untagged) {
+      const last = this.lastSpeaker(roomId, post.id, members)
+      if (last !== null) targets = [last]
+      else this.note(roomId, `No one was tagged, so no one got this. Tag ${[...members.map(m => `@${m.tag}`), '@all'].join(', ').replace(/, (@all)$/, ' or $1')}.`)
+    }
 
     for (const tag of tags.unknown) this.note(roomId, `No one here is tagged @${tag}.`)
     if (author === 'user') setAgentStreak(db, roomId, 0)
@@ -57,6 +64,18 @@ export class RoomService {
     }
     this.deps.notify(roomId)
     return { ...post, delivered }
+  }
+
+  /** The member who posted most recently before `beforePostId`, if any still in the room. */
+  private lastSpeaker(roomId: number, beforePostId: number, members: RoomMember[]): RoomMember | null {
+    const earlier = listPosts(this.deps.db, roomId).filter(p => p.id < beforePostId)
+    for (let i = earlier.length - 1; i >= 0; i--) {
+      const author = earlier[i]!.author
+      if (typeof author !== 'object') continue
+      const member = members.find(m => m.id === author.memberId)
+      if (member !== undefined) return member
+    }
+    return null
   }
 
   pause(roomId: number): void {
