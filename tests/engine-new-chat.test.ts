@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { openCatalog } from '../src/main/catalog/db'
 import { listProjects, listSessions } from '../src/main/catalog/repos'
-import { startNewChat, type NewChatDeps } from '../src/main/engine/new-chat'
+import { removeSlashShells, startNewChat, type NewChatDeps } from '../src/main/engine/new-chat'
+import { setProjectCwd, upsertProject, upsertSession } from '../src/main/catalog/repos'
 import { cwdToProjectDir } from '../src/main/indexer/discover'
 import type { NewProjectOptions } from '../src/shared/engine-ipc-contract'
 
@@ -112,5 +113,40 @@ describe('startNewChat', () => {
 
     const [project] = listProjects(deps.db)
     expect(project!.cwd).toBe('C:\\Users\\x\\GIT\\Demo')
+  })
+})
+
+describe('a folder typed with a slash at the end', () => {
+  it('becomes the same project Claude Code writes the chat into', () => {
+    for (const cwd of ['D:\\GIT\\Server-Consolidation\\', 'D:\\GIT\\Server-Consolidation/', '  D:\\GIT\\Server-Consolidation\\\\  ']) {
+      const deps = makeDeps()
+      const outcome = startNewChat(deps, options({ cwd }))
+      expect(outcome.ok).toBe(true)
+      expect(listProjects(deps.db).map(p => [p.dirName, p.cwd])).toEqual([['D--GIT-Server-Consolidation', 'D:\\GIT\\Server-Consolidation']])
+    }
+  })
+
+  it('keeps a drive root as it is', () => {
+    const deps = makeDeps()
+    startNewChat(deps, options({ cwd: 'D:\\' }))
+    expect(listProjects(deps.db).map(p => p.cwd)).toEqual(['D:\\'])
+  })
+})
+
+describe('the empty project a slash at the end used to leave', () => {
+  it('is removed when its twin exists and its chat never got a file; anything else stays', () => {
+    const db = openCatalog(':memory:')
+    const add = (dir: string, cwd: string, file: string) => {
+      const p = upsertProject(db, dir); setProjectCwd(db, p, cwd)
+      upsertSession(db, { projectId: p, sessionId: file, kind: 'main', filePath: file, fileSize: 0, fileMtimeMs: 0 })
+    }
+    add('D--GIT-X-', 'D:\\GIT\\X\\', 'shell.jsonl')
+    add('D--GIT-X', 'D:\\GIT\\X', 'real.jsonl')
+    add('D--GIT-Y-', 'D:\\GIT\\Y\\', 'y-has-a-file.jsonl')
+    add('D--GIT-Y', 'D:\\GIT\\Y', 'y.jsonl')
+    add('D--GIT-Z-', 'D:\\GIT\\Z\\', 'z-no-twin.jsonl')
+    const exists = (path: string) => path !== 'shell.jsonl' && path !== 'z-no-twin.jsonl'
+    expect(removeSlashShells(db, exists)).toEqual(['D--GIT-X-'])
+    expect(listProjects(db).map(p => p.dirName).sort()).toEqual(['D--GIT-X', 'D--GIT-Y', 'D--GIT-Y-', 'D--GIT-Z-'])
   })
 })

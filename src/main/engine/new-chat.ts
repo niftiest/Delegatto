@@ -55,8 +55,18 @@ export type NewChatDeps = {
  *  predicted filePath, so upsertSession's `ON CONFLICT(file_path) DO
  *  UPDATE` merges into the one existing row rather than erroring or
  *  duplicating it. */
+/** A folder as Claude Code names it: no slash at the end (it drops one when it picks the chat's
+ *  project folder), except a drive's root such as `D:\`. A slash left on made a second, empty
+ *  project that never saw the chat. */
+export function normalizeCwd(raw: string): string {
+  const cwd = raw.trim()
+  const trimmed = cwd.replace(/[\\/]+$/, '')
+  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}\\`
+  return trimmed.length > 0 ? trimmed : cwd
+}
+
 export function startNewChat(deps: NewChatDeps, options: NewProjectOptions): NewChatOutcome {
-  const cwd = options.cwd.trim()
+  const cwd = normalizeCwd(options.cwd)
   if (!deps.cwdExists(cwd)) {
     return { ok: false, error: `Working directory does not exist: ${cwd}` }
   }
@@ -79,4 +89,26 @@ export function startNewChat(deps: NewChatDeps, options: NewProjectOptions): New
   })
 
   return { ok: true, result: { sessionPk, sessionId } }
+}
+
+/** Removes the empty projects an older Delegatto made when a new chat's folder was typed with a
+ *  slash at the end: a project whose folder ends in a slash, whose twin without the slash is
+ *  also listed, and none of whose chats ever got a file. Returns the removed projects' names. */
+export function removeSlashShells(db: Catalog, fileExists: (path: string) => boolean): string[] {
+  const rows = db.prepare("SELECT id, dir_name AS dirName, cwd FROM projects WHERE cwd LIKE '%\\' OR cwd LIKE '%/'").all() as Array<{ id: number; dirName: string; cwd: string }>
+  const removed: string[] = []
+  for (const row of rows) {
+    const fixed = normalizeCwd(row.cwd)
+    if (fixed === row.cwd) continue
+    const twin = db.prepare('SELECT id FROM projects WHERE dir_name = ?').get(cwdToProjectDir(fixed)) as { id: number } | undefined
+    if (twin === undefined) continue
+    const files = db.prepare('SELECT file_path AS filePath FROM sessions WHERE project_id = ?').all(row.id) as Array<{ filePath: string }>
+    if (files.some(f => fileExists(f.filePath))) continue
+    db.transaction(() => {
+      db.prepare('DELETE FROM sessions WHERE project_id = ?').run(row.id)
+      db.prepare('DELETE FROM projects WHERE id = ?').run(row.id)
+    })()
+    removed.push(row.dirName)
+  }
+  return removed
 }

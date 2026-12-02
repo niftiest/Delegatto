@@ -38,7 +38,7 @@ import { parseMcpServers } from './mcp-status'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus } from '../../shared/claude-info-types'
 import { Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
-import { startNewChat } from './new-chat'
+import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
 import { availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
 import type { GithubRepoList } from '../../shared/github-types'
 import { createIndexDebouncer, syncSessionToCatalog } from './catalog-sync'
@@ -429,7 +429,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     return claudeTrusts(cwd, readClaudeJson()) ? null : trustKey(cwd)
   }
   const onNewChat = (_e: unknown, options: NewProjectOptions): NewChatOutcome => {
-    if (!isFolderTrusted(options.cwd.trim())) return { ok: false, error: "That folder hasn't been trusted yet." }
+    if (!isFolderTrusted(normalizeCwd(options.cwd))) return { ok: false, error: "That folder hasn't been trusted yet." }
     const outcome = startNewChat(
       { db, makeSessionId: () => randomUUID(), cwdExists, claudeHomeDir: claudeHome() },
       options
@@ -660,6 +660,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
   roomsApi.nameMemberChats()
+  // Empty projects an older version made when a new chat's folder ended in a slash.
+  for (const dir of removeSlashShells(db, existsSync)) console.log(`[catalog] removed the empty project ${dir}, a twin of the real one`)
   ipcMain.handle(ENGINE_IPC.listRooms, () => roomsApi.listRooms())
   ipcMain.handle(ENGINE_IPC.createRoom, (_e, input: Parameters<typeof roomsApi.createRoom>[0]) => roomsApi.createRoom(input))
   ipcMain.handle(ENGINE_IPC.roomMembers, (_e, roomId: number) => roomsApi.roomMembers(roomId))
