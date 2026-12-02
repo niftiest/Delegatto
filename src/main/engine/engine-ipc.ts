@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process'
 import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, parseContextUsage } from './claude-info'
-import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../catalog/project-settings'
+import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { hijackChat } from './hijack'
 import { listMemoryFiles, readMemoryFile, writeMemoryFile } from '../project-memory'
@@ -534,13 +534,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.getProjectSettings, (_e, sessionPk: number) => getProjectSettings(db, sessionPk))
   ipcMain.handle(ENGINE_IPC.folderSettings, (_e, cwd: string) => getProjectSettingsByDir(db, cwdToProjectDir(cwd.trim())))
   ipcMain.handle(ENGINE_IPC.setProjectSettings, (_e, sessionPk: number, patch: Partial<ProjectSettings>) =>
-    updateProjectSettings(db, sessionPk, {
-      ...('promptSuggestions' in patch ? { promptSuggestions: patch.promptSuggestions } : {}),
-      ...('toolDisplay' in patch ? { toolDisplay: patch.toolDisplay } : {}),
-      ...('thinkingDisplay' in patch ? { thinkingDisplay: patch.thinkingDisplay } : {}),
-      ...('filesExpanded' in patch ? { filesExpanded: patch.filesExpanded } : {}),
-      ...('extraDirs' in patch ? { extraDirs: patch.extraDirs } : {})
-    }))
+    updateProjectSettings(db, sessionPk, optionsFromWindow(patch)))
   // `/add-dir` with a folder, or the folder picker with none. A picker closed without choosing adds nothing.
   ipcMain.handle(ENGINE_IPC.addProjectDir, async (e, sessionPk: number, path: string | null) => {
     const current = getProjectSettings(db, sessionPk)

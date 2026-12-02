@@ -73,3 +73,14 @@ export function clearProjectModels(db: Catalog): number {
   })()
   return changed
 }
+
+/** The settings Project options may change from the window. The model, effort and permissions
+ *  are left out: those go through the chat's own controls, which also change the running chat.
+ *  A key sent as undefined goes back to following Settings, so it's kept. */
+const FROM_WINDOW = ['alwaysSendNow', 'promptSuggestions', 'toolDisplay', 'thinkingDisplay', 'filesExpanded', 'extraDirs'] as const
+
+export function optionsFromWindow(patch: Partial<Record<keyof ProjectSettings, unknown>>): Partial<Record<keyof ProjectSettings, unknown>> {
+  const out: Partial<Record<keyof ProjectSettings, unknown>> = {}
+  for (const key of FROM_WINDOW) if (key in patch) out[key] = patch[key]
+  return out
+}

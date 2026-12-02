@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { openCatalog } from '../src/main/catalog/db'
-import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../src/main/catalog/project-settings'
+import { clearProjectModels, optionsFromWindow, getProjectSettings, getProjectSettingsByDir, updateProjectSettings } from '../src/main/catalog/project-settings'
 import { DEFAULT_SETTINGS, getSettings, updateSettings } from '../src/main/catalog/settings'
 import { effectiveToolDisplay, shownToolDisplay, suggestionsWanted } from '../src/shared/project-options'
 import { parseContextUsage, parseModels } from '../src/main/engine/claude-info'
@@ -75,6 +75,16 @@ describe('project settings', () => {
     add.run(20, 2, 'elsewhere', 'f20')
     return db
   }
+
+  it('take every switch Project options has from the window, but not the model, effort or permissions', () => {
+    const fromWindow = optionsFromWindow({
+      alwaysSendNow: true, promptSuggestions: false, toolDisplay: 'hidden', thinkingDisplay: 'hidden', filesExpanded: true, extraDirs: ['D:\\x'],
+      model: 'opus', effort: 'max', skipPermissions: true
+    })
+    expect(fromWindow).toEqual({ alwaysSendNow: true, promptSuggestions: false, toolDisplay: 'hidden', thinkingDisplay: 'hidden', filesExpanded: true, extraDirs: ['D:\\x'] })
+    // Turning a choice back to "follow Settings" sends undefined, and that has to get through too.
+    expect(optionsFromWindow({ alwaysSendNow: undefined })).toEqual({ alwaysSendNow: undefined })
+  })
 
   it('keep a project\'s own Send now choice', () => {
     const db = folders()
