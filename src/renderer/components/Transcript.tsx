@@ -6,13 +6,13 @@ import type { ChannelIcon } from '../../shared/shell-types'
 import { ClaudeAvatar } from './ClaudeAvatar'
 import { ToolCard } from './ToolCard'
 import { ChatImage } from './ChatImage'
-import { Markdown, TextWithLinks } from './Markdown'
+import { Markdown, UserText } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { parseQuestions } from '../question-form'
 import type { Elicitation, ElicitationAnswer } from '../../shared/engine-types'
 import { ElicitationCard, QuestionCard } from './QuestionCard'
 import { PlanApprovalCard } from './PlanApprovalCard'
-import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
+import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, scrollAnchor, anchorDrift, type ScrollAnchor, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
 import { PinBadge, PinnedMessages } from './PinBadge'
 import { hideClearedLimitNotices, limitCleared } from '../usage-limit'
 
@@ -174,14 +174,46 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     reportAtBottom()
   }
 
-  const prevHeight = useRef(0)
-  const prevFirstKey = useRef<string | null>(null)
   const scrolledToBottom = useRef(false)
+
+  // Reading further up, the message at the top of the view stays exactly where it is,
+  // whatever changes above it: an older page arriving, a day divider or the "scroll up"
+  // row going away, two turns joining into one, or a picture above decoding late. The
+  // chat's height alone can't tell those apart, so hold on to a message instead.
+  // (The browser's own scroll anchoring is off for the chat, so the two don't add up.)
+  const anchor = useRef<{ at: ScrollAnchor; node: HTMLElement } | null>(null)
+  const recordAnchor = (): void => {
+    const el = parentRef.current
+    if (el === null) return
+    let picked: HTMLElement | null = null
+    function* boxes() {
+      for (const node of el!.querySelectorAll<HTMLElement>('[data-msg]')) {
+        picked = node
+        const r = node.getBoundingClientRect()
+        yield { msg: node.dataset.msg ?? '', top: r.top, bottom: r.bottom }
+      }
+    }
+    const at = scrollAnchor(boxes(), el.getBoundingClientRect().top)
+    anchor.current = at === null || picked === null ? null : { at, node: picked }
+  }
+  const restoreAnchor = (): void => {
+    const el = parentRef.current
+    const a = anchor.current
+    if (el === null || a === null) return
+    // A turn that joined the one above it is drawn afresh, so look the message up again.
+    const node = a.node.isConnected ? a.node : el.querySelector<HTMLElement>(`[data-msg="${CSS.escape(a.at.msg)}"]`)
+    if (node === null) return
+    const move = anchorDrift(a.at, node.getBoundingClientRect().top - el.getBoundingClientRect().top)
+    if (move !== 0) {
+      el.scrollTop += move
+      lastScrollTop.current = el.scrollTop
+    }
+    anchor.current = { at: a.at, node }
+  }
 
   useLayoutEffect(() => {
     const el = parentRef.current
     if (el === null) return
-    const firstKey = itemKeys[0] ?? null
     if (shouldScrollToBottom(scrolledToBottom.current, items.length)) {
       // First non-empty render of this session: land on the newest message.
       el.scrollTop = el.scrollHeight
@@ -189,13 +221,9 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
       following.current = true
     } else if (following.current) {
       if (!holdingJump()) el.scrollTop = el.scrollHeight
-    } else if (prevFirstKey.current !== null && firstKey !== prevFirstKey.current && el.scrollHeight > prevHeight.current) {
-      // An older page arrived above: stay on the same message. Anything added below
-      // leaves the reading position alone without help.
-      el.scrollTop += el.scrollHeight - prevHeight.current
+    } else if (!holdingJump()) {
+      restoreAnchor()
     }
-    prevHeight.current = el.scrollHeight
-    prevFirstKey.current = firstKey
     reportAtBottom()
   }, [items])
 
@@ -210,9 +238,18 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     if (el === null || content === null) return
     const observer = new ResizeObserver(() => {
       if (el.clientHeight === 0) return
-      if (holdingJump() || !following.current) { reportAtBottom(); return }
+      if (holdingJump()) { reportAtBottom(); return }
+      const openedCard = Date.now() - openedCardAt.current < CARD_OPEN_MS
+      if (!following.current) {
+        // Something above changed height. A card the reader just opened grows from where
+        // they clicked, so it moves nothing they're reading; anything else is held still.
+        if (openedCard) recordAnchor()
+        else restoreAnchor()
+        reportAtBottom()
+        return
+      }
       // Opening a card to read it stays put, rather than scrolling its top out of view.
-      if (Date.now() - openedCardAt.current < CARD_OPEN_MS) {
+      if (openedCard) {
         following.current = gapBelow(el) < BOTTOM_MARGIN
         reportAtBottom()
         return
@@ -238,6 +275,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     if (el === null) return
     following.current = followAfterScroll(following.current, el.scrollTop, lastScrollTop.current, gapBelow(el), BOTTOM_MARGIN)
     lastScrollTop.current = el.scrollTop
+    recordAnchor()
     reportAtBottom()
     if (loadingOlder || !hasMore || holdingJump()) return
     if (el.scrollTop < 240) onReachTop()
@@ -365,7 +403,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
                       )}
                       {part.texts.map(li => {
                         const it = turn.items[li]!
-                        return it.kind === 'text' ? <div key={keyAt(li)} className="bubble-me txt" data-msg={it.uuid}><PinBadge uuid={it.uuid} /><TextWithLinks text={it.text} /></div> : null
+                        return it.kind === 'text' ? <div key={keyAt(li)} className="bubble-me txt" data-msg={it.uuid}><PinBadge uuid={it.uuid} /><UserText text={it.text} /></div> : null
                       })}
                     </div>
                   ))}

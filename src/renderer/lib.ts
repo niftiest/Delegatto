@@ -517,6 +517,29 @@ export function shouldScrollToBottom(alreadyScrolledToBottom: boolean, itemCount
  *  the reader leaving, and is the only thing that does. A move down comes back once
  *  it's near the end. At the very end it's always following, which also covers the
  *  browser pulling the position up because the content got shorter. */
+/** A `/name` a sent message starts with (a skill or command), split from what follows it.
+ *  Null for ordinary text, a path such as `/usr/bin`, or a bare slash. */
+export function sentCommand(text: string): { name: string; rest: string } | null {
+  const m = /^\/([A-Za-z0-9][\w.:-]*)(?=\s|$)/.exec(text)
+  return m === null ? null : { name: m[1]!, rest: text.slice(m[0].length) }
+}
+
+/** What the chat holds still while older messages load above: the first message still
+ *  showing at the top, and how far its top sits from the chat's top edge (negative when
+ *  it starts above the view). `boxes` are message boxes in order, on-screen coordinates. */
+export type ScrollAnchor = { msg: string; offset: number }
+export function scrollAnchor(boxes: Iterable<{ msg: string; top: number; bottom: number }>, viewTop: number): ScrollAnchor | null {
+  for (const b of boxes) if (b.bottom > viewTop) return { msg: b.msg, offset: b.top - viewTop }
+  return null
+}
+
+/** How far to scroll so the anchored message is back where it was. Sub-pixel moves are
+ *  left alone, since setting scrollTop rounds and would wobble. */
+export function anchorDrift(anchor: ScrollAnchor, offsetNow: number): number {
+  const drift = offsetNow - anchor.offset
+  return Math.abs(drift) < 0.5 ? 0 : drift
+}
+
 export function followAfterScroll(following: boolean, top: number, lastTop: number, gap: number, margin: number): boolean {
   if (gap <= 1) return true
   if (top < lastTop) return false

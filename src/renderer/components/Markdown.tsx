@@ -8,7 +8,7 @@ import apache from 'highlight.js/lib/languages/apache'
 import dos from 'highlight.js/lib/languages/dos'
 import powershell from 'highlight.js/lib/languages/powershell'
 import { api } from '../api'
-import { splitLinks } from '../lib'
+import { sentCommand, splitLinks } from '../lib'
 import { PinBadge } from './PinBadge'
 
 /** Claude's replies, rendered as the terminal would format them. Choices come from
@@ -87,6 +87,13 @@ export function TextWithLinks({ text }: { text: string }) {
   return <>{splitLinks(text).map((part, i) => part.url
     ? <a key={i} className="bubble-link" href={part.text} title={part.text} onClick={e => { e.preventDefault(); void api.openLink(part.text) }}>{part.text}</a>
     : part.text)}</>
+}
+
+/** A message the user sent. One that starts with a skill or command shows its name as a chip. */
+export function UserText({ text }: { text: string }) {
+  const command = sentCommand(text)
+  if (command === null) return <TextWithLinks text={text} />
+  return <><span className="skill-chip" title={`/${command.name}`}>{command.name}</span><TextWithLinks text={command.rest} /></>
 }
 
 export const Markdown = memo(function Markdown({ text, highlight = true, className = '', anchor }: {
