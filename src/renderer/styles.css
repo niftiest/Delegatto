@@ -474,7 +474,10 @@ body { margin:0; background:var(--bg); color:var(--tx);
    synthetic user turn. Rendered centered and muted (not a "You" bubble) since
    the user never typed it; collapsed by default, expands to the raw payload. */
 .turn-notice { display:flex; justify-content:center; padding:2px 20px; }
-.notice-resume { flex:none; align-self:flex-start; margin-left:8px; padding:5px 14px; border:none; border-radius:8px; background:var(--accent); color:var(--on-accent); font-size:13px; font-weight:600; cursor:pointer; }
+/* Same height as the closed card beside it (its 1px border, 7px padding and 12.5px line), and
+   level with its top row when the card is opened. */
+.notice-resume { flex:none; align-self:flex-start; margin-left:8px; padding:7px 14px; border:1px solid transparent; border-radius:8px;
+  background:var(--accent); color:var(--on-accent); font:inherit; font-size:12.5px; line-height:normal; font-weight:600; cursor:pointer; }
 .notice-resume:hover { background:var(--accent-hover); }
 .notice-card { max-width:620px; width:100%; border:1px solid var(--line); border-radius:8px;
   background:var(--s1); overflow:hidden; }
