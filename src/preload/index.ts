@@ -131,6 +131,7 @@ const api: DelegattoApi & EngineApi = {
   planUsage: () => ipcRenderer.invoke(ENGINE_IPC.planUsage),
   clearProjectModels: () => ipcRenderer.invoke(ENGINE_IPC.clearProjectModels),
   sendNow: (sessionPk, uuid) => ipcRenderer.invoke(ENGINE_IPC.sendNow, sessionPk, uuid),
+  resume: (sessionPk) => ipcRenderer.invoke(ENGINE_IPC.resume, sessionPk),
   setRemoteControl: (sessionPk, enabled) => ipcRenderer.invoke(ENGINE_IPC.setRemoteControl, sessionPk, enabled),
   remoteControlUrl: sessionPk => ipcRenderer.invoke(ENGINE_IPC.remoteControlUrl, sessionPk),
   listRooms: () => ipcRenderer.invoke(ENGINE_IPC.listRooms),

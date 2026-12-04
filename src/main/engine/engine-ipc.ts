@@ -651,6 +651,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   })
   ipcMain.handle(ENGINE_IPC.clearProjectModels, () => clearProjectModels(db))
   ipcMain.handle(ENGINE_IPC.sendNow, (_e, sessionPk: number, uuid: unknown) => (typeof uuid === 'string' ? coordinator.sendNow(sessionPk, uuid) : { ok: false, outcome: 'no message' }))
+  ipcMain.handle(ENGINE_IPC.resume, (_e, sessionPk: number) => { coordinator.resume(sessionPk) })
   ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
   roomsApi.nameMemberChats()

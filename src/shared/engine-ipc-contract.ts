@@ -49,6 +49,7 @@ export const ENGINE_IPC = {
   roomChanged: 'rooms:changed',
   setRemoteControl: 'engine:setRemoteControl',
   sendNow: 'engine:sendNow',
+  resume: 'engine:resume',
   clearProjectModels: 'engine:clearProjectModels',
   remoteControlUrl: 'engine:remoteControlUrl',
   deleteRoom: 'rooms:delete',
@@ -294,6 +295,8 @@ export type EngineApi = {
   onPlanUsageChanged(cb: (usage: PlanUsage) => void): () => void
   /** Claude takes this message (sent mid-turn) in right away, stopping what it's doing if it must. */
   sendNow(sessionPk: number, uuid: string): Promise<{ ok: boolean; outcome: string }>
+  /** After an interrupt: Claude carries on where it stopped, with nothing typed. */
+  resume(sessionPk: number): Promise<void>
   /** Every project goes back to the model in Settings; answers how many had their own. */
   clearProjectModels(): Promise<number>
   /** Remote Control for one chat, as /remote-control: on gives its claude.ai link. */

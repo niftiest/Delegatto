@@ -8,6 +8,17 @@ export type SyntheticFlags = { isMeta?: unknown; isCompactSummary?: unknown }
 
 export const COMPACT_LABEL = 'Conversation compacted'
 
+/** What Delegatto's Resume button tells Claude after an interrupt. It goes as a message from
+ *  the app (Claude Code saves it as a context note and labels it as not typed by the user), so
+ *  it says plainly that the user asked for it. */
+export const RESUME_NOTE = 'The user pressed Resume after interrupting you. Carry on with the reply or task that was interrupted, from where it stopped. Don’t repeat what you already wrote or redo steps that are finished.'
+export const RESUMED_LABEL = 'Resumed'
+
+/** True for a saved row that is Delegatto's resume note, whatever Claude Code put in front of it. */
+export function isResumeNote(text: string): boolean {
+  return text.includes(RESUME_NOTE)
+}
+
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g
 

@@ -540,6 +540,18 @@ export function anchorDrift(anchor: ScrollAnchor, offsetNow: number): number {
   return Math.abs(drift) < 0.5 ? 0 : drift
 }
 
+/** The interrupt the Resume button sits on: the last thing in the chat, apart from other
+ *  notices. Anything after it (a message, a reply to a finished background task, a Resume)
+ *  means the chat has moved on. */
+export function resumableInterrupt(items: readonly RenderItem[]): string | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!
+    if (it.kind !== 'notice' || it.label === 'Resumed') return null
+    if (it.label === 'Interrupted') return it.uuid
+  }
+  return null
+}
+
 export function followAfterScroll(following: boolean, top: number, lastTop: number, gap: number, margin: number): boolean {
   if (gap <= 1) return true
   if (top < lastTop) return false

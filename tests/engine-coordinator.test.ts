@@ -12,6 +12,7 @@ import {
 import type { SpawnSpec } from '../src/main/engine/transport'
 import type { LiveEvent, PermissionRequest, PermissionDecision } from '../src/shared/engine-types'
 import { RESENT_AFTER_SIGN_IN } from '../src/shared/engine-types'
+import { RESUME_NOTE } from '../src/main/jsonl/synthetic'
 import type { StreamedRow } from '../src/main/jsonl/stream'
 import type { ContentBlock } from '../src/shared/types'
 
@@ -1010,3 +1011,20 @@ describe('EngineCoordinator -- Send now', () => {
   })
 })
 
+
+describe('EngineCoordinator -- Resume after an interrupt', () => {
+  it('sends Claude the resume note as a message from the app, not from the user', () => {
+    const pool = new FakePool()
+    const { coordinator } = makeCoordinator({ pool })
+    coordinator.resume(1)
+    expect(pool.sent).toHaveLength(1)
+    expect(pool.sent[0]!.msg).toEqual({ type: 'user', isSynthetic: true, message: { role: 'user', content: RESUME_NOTE } })
+  })
+
+  it('sends nothing for a chat it does not know', () => {
+    const pool = new FakePool()
+    const { coordinator } = makeCoordinator({ pool })
+    coordinator.resume(999)
+    expect(pool.sent).toHaveLength(0)
+  })
+})

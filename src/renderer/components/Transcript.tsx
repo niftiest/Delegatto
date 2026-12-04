@@ -12,7 +12,7 @@ import { parseQuestions } from '../question-form'
 import type { Elicitation, ElicitationAnswer } from '../../shared/engine-types'
 import { ElicitationCard, QuestionCard } from './QuestionCard'
 import { PlanApprovalCard } from './PlanApprovalCard'
-import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, scrollAnchor, anchorDrift, type ScrollAnchor, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
+import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, resumableInterrupt, scrollAnchor, anchorDrift, type ScrollAnchor, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
 import { PinBadge, PinnedMessages } from './PinBadge'
 import { hideClearedLimitNotices, limitCleared } from '../usage-limit'
 
@@ -47,7 +47,7 @@ function ShellOutput({ uuid, text }: { uuid: string; text: string }) {
   )
 }
 
-export function Transcript({ pendingToolIds, groupToolCalls = true, items: allItems, hasMore, loadingOlder, loading, onReachTop, permissionRequests, onResolvePermission, elicitations = [], onAnswerElicitation, onOpenLink, livePreview, liveThinking = null, sending = false, savedTextOnly = false, showToolCalls = true, showThinking = true, onAtBottomChange, fileMissing = false, claudeIcon = { kind: 'initials' }, scrollToBottomSignal, thinkingExpanded = false, toolCardsExpanded = false, jumpTo = null, onJumped, pinnedUuids = NO_PINS }: {
+export function Transcript({ pendingToolIds, groupToolCalls = true, items: allItems, hasMore, loadingOlder, loading, onReachTop, permissionRequests, onResolvePermission, elicitations = [], onAnswerElicitation, onOpenLink, livePreview, liveThinking = null, sending = false, savedTextOnly = false, showToolCalls = true, showThinking = true, onAtBottomChange, fileMissing = false, claudeIcon = { kind: 'initials' }, scrollToBottomSignal, thinkingExpanded = false, toolCardsExpanded = false, jumpTo = null, onJumped, pinnedUuids = NO_PINS, onResume }: {
   items: RenderItem[]
   hasMore: boolean
   loadingOlder: boolean
@@ -104,6 +104,8 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
   onJumped?: () => void
   /** The chat's pinned messages: each gets a small pin at its top right. */
   pinnedUuids?: ReadonlySet<string>
+  /** Set while Claude can be asked to carry on after an interrupt: the latest one gets a Resume button. */
+  onResume?: () => void
 }) {
   const pending = permissionRequests ?? []
   const preview = livePreview ?? null
@@ -116,6 +118,11 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
   }, [allItems, showToolCalls, showThinking, limitClearedAt])
   // Worked out before tool cards are filtered out, so a hidden tool's screenshot still shows.
   const toolImages = useMemo(() => toolImagesForTexts(allItems), [allItems])
+  // The interrupt that can be resumed. Once pressed, its button goes at once, before the
+  // note Claude Code saves arrives as a "Resumed" marker.
+  const [resumedFrom, setResumedFrom] = useState<string | null>(null)
+  const resumable = useMemo(() => resumableInterrupt(allItems), [allItems])
+  const resumeAt = onResume !== undefined && resumable !== resumedFrom ? resumable : null
   // For the right-click menu's Copy Message.
   useMemo(() => rememberMessageTexts(allItems), [allItems])
   const parentRef = useRef<HTMLDivElement>(null)
@@ -366,14 +373,20 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
               <div className="turn-notice">
                 {turn.items.map((it, li) => (
                   it.kind === 'notice'
-                    ? <details key={keyAt(li)} className="notice-card">
-                        <summary className="notice-summary">
-                          <span className="notice-badge" aria-hidden="true">⚙</span>
-                          <span className="notice-headline">{it.label ?? noticeHeadline(it.text)}</span>
-                          {ts && <time className="notice-time">{ts}</time>}
-                        </summary>
-                        <pre className="notice-body">{it.text}</pre>
-                      </details>
+                    ? <Fragment key={keyAt(li)}>
+                        <details className="notice-card">
+                          <summary className="notice-summary">
+                            <span className="notice-badge" aria-hidden="true">⚙</span>
+                            <span className="notice-headline">{it.label ?? noticeHeadline(it.text)}</span>
+                            {ts && <time className="notice-time">{ts}</time>}
+                          </summary>
+                          <pre className="notice-body">{it.text}</pre>
+                        </details>
+                        {it.uuid === resumeAt && (
+                          <button type="button" className="notice-resume" title="Claude carries on from where it stopped"
+                            onClick={() => { setResumedFrom(it.uuid); onResume?.() }}>Resume</button>
+                        )}
+                      </Fragment>
                     : null
                 ))}
               </div>

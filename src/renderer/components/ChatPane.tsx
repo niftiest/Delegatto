@@ -1023,6 +1023,16 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   }, [session, syncChat.info.synced, markSending]) // eslint-disable-line react-hooks/exhaustive-deps
   onSendRef.current = onSend
 
+  // The Resume button after an interrupt: a turn starts as for a sent message, with nothing typed.
+  const onResume = useCallback(() => {
+    if (session === null) return
+    setRunning(true)
+    atBottomRef.current = true
+    setScrollToBottomTick(t => t + 1)
+    reloadGenRef.current++
+    void api.resume(session.id)
+  }, [session])
+
   // "Open in terminal" (header button, or the prompt for terminal-only
   // commands): hands the chat to the interactive Claude Code; the lock monitor
   // then keeps it read-only here until that terminal exits.
@@ -1230,6 +1240,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               loading={sessionLoading || stale} onReachTop={loadOlder} livePreview={stale ? null : livePreview} liveThinking={showThinking ? liveThinking : null} showThinking={showThinking} sending={sendingPks.has(session.id)} savedTextOnly={savedTextOnly}
               showToolCalls={toolDisplay !== 'hidden'} groupToolCalls={toolDisplay === 'grouped'} fileMissing={transcriptFileMissing}
               claudeIcon={settings?.claudeIcon ?? { kind: 'initials' }} pinnedUuids={rail.pinnedUuids}
+              onResume={!running && !stale && externalLock === null ? onResume : undefined}
               thinkingExpanded={settings?.thinkingExpanded ?? false}
               toolCardsExpanded={settings?.toolCardsExpanded ?? false}
               pendingToolIds={pendingToolIds}

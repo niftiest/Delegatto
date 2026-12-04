@@ -3,6 +3,7 @@ import { isSignedOutError } from '../../shared/login-types'
 import { alwaysAllowChanges, outsideFolder, sessionRuleStrings } from '../../shared/permission-scope'
 import { allowAlwaysRule } from './permission-bridge'
 import type { StreamedRow } from '../jsonl/stream'
+import { RESUME_NOTE } from '../jsonl/synthetic'
 import type { ContentBlock } from '../../shared/types'
 import { FOLDER_MISSING, SHELL_OUTPUT_SENT, type PermissionSuggestion, type LiveEvent, type PermissionRequest, type PermissionDecision, RESENT_AFTER_SIGN_IN } from '../../shared/engine-types'
 
@@ -400,6 +401,30 @@ export class EngineCoordinator {
     if (text.length === 0) this.emitEvent(sessionPk, { kind: 'other', type: SHELL_OUTPUT_SENT })
     if (text.length > 0 || (images !== undefined && images.length > 0)) this.turnMessage.set(sessionPk, { text, ...(images !== undefined ? { images } : {}) })
     this.deps.pool.send(info.sessionKey, spec, userMessage)
+  }
+
+  /** The Resume button: after an interrupt, asks Claude to carry on where it stopped. The note
+   *  goes as a message from the app, so the chat doesn't show the user typing it. */
+  resume(sessionPk: number): void {
+    const info = this.deps.lookupSession(sessionPk)
+    if (info === null) {
+      this.emitEvent(sessionPk, unknownSessionEvent())
+      return
+    }
+    this.cacheSessionInfo(sessionPk, info)
+    if (this.deps.isExternallyLive(info.sessionKey)) {
+      this.emitEvent(sessionPk, refusedExternalLive())
+      return
+    }
+    if (info.cwd.length > 0 && this.deps.folderExists?.(info.cwd) === false) {
+      this.emitEvent(sessionPk, { kind: 'other', type: FOLDER_MISSING })
+      return
+    }
+    this.ensureEventSubscription(info.sessionKey, sessionPk)
+    this.ensureWatcher(sessionPk, info)
+    const spec = buildSpawnSpec(info, this.effectiveDefaults(sessionPk), this.deps.rulesStore,
+      this.deps.chromeEnabled?.() ?? false, this.spawnExtrasFor(sessionPk), this.sessionRulesFor(sessionPk))
+    this.deps.pool.send(info.sessionKey, spec, { type: 'user', isSynthetic: true, message: { role: 'user', content: RESUME_NOTE } })
   }
 
   /** Makes sure this chat has a process, with no message sent. False if it can't have one. */
