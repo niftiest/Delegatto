@@ -1801,6 +1801,28 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .room-post-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; color:var(--txt); margin-top:2px; }
 .room-post-to { font-size:11.5px; color:var(--mu); margin-top:3px; }
 .room-post-system .room-post-text { color:var(--mu); font-style:italic; font-size:12.5px; }
+/* Bubbles, as in a chat: the first member on the left, the others mirrored on the right, the
+   user in the middle and a little wider. */
+.room-post .room-post-body { flex:0 1 auto; max-width:72%; display:flex; flex-direction:column; align-items:flex-start; }
+.room-bubble { margin-top:3px; padding:9px 13px; border-radius:14px 14px 14px 4px; background:var(--s1); line-height:1.5; }
+.room-post-right { flex-direction:row-reverse; }
+.room-post-right .room-post-body { align-items:flex-end; }
+.room-post-right .room-post-meta { flex-direction:row-reverse; }
+.room-post-right .room-bubble { border-radius:14px 14px 4px 14px; background:var(--s2); }
+.room-post-user { justify-content:center; }
+.room-post-user > .ch-avatar { display:none; }
+.room-post-user .room-post-body { max-width:84%; align-items:center; }
+.room-post-user .room-bubble { background:var(--bubble-me); border-radius:14px; }
+.room-post-system { justify-content:center; }
+.room-post-system > .ch-avatar { display:none; }
+.room-post-system .room-post-body { align-items:center; }
+.room-post-system .room-bubble { background:none; padding:0; }
+.room-post-para + .room-post-para, .room-post-para + .room-post-you, .room-post-you + .room-post-para, .room-post-you + .room-post-you { margin-top:.9em; }
+/* The part of a post that speaks to the user, so it doesn't read as the agents talking among themselves. */
+.room-post-has-you .room-bubble { box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.room-post-you { margin-left:-6px; margin-right:-6px; padding:6px 8px 6px 9px; border-left:3px solid var(--accent); border-radius:4px 8px 8px 4px;
+  background:color-mix(in srgb, var(--accent) 16%, transparent); }
+.room-you-tag { font-weight:700; color:color-mix(in srgb, var(--accent) 60%, var(--txt)); }
 .room-composer { position:relative; flex:none; padding:8px 16px 12px; border-top:1px solid var(--line); }
 .room-input { width:100%; box-sizing:border-box; resize:none; border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:var(--s1); color:var(--txt); font:inherit; font-size:14px; }
 .room-input:focus { outline:2px solid var(--accent); outline-offset:-1px; }

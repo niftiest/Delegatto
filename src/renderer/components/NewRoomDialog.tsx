@@ -4,7 +4,9 @@ import type { ChannelRow } from '../../shared/types'
 import { RESERVED_TAGS } from '../../shared/rooms'
 import { resolveChannelName } from '../lib'
 
-type Draft = { projectId: number | null; tag: string; role: string }
+/** `tagAuto`/`roleAuto`: filled in from the project picked, so picking another one replaces them.
+ *  Typing in the box makes it the user's own, and then it stays. */
+type Draft = { projectId: number | null; tag: string; role: string; tagAuto?: boolean; roleAuto?: boolean }
 
 const TAG = /^[a-z0-9][a-z0-9-]{0,23}$/
 const cleanTag = (raw: string): string => raw.trim().replace(/^@/, '').toLowerCase()
@@ -39,15 +41,21 @@ export function NewRoomDialog({ channels, onCancel, onCreated }: {
   const pickProject = (i: number, projectId: number | null): void => {
     const project = projects.find(c => c.id === projectId)
     const row = rows[i]!
-    update(i, { projectId, ...(project !== undefined && row.tag.trim() === '' ? { tag: tagFromName(resolveChannelName(project.meta, project.cwd, project.dirName)) } : {}) })
-    if (project === undefined || row.role.trim() !== '') return
+    const ownTag = row.tag.trim() !== '' && row.tagAuto !== true
+    const ownRole = row.role.trim() !== '' && row.roleAuto !== true
+    update(i, {
+      projectId,
+      ...(ownTag ? {} : { tag: project === undefined ? '' : tagFromName(resolveChannelName(project.meta, project.cwd, project.dirName)), tagAuto: true }),
+      ...(ownRole ? {} : { role: '', roleAuto: true })
+    })
+    if (project === undefined || ownRole) return
     // The project's own CLAUDE.md usually says what it is.
     void api.memoryList(project.id).then(files => {
       const file = files.find(f => f.id === 'project' && f.exists)
       return file === undefined ? null : api.memoryRead(project.id, file.id)
     }).then(content => {
       const role = content == null ? '' : roleFromClaudeMd(content.text)
-      if (role !== '') setRows(prev => prev.map((r, j) => (j === i && r.projectId === projectId && r.role.trim() === '' ? { ...r, role } : r)))
+      if (role !== '') setRows(prev => prev.map((r, j) => (j === i && r.projectId === projectId && r.role.trim() === '' ? { ...r, role, roleAuto: true } : r)))
     }).catch(() => {})
   }
 
@@ -106,9 +114,9 @@ export function NewRoomDialog({ channels, onCancel, onCreated }: {
                 {projects.map(c => <option key={c.id} value={c.id}>{resolveChannelName(c.meta, c.cwd, c.dirName)}</option>)}
               </select>
               <input className="field-input room-member-tag" type="text" value={r.tag} placeholder="tag" aria-label={`Member ${i + 1} tag`}
-                onChange={e => update(i, { tag: e.target.value })} />
+                onChange={e => update(i, { tag: e.target.value, tagAuto: false })} />
               <input className="field-input room-member-role" type="text" value={r.role} placeholder="What it does here, in one line" aria-label={`Member ${i + 1} role`}
-                onChange={e => update(i, { role: e.target.value })} />
+                onChange={e => update(i, { role: e.target.value, roleAuto: false })} />
               {rows.length > 2 && (
                 <button type="button" className="btn-secondary room-member-remove" aria-label={`Remove member ${i + 1}`} title="Remove"
                   onClick={() => setRows(prev => prev.filter((_, j) => j !== i))}>×</button>

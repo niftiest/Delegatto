@@ -11,6 +11,7 @@ import { getEngineSessionInfo } from '../catalog/repos'
 import { getRoom, listMembers, listPosts, memberBySession, searchRoomPosts } from '../catalog/rooms'
 import { RoomService } from '../rooms/service'
 import { createRoomsApi } from '../rooms/rooms-api'
+import { RoomReplyRelay } from '../rooms/relay'
 import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
 import { recapFor } from '../rooms/format'
 import { getSettings, updateSettings } from '../catalog/settings'
@@ -610,9 +611,15 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   // Group chats: Delegatto carries the posts; members post with the room_post tool.
   const projectRow = db.prepare('SELECT dir_name AS dirName, cwd FROM projects WHERE id = ?')
   const projectInfo = (id: number): { dirName: string; cwd: string | null } | undefined => projectRow.get(id) as { dirName: string; cwd: string | null } | undefined
+  // A member answering in plain words (asked to use no tools, say) gets its answer posted for it.
+  const replyRelay = new RoomReplyRelay()
   const rooms = new RoomService({
     db,
-    send: (pk, text) => { coordinator.send(pk, text) },
+    send: (pk, text) => {
+      const info = getEngineSessionInfo(db, pk)
+      replyRelay.delivered(pk, info !== null && pool.isTurnRunning(info.filePath))
+      coordinator.send(pk, text)
+    },
     folderOk: pk => { const info = getEngineSessionInfo(db, pk); return info !== null && info.cwd !== null && existsSync(info.cwd) },
     notify: roomId => { hub.send(ENGINE_IPC.roomChanged, roomId) },
     now: () => Date.now(),
@@ -624,6 +631,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       const member = memberBySession(db, pk)
       if (member === null) return "This chat isn't in a group chat."
       const wasPaused = getRoom(db, member.roomId)?.paused === true
+      replyRelay.posted(pk)
       const post = rooms.post(member.roomId, { memberId: member.id }, text)
       if (post === null) return "That group chat no longer exists."
       if (wasPaused) return 'Posted. The group chat is paused, so it goes out when the user resumes it.'
@@ -636,6 +644,12 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       return recapFor(listPosts(db, member.roomId).slice(-limit), listMembers(db, member.roomId), limit)
     }
   }
+  coordinator.onEvent((pk, e) => {
+    const text = replyRelay.event(pk, e)
+    if (text === null) return
+    const member = memberBySession(db, pk)
+    if (member !== null) rooms.post(member.roomId, { memberId: member.id }, text)
+  })
   const roomsApi = createRoomsApi({
     db,
     service: rooms,

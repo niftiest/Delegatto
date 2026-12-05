@@ -139,3 +139,48 @@ describe('finishing a tag', () => {
     expect(fake.fn('postToRoom')).toHaveBeenCalledWith(5, '@designer hi')
   })
 })
+
+describe('the group chat as bubbles', () => {
+  const chatPosts: RoomPost[] = [
+    { id: 1, roomId: 5, author: { memberId: 1 }, text: 'Logo is ready', ts: 1000, delivered: [2] },
+    { id: 2, roomId: 5, author: { memberId: 2 }, text: 'Thanks.\n\n@you Two quick ones:\n(a) the colors?\n(b) the font?\n\nI will wait.', ts: 2000, delivered: [] },
+    { id: 3, roomId: 5, author: 'user', text: 'Blue, and Inter', ts: 3000, delivered: [2] }
+  ]
+  async function mount() {
+    fake.override({
+      listRooms: () => Promise.resolve([{ ...room(), memberCount: 2 }]),
+      roomMembers: () => Promise.resolve(members),
+      roomPosts: () => Promise.resolve(chatPosts)
+    })
+    await renderSettled(<RoomView roomId={5} channels={[brand, site]} onOpenChat={() => {}} onDeleted={deleted} />)
+  }
+
+  it('puts the first member on the left, the others on the right, and the user in the middle', async () => {
+    await mount()
+    const shown = [...document.querySelectorAll('.room-post')]
+    expect(shown.map(p => ['room-post-left', 'room-post-right', 'room-post-user'].find(c => p.classList.contains(c)))).toEqual(['room-post-left', 'room-post-right', 'room-post-user'])
+    for (const p of shown) expect(p.querySelector('.room-bubble')).not.toBeNull()
+  })
+
+  it('marks the part of a post that is addressed to the user', async () => {
+    await mount()
+    const toYou = [...document.querySelectorAll('.room-post-you')].map(e => e.textContent)
+    expect(toYou).toEqual(['@you Two quick ones:\n(a) the colors?\n(b) the font?'])
+    expect(document.querySelectorAll('.room-post')[1]!.textContent).toContain('I will wait.')
+  })
+})
+
+describe('picking members in a new group chat', () => {
+  it('names the member after the project picked, until the tag is typed by hand', async () => {
+    await renderSettled(<NewRoomDialog channels={[brand, site]} onCancel={() => {}} onCreated={() => {}} />)
+    const pick = screen.getByLabelText('Member 1 project')
+    const tag = screen.getByLabelText('Member 1 tag') as HTMLInputElement
+    fireEvent.change(pick, { target: { value: '1' } })
+    expect(tag.value).toBe('brand')
+    fireEvent.change(pick, { target: { value: '2' } })
+    expect(tag.value).toBe('site')
+    fireEvent.change(tag, { target: { value: 'web' } })
+    fireEvent.change(pick, { target: { value: '1' } })
+    expect(tag.value).toBe('web')
+  })
+})

@@ -80,7 +80,7 @@ export function deliveryText(room: Room, post: RoomPost, from: string, recap: st
     `Recent in #${room.name} since your last turn:`,
     recap,
     '',
-    'Reply in the group chat with the room_post tool. Tag @member to hand work over, @you for the user.'
+    'Reply in the group chat with the room_post tool. Tag @member to hand work over, @you for the user. If you answer without the tool, your reply is posted there for you.'
   )
   return parts.join('\n')
 }

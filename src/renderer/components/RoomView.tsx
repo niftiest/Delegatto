@@ -28,6 +28,19 @@ function tagAtCursor(text: string, cursor: number): { start: number; prefix: str
 const timeOf = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
 /** A group chat: the user and Claude agents, each working in its own project, in one conversation. */
+/** A post split into paragraphs, each marked when it's addressed to the user (`@you`), so that
+ *  part can stand out from the agents talking to each other. Null when nothing is. */
+export function partsForYou(text: string): Array<{ text: string; toYou: boolean }> | null {
+  const mentions = (t: string): boolean => /(^|[^\w@])@you\b/i.test(t)
+  if (!mentions(text)) return null
+  return text.split(/\n[ \t]*\n+/).map(t => ({ text: t, toYou: mentions(t) }))
+}
+
+/** The text of a post, with `@you` itself picked out. */
+function YouText({ text }: { text: string }) {
+  return <>{text.split(/(@you\b)/i).map((t, i) => (i % 2 === 1 ? <span key={i} className="room-you-tag">{t}</span> : t))}</>
+}
+
 export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, focusPostId = null }: {
   roomId: number
   /** A post to bring into view, picked in search. */
@@ -169,9 +182,14 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
           const from = typeof p.author === 'object' ? byId.get(p.author.memberId) : undefined
           const project = from !== undefined ? channelOf(from.projectId) : undefined
           const projectName = project !== undefined ? resolveChannelName(project.meta, project.cwd, project.dirName) : from?.projectName
+          const youParts = p.author === 'user' ? null : partsForYou(p.text)
+          // One agent on the left, the rest on the right, and the user in the middle, so a
+          // conversation between two of them reads like any chat.
+          const side = p.author === 'system' ? 'room-post-system' : p.author === 'user' ? 'room-post-user'
+            : from !== undefined && from.id === members[0]?.id ? 'room-post-left' : 'room-post-right'
           const to = p.delivered.map(id => byId.get(id)).filter(m => m !== undefined).map(m => '@' + m.tag)
           return (
-            <div key={p.id} data-post={p.id} className={`room-post${p.id === focusPostId ? ' room-post-found' : ''}${p.author === 'system' ? ' room-post-system' : ''}${p.author === 'user' ? ' room-post-user' : ''}`}>
+            <div key={p.id} data-post={p.id} className={`room-post ${side}${youParts !== null ? ' room-post-has-you' : ''}${p.id === focusPostId ? ' room-post-found' : ''}`}>
               {project !== undefined && projectName !== undefined
                 ? <ChannelAvatar icon={resolveChannelIcon(project.meta, projectName)} />
                 : <span className="ch-avatar room-avatar" aria-hidden="true">{p.author === 'user' ? 'You' : 'D'}</span>}
@@ -183,7 +201,11 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
                   </span>
                   <time className="room-post-time">{timeOf(p.ts)}</time>
                 </div>
-                <div className="room-post-text">{p.text}</div>
+                <div className="room-bubble room-post-text">
+                  {youParts === null ? p.text : youParts.map((part, i) => (
+                    <div key={i} className={part.toYou ? 'room-post-you' : 'room-post-para'}>{part.toYou ? <YouText text={part.text} /> : part.text}</div>
+                  ))}
+                </div>
                 {to.length > 0 && <div className="room-post-to">→ {to.join(', ')}</div>}
               </div>
             </div>
