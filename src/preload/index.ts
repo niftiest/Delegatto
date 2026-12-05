@@ -326,7 +326,13 @@ const claudeSettings: ClaudeSettingsApi = {
     const listener = (_e: IpcRendererEvent, sessionPk: number, dirName: string) => cb(sessionPk, dirName)
     ipcRenderer.on(CLAUDE_SETTINGS_IPC.openChat, listener)
     return () => { ipcRenderer.off(CLAUDE_SETTINGS_IPC.openChat, listener) }
-  }
+  },
+  onOpenRoom: cb => {
+    const listener = (_e: IpcRendererEvent, roomId: number) => cb(roomId)
+    ipcRenderer.on(CLAUDE_SETTINGS_IPC.openRoom, listener)
+    return () => { ipcRenderer.off(CLAUDE_SETTINGS_IPC.openRoom, listener) }
+  },
+  roomShown: roomId => { ipcRenderer.send(CLAUDE_SETTINGS_IPC.roomShown, roomId) }
 }
 
 const sync: SyncApi = {

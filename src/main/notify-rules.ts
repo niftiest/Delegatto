@@ -42,6 +42,19 @@ export function classifyEvent(e: LiveEvent): NotifyKind | null {
   return null
 }
 
+/** What a chat's own event should raise. A group chat member finishing a turn raises nothing
+ *  from its chat: what it said for the user is its post in the room, which has its own
+ *  notification. A failure, or a question only its chat can answer, still comes from the chat. */
+export function chatNotifyKind(kind: NotifyKind, roomMember: boolean): NotifyKind | null {
+  return roomMember && kind === 'turnComplete' ? null : kind
+}
+
+/** The notification for a member's post in a group chat. */
+export function roomPostNotice(roomName: string, tag: string, text: string): { title: string; body: string } {
+  const one = text.replace(/\s+/g, ' ').trim()
+  return { title: `#${roomName} · @${tag}`, body: one.length > 140 ? one.slice(0, 139) + '…' : one }
+}
+
 /** A plan to review or a question for the user is "input needed"; any other tool is a permission request. */
 export function classifyPermission(req: PermissionRequest): NotifyKind {
   return req.tool === 'ExitPlanMode' || req.tool === 'AskUserQuestion' ? 'inputNeeded' : 'permission'

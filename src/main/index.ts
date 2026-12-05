@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, screen, type WebContents } from 'electron'
+import { CLAUDE_SETTINGS_IPC } from '../shared/claude-settings-types'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSplash, type Splash } from './splash'
@@ -177,6 +178,10 @@ function createWindow(): void {
     }).finally(() => { closeQuestionOpen = false })
   } })
   desktop.syncTray()
+  ipcMain.on(CLAUDE_SETTINGS_IPC.roomShown, (e, roomId: unknown) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (w !== null) desktop?.roomShown(w.id, typeof roomId === 'number' ? roomId : null)
+  })
 
   /** A new version is being checked for, or installed, before the window shows. */
   let startupUpdating = false
@@ -256,6 +261,7 @@ function createWindow(): void {
       if (e.kind === 'result') sync?.turnEnded(pk)
     },
     onPermission: (pk, req) => desktop?.onPermission(pk, req),
+    onRoomPost: (roomId, roomName, tag, text) => desktop?.onRoomPost(roomId, roomName, tag, text),
     ask: (request, from) => dialogs!.ask(request, from)
   })
   sync = registerSyncIpc(db, hub, engine)

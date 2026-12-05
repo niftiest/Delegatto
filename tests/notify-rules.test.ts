@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyEvent, classifyPermission, inQuietHours, notificationBody, shouldNotify } from '../src/main/notify-rules'
+import { classifyEvent, classifyPermission, inQuietHours, notificationBody, shouldNotify, chatNotifyKind, roomPostNotice } from '../src/main/notify-rules'
 import { DEFAULT_SETTINGS } from '../src/main/catalog/settings'
 import { safeExtraFlags, buildArgs } from '../src/main/engine/transport'
 
@@ -46,5 +46,24 @@ describe('extra CLI flags and the spending cap', () => {
   it('passes --max-budget-usd only for a positive cap', () => {
     expect(buildArgs({ cwd: 'C:\\x', skipPermissions: true, maxBudgetUsd: 2.5 })).toEqual(expect.arrayContaining(['--max-budget-usd', '2.5']))
     expect(buildArgs({ cwd: 'C:\\x', skipPermissions: true })).not.toContain('--max-budget-usd')
+  })
+})
+
+describe('notifications from a group chat', () => {
+  it('a member finishing a turn in its own chat raises none: its post in the room does', () => {
+    expect(chatNotifyKind('turnComplete', true)).toBeNull()
+    expect(chatNotifyKind('turnComplete', false)).toBe('turnComplete')
+  })
+
+  it('a member that fails, or needs an answer in its chat, still raises one', () => {
+    expect(chatNotifyKind('error', true)).toBe('error')
+    expect(chatNotifyKind('permission', true)).toBe('permission')
+    expect(chatNotifyKind('inputNeeded', true)).toBe('inputNeeded')
+  })
+
+  it('names the room and the member, and clips the post', () => {
+    const n = roomPostNotice('Network Updates', 'router-updater', 'Hello!\n\nNothing changed.')
+    expect(n).toEqual({ title: '#Network Updates · @router-updater', body: 'Hello! Nothing changed.' })
+    expect(roomPostNotice('r', 'a', 'x'.repeat(300)).body).toHaveLength(140)
   })
 })

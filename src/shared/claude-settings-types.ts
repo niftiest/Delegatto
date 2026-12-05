@@ -11,7 +11,9 @@ export const CLAUDE_SETTINGS_IPC = {
   retentionPreview: 'retention:preview',
   retentionRunNow: 'retention:runNow',
   retentionCleaned: 'retention:cleaned',
-  openChat: 'notify:openChat'
+  openChat: 'notify:openChat',
+  openRoom: 'notify:openRoom',
+  roomShown: 'notify:roomShown'
 } as const
 
 /** Which settings file to read or edit:
@@ -126,6 +128,10 @@ export type ClaudeSettingsApi = {
   onRetentionCleaned(cb: (r: AutoCleanResult) => void): () => void
   /** A desktop notification was clicked: open this chat. */
   onOpenChat(cb: (sessionPk: number, dirName: string) => void): () => void
+  /** A notification for a group chat post was clicked: open that room. */
+  onOpenRoom(cb: (roomId: number) => void): () => void
+  /** Tells the app which room this window shows, so its posts don't notify while it's in front. */
+  roomShown(roomId: number | null): void
 }
 
 /** Claude Code's default retention when cleanupPeriodDays isn't set. */

@@ -154,6 +154,8 @@ function makeClaudeRulesStore(legacy: RulesStore): RulesStore {
 export type EngineHooks = {
   onEvent?: (sessionPk: number, e: LiveEvent) => void
   onPermission?: (sessionPk: number, req: PermissionRequest) => void
+  /** A member posted in a group chat. */
+  onRoomPost?: (roomId: number, roomName: string, tag: string, text: string) => void
   /** Asks a question in the app's own window; resolves to the button chosen. */
   ask?: (question: Omit<MainDialogRequest, 'id'>, from?: WebContents) => Promise<number>
 }
@@ -626,13 +628,20 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     projectName: id => { const p = projectInfo(id); return p?.cwd != null ? basename(p.cwd) : p?.dirName ?? '?' },
     cwdOf: id => projectInfo(id)?.cwd ?? null
   })
+  /** A member's post, which the user is told about. */
+  const postAsMember = (member: { id: number; roomId: number; tag: string }, text: string): ReturnType<typeof rooms.post> => {
+    const post = rooms.post(member.roomId, { memberId: member.id }, text)
+    const room = post === null ? null : getRoom(db, member.roomId)
+    if (room !== null) hooks.onRoomPost?.(room.id, room.name, member.tag, text)
+    return post
+  }
   const roomTools: RoomTools = {
     post: (pk, text) => {
       const member = memberBySession(db, pk)
       if (member === null) return "This chat isn't in a group chat."
       const wasPaused = getRoom(db, member.roomId)?.paused === true
       replyRelay.posted(pk)
-      const post = rooms.post(member.roomId, { memberId: member.id }, text)
+      const post = postAsMember(member, text)
       if (post === null) return "That group chat no longer exists."
       if (wasPaused) return 'Posted. The group chat is paused, so it goes out when the user resumes it.'
       const tags = listMembers(db, member.roomId).filter(m => post.delivered.includes(m.id)).map(m => '@' + m.tag)
@@ -648,7 +657,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     const text = replyRelay.event(pk, e)
     if (text === null) return
     const member = memberBySession(db, pk)
-    if (member !== null) rooms.post(member.roomId, { memberId: member.id }, text)
+    if (member !== null) postAsMember(member, text)
   })
   const roomsApi = createRoomsApi({
     db,

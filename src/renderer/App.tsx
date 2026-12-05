@@ -242,6 +242,11 @@ export function App() {
   const openChatRef = useRef<(sessionPk: number, projectDir: string) => void>(() => {})
   // A desktop notification was clicked: open that chat.
   useEffect(() => api.onOpenChat((pk, dir) => openChatRef.current(pk, dir)), [])
+  // A group chat post's notification opens its room; the room shown here doesn't notify.
+  const openRoomRef = useRef<(roomId: number) => void>(() => {})
+  useEffect(() => api.onOpenRoom(id => openRoomRef.current(id)), [])
+  openRoomRef.current = id => { setManageOpen(false); openRoom(id) }
+  useEffect(() => { api.roomShown(roomId) }, [roomId])
 
   async function openSearchResult(sessionPk: number, projectDir: string, jump: SearchJump | null = null) {
     setSearchOpen(false)

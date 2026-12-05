@@ -5,7 +5,8 @@ import type { Catalog } from './catalog/db'
 import { getSettings } from './catalog/settings'
 import { NotificationKeeper } from './notification-keeper'
 import { getChannelMeta } from './catalog/metadata'
-import { classifyEvent, classifyPermission, notificationBody, shouldNotify, type NotifyKind } from './notify-rules'
+import { chatNotifyKind, classifyEvent, classifyPermission, notificationBody, roomPostNotice, shouldNotify, type NotifyKind } from './notify-rules'
+import { memberBySession } from './catalog/rooms'
 import type { LiveEvent, PermissionRequest } from '../shared/engine-types'
 import { CLAUDE_SETTINGS_IPC } from '../shared/claude-settings-types'
 import type { WindowHub } from './window-hub'
@@ -26,6 +27,10 @@ export function appIconPath(): string | undefined {
 export type Desktop = {
   onEvent(sessionPk: number, e: LiveEvent): void
   onPermission(sessionPk: number, req: PermissionRequest): void
+  /** A member posted in a group chat: tells the user, unless they're looking at that room. */
+  onRoomPost(roomId: number, roomName: string, tag: string, text: string): void
+  /** The room a window shows, or null: no notification for a room in front of the user. */
+  roomShown(windowId: number, roomId: number | null): void
   /** Re-read the tray settings (after Settings changed). */
   syncTray(): void
   /** Whether a tray icon is showing (so hiding the window is safe). */
@@ -40,6 +45,8 @@ export function createDesktop(db: Catalog, hub: WindowHub, opts: { quit: () => v
   const lastShown = new Map<number, number>()
   /** Shown notifications, held so a click on one still opens its chat. */
   const shown = new NotificationKeeper()
+  /** The room each window shows. */
+  const roomsShown = new Map<number, number | null>()
 
   const describe = (sessionPk: number): { title: string; dirName: string } | null => {
     const row = db.prepare(`
@@ -122,8 +129,26 @@ export function createDesktop(db: Catalog, hub: WindowHub, opts: { quit: () => v
 
   return {
     onEvent(sessionPk, e) {
-      const kind = classifyEvent(e)
+      const found = classifyEvent(e)
+      const kind = found === null ? null : chatNotifyKind(found, memberBySession(db, sessionPk) !== null)
       if (kind !== null) notify(sessionPk, kind, { text: e.kind === 'result' ? e.text : undefined })
+    },
+    onRoomPost(roomId, roomName, tag, text) {
+      const focused = focusedWindowId()
+      if (focused !== null && roomsShown.get(focused) === roomId) return
+      if (!Notification.isSupported() || !shouldNotify('turnComplete', getSettings(db), new Date())) return
+      const { title, body } = roomPostNotice(roomName, tag, text)
+      const icon = appIconPath()
+      const n = new Notification({ title, body, ...(icon !== undefined ? { icon } : {}) })
+      n.on('click', () => {
+        const target = bringUp(hub.main())
+        target?.webContents.send(CLAUDE_SETTINGS_IPC.openRoom, roomId)
+      })
+      shown.hold(n)
+      n.show()
+    },
+    roomShown(windowId, roomId) {
+      roomsShown.set(windowId, roomId)
     },
     onPermission(sessionPk, req) {
       notify(sessionPk, classifyPermission(req), { tool: req.tool })
