@@ -40,7 +40,7 @@ import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
   resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand,
-  renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, mergeReloadedPage, dropCancelledMessage,
+  renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
 
@@ -212,6 +212,14 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // on the durable engine:rows delivery (already appended into `items` via
   // appendRowsToItems as it arrived) is what's actually showing.
   const [livePreview, setLivePreview] = useState<LivePreview | null>(null)
+  // A finished bubble waits for its own saved copy (previewSaved). If that never matches,
+  // it goes a while after the turn ends rather than staying as a duplicate.
+  const previewSealed = livePreview?.sealed === true
+  useEffect(() => {
+    if (!previewSealed || running) return
+    const timer = setTimeout(() => setLivePreview(prev => (prev?.sealed === true ? null : prev)), 30_000)
+    return () => clearTimeout(timer)
+  }, [previewSealed, running])
   // Mirrors Composer's internal queue length (Task 10) purely for
   // LiveIndicator's 'queued' vs 'streaming' badge -- the queue's actual
   // add/remove/reorder state stays owned by Composer itself.
@@ -616,8 +624,12 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       // tool-using turn doesn't render both for the whole intervening tool
       // call. suppressSealedPreview leaves an UNSEALED preview (the message
       // still actively streaming) untouched.
-      const hasAssistantRow = hasAssistantRenderItem(newItems)
-      if (hasAssistantRow) setLivePreview(prev => suppressSealedPreview(prev, hasAssistantRow))
+      // Only once that message's own text has landed: an earlier message or a tool call
+      // landing first would otherwise make the reply vanish until its row arrives.
+      if (hasAssistantRenderItem(newItems)) {
+        const now = [...itemsRef.current, ...newItems]
+        setLivePreview(prev => suppressSealedPreview(prev, previewSaved(prev, now)))
+      }
     })
     return off
   }, [session])
@@ -690,7 +702,9 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           const merged = mergeReloadedPage(itemsRef.current, page.items)
           setItems(merged.items)
           if (merged.keptAbove === 0) { setOldestSeq(page.oldestSeq); setHasMore(page.hasMore) }
-          setLivePreview(prev => suppressSealedPreview(prev, true))
+          // The catalog can run seconds behind the file: a page without the newest reply
+          // leaves its bubble up.
+          setLivePreview(prev => suppressSealedPreview(prev, previewSaved(prev, merged.items)))
           // This reload bumped sessionReqId, so an openSession for this same
           // chat still in flight will treat itself as stale and skip clearing
           // its loading flag -- clear it here since this page supersedes it.

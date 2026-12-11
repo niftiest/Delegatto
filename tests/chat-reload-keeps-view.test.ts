@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { reduceLivePreview, mergeReloadedPage, stableItemKeys, groupIntoTurns, suppressSealedPreview } from '../src/renderer/lib'
+import { reduceLivePreview, mergeReloadedPage, stableItemKeys, groupIntoTurns, suppressSealedPreview, previewSaved } from '../src/renderer/lib'
 import type { RenderItem } from '../src/shared/types'
 
 const text = (uuid: string, role: 'user' | 'assistant' = 'assistant', body = uuid): RenderItem =>
@@ -57,5 +57,30 @@ describe('reloading a chat while Claude works', () => {
     expect(suppressSealedPreview(kept, true)).toBeNull()
     expect(reduceLivePreview({ text: 'half a sen', sealed: false }, result)).toBeNull()
     expect(reduceLivePreview({ text: 'all done', sealed: true }, { kind: 'exit', code: 1 } as never)).toBeNull()
+  })
+})
+
+describe('a finished reply bubble waits for its own saved copy', () => {
+  const tool = { kind: 'tool', uuid: 't1', id: 'toolu_1', name: 'Bash', input: {}, ts: null } as unknown as RenderItem
+  const bubble = { text: 'Here is the summary.\n\nAll done.', sealed: true }
+
+  it('is not saved yet when only an earlier message or a tool call has landed', () => {
+    expect(previewSaved(bubble, [text('u', 'user', 'go'), text('a1', 'assistant', 'Let me look.'), tool])).toBe(false)
+  })
+
+  it('is saved once a Claude message with the same text is in the transcript, whatever the spacing', () => {
+    expect(previewSaved(bubble, [text('u', 'user', 'go'), tool, text('a2', 'assistant', 'Here is the summary.\nAll done.  ')])).toBe(true)
+  })
+
+  it('is saved when its text was written as separate rows', () => {
+    expect(previewSaved(bubble, [text('a2', 'assistant', 'Here is the summary.'), text('a3', 'assistant', 'All done.')])).toBe(true)
+  })
+
+  it('does not count the user saying the same thing', () => {
+    expect(previewSaved(bubble, [text('u', 'user', 'Here is the summary. All done.')])).toBe(false)
+  })
+
+  it('has nothing to wait for with no bubble', () => {
+    expect(previewSaved(null, [])).toBe(true)
   })
 })

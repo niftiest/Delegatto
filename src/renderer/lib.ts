@@ -989,6 +989,26 @@ export function suppressSealedPreview(prev: LivePreview | null, hasDurableAssist
   return prev !== null && prev.sealed ? null : prev
 }
 
+/** How many of the last transcript items a finished bubble is looked for in. */
+const PREVIEW_SAVED_WINDOW = 12
+
+/** Whether a finished bubble's own message is now saved in the transcript. Until it is,
+ *  removing the bubble makes the reply vanish: a tool call or an earlier message can land
+ *  first, and a reload from the catalog can run seconds behind the file. Claude Code may
+ *  save one message as several rows, so the recent Claude texts are joined, and spacing
+ *  is ignored. */
+export function previewSaved(preview: LivePreview | null, items: RenderItem[]): boolean {
+  if (preview === null) return true
+  const squash = (s: string): string => s.replace(/\s+/g, '')
+  const want = squash(preview.text)
+  if (want === '') return true
+  const recent = items.slice(-PREVIEW_SAVED_WINDOW)
+    .filter((it): it is Extract<RenderItem, { kind: 'text' }> => it.kind === 'text' && it.role === 'assistant')
+    .map(it => squash(it.text))
+    .join('')
+  return recent.includes(want)
+}
+
 /** Converts newly-tailed durable JSONL rows (from `engine:rows`) into render
  *  items via the SAME model the read path's loadTranscript uses
  *  (buildRenderItems) -- these are the durable, source-of-truth version of
