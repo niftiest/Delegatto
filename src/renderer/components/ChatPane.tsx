@@ -27,7 +27,7 @@ import { SplitLauncher } from './SplitLauncher'
 import { DialogTarget } from './DialogHost'
 import { effectiveThinkingDisplay, effectiveToolDisplay, shownToolDisplay, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { ShellRuns } from './ShellRuns'
-import { WorkingLine, BackgroundTasksLine, SubagentsLive } from './WorkingLine'
+import { WorkingLine, AgentActivity } from './WorkingLine'
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
 import { DiffDialog, ExportDialog, HooksDialog, TasksDialog } from './CommandPanels'
@@ -1296,8 +1296,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
             waitingOnYou={(permissionsByPk.get(session.id)?.length ?? 0) > 0 || (elicitations.get(session.id)?.length ?? 0) > 0} activity={liveActivity}
             hint={archived ? null : runHint} />
         )}
-        <SubagentsLive runs={agentRunsByPk.get(session.id) ?? NO_AGENT_RUNS} onView={setSubagentOpen} />
-        <BackgroundTasksLine tasks={backgroundTasks} running={running} onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => setTaskOutputOpen({ id, title })} />
+        <AgentActivity runs={agentRunsByPk.get(session.id) ?? NO_AGENT_RUNS} tasks={backgroundTasks} running={running} onView={setSubagentOpen}
+          onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => setTaskOutputOpen({ id, title })} />
         {panel === 'hooks' && <HooksDialog sessionPk={session.id} onClose={closePanel} />}
         {panel === 'diff' && <DiffDialog sessionPk={session.id} onClose={closePanel} />}
         {panel === 'tasks' && <TasksDialog tasks={backgroundTasks} onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => { setPanel(null); setTaskOutputOpen({ id, title }) }} onClose={closePanel} />}

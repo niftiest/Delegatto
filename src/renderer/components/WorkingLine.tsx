@@ -20,7 +20,14 @@ const MAX_TASK_ROWS = 4
 
 /** Work still going after Claude's turn ended. Without this a chat waiting on it looks
  *  finished, until a reply turns up by itself. */
-export function BackgroundTasksLine({ tasks, running, onStop, onShowOutput }: { tasks: BackgroundTask[]; running: boolean; onStop: (taskId: string) => void; onShowOutput?: (taskId: string, title: string) => void }) {
+export function BackgroundTasksLine({ tasks, running, onStop, onShowOutput, rowsHidden = false }: {
+  tasks: BackgroundTask[]
+  running: boolean
+  onStop: (taskId: string) => void
+  onShowOutput?: (taskId: string, title: string) => void
+  /** Collapsed: only the "Waiting on" line, no task rows. */
+  rowsHidden?: boolean
+}) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -32,6 +39,14 @@ export function BackgroundTasksLine({ tasks, running, onStop, onShowOutput }: { 
   const working = shown.filter(t => t.type !== 'scheduled').length
   const scheduled = shown.length - working
   const count = working === 1 ? '1 background task' : `${working} background tasks`
+  if (rowsHidden && running) return null
+  if (rowsHidden) return (
+    <div className="background-tasks background-tasks-collapsed" role="status">
+      {working > 0
+        ? <div className="working-line background-tasks-head"><span className="working-star" aria-hidden="true">✻</span> Waiting on {count}…</div>
+        : <div className="working-line background-tasks-head scheduled-head"><span aria-hidden="true">⏲</span> {scheduled === 1 ? '1 scheduled task' : `${scheduled} scheduled tasks`} in this chat</div>}
+    </div>
+  )
   return (
     <div className="background-tasks" role="status">
       {!running && working > 0 && (
@@ -57,6 +72,43 @@ export function BackgroundTasksLine({ tasks, running, onStop, onShowOutput }: { 
       })}
       {shown.length > MAX_TASK_ROWS && <div className="background-task"><span className="background-task-text working-details">and {shown.length - MAX_TASK_ROWS} more</span></div>}
     </div>
+  )
+}
+
+/** From this many subagents and background tasks together, the list can be collapsed. */
+export const COLLAPSE_AT = 3
+
+/** The live subagents and background tasks under a chat, collapsible once there are
+ *  COLLAPSE_AT or more of them. */
+export function AgentActivity({ runs, tasks, running, onView, onStop, onShowOutput }: {
+  runs: AgentRun[]
+  tasks: BackgroundTask[]
+  running: boolean
+  onView: (toolUseId: string) => void
+  onStop: (taskId: string) => void
+  onShowOutput?: (taskId: string, title: string) => void
+}) {
+  const [collapsed, setCollapsed] = useState(false)
+  const shownTasks = tasks.filter(t => t.ambient !== true).length
+  const total = runs.length + shownTasks
+  const canCollapse = total >= COLLAPSE_AT
+  const hidden = canCollapse && collapsed
+  const parts = [
+    runs.length > 0 ? (runs.length === 1 ? '1 subagent' : `${runs.length} subagents`) : null,
+    shownTasks > 0 ? (shownTasks === 1 ? '1 background task' : `${shownTasks} background tasks`) : null
+  ].filter((p): p is string => p !== null)
+  return (
+    <>
+      {canCollapse && (
+        <button type="button" className="agent-activity-toggle" aria-expanded={!hidden} onClick={() => setCollapsed(c => !c)}
+          title={hidden ? 'Show what is running' : 'Hide the list'}>
+          <span className="agent-activity-chevron" aria-hidden="true">{hidden ? '▸' : '▾'}</span>
+          {total} running <span className="working-details">({parts.join(' · ')})</span>
+        </button>
+      )}
+      {!hidden && <SubagentsLive runs={runs} onView={onView} />}
+      <BackgroundTasksLine tasks={tasks} running={running} onStop={onStop} onShowOutput={onShowOutput} rowsHidden={hidden} />
+    </>
   )
 }
 

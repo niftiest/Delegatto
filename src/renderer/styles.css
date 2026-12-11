@@ -760,6 +760,10 @@ details[open] > .shell-output-summary .shell-output-preview { visibility:hidden;
 .working-line-main { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .working-line-hint { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:10.5px; color:var(--dim); font-variant-numeric:tabular-nums; }
 .background-tasks { flex:none; padding-bottom:8px; }
+.background-tasks-collapsed { padding-bottom:0; }
+.agent-activity-toggle { flex:none; align-self:flex-start; display:flex; align-items:center; gap:6px; margin:0 0 4px 12px; padding:2px 6px; background:none; border:0; border-radius:4px; color:var(--txt); font:inherit; font-size:12px; cursor:pointer; }
+.agent-activity-toggle:hover { background:var(--s2); }
+.agent-activity-chevron { width:10px; color:var(--mu); }
 .background-tasks-head { padding-bottom:2px; }
 .background-task { display:flex; align-items:center; gap:6px; padding:0 18px 0 32px; font-size:12px; color:var(--txt); }
 .background-task-text { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
