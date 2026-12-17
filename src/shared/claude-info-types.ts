@@ -70,8 +70,8 @@ export const TERMINAL_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'install-slack-app', 'keybindings', 'limit-reset', 'login', 'logout', 'mobile', 'notifications', 'passes',
   'powerup', 'privacy-settings', 'project', 'radio', 'rate-limit-options', 'remote-env',
   'restart', 'sandbox', 'scroll-speed', 'send-to-project', 'session', 'setup-bedrock', 'setup-vertex', 'ship',
-  'statusline', 'steward', 'stickers', 'subtask', 'tags', 'teleport', 'terminal-setup', 'todos', 'tui', 'ultraplan', 'upgrade', 'use-case',
-  'vim', 'voice', 'web-setup', 'wellbeing', 'workflows'
+  'statusline', 'steward', 'stickers', 'subtask', 'tags', 'teleport', 'terminal-setup', 'tui', 'ultraplan', 'upgrade', 'use-case',
+  'voice', 'web-setup', 'wellbeing', 'workflows'
 ])
 
 /** Commands Delegatto answers itself (see appCommandOf and the /mcp, /add-dir, /btw,

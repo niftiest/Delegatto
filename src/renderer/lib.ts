@@ -1523,6 +1523,8 @@ export function appCommandOf(text: string): AppCommand | null {
     case 'changelog': case 'release-notes': return { kind: 'releaseNotes' }
     case 'exit': case 'quit': return { kind: 'exit' }
     case 'color': return { kind: 'note', text: '/color only colors the prompt bar in Claude Code’s terminal. To tell chats apart here, right-click a project in the chat list and choose Change icon.' }
+    case 'vim': return { kind: 'note', text: '/vim turns on Vim keys in Claude Code’s terminal prompt. Delegatto’s message box doesn’t have a Vim mode.' }
+    case 'todos': return { kind: 'note', text: 'Claude’s task list shows above the message box while it has tasks open. Ctrl+T hides it or shows it again.' }
     // Bare, Claude Code lists what there is; with a name, the header's choice is set.
     case 'model': return args === '' ? null : { kind: 'model', value: args.toLowerCase() === 'default' ? '' : args }
     case 'effort': {

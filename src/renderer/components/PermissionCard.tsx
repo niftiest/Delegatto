@@ -62,6 +62,7 @@ export function PermissionCard({ req, onResolve }: {
         <span className="perm-badge">⚠ Permission requested</span>
         <span className="perm-summary">{req.title ?? summarizePermissionRequest(req.tool, req.input)}</span>
       </div>
+      {req.agentId !== undefined && <div className="perm-why">A subagent is asking, not the main chat.</div>}
       {req.description !== undefined && <div className="perm-why">{req.description}</div>}
       {req.reason !== undefined && <div className="perm-why">Why it's asking: {req.reason}</div>}
       {req.blockedPath !== undefined && <div className="perm-why">Path: <code>{req.blockedPath}</code></div>}
@@ -88,7 +89,11 @@ export function PermissionCard({ req, onResolve }: {
         </div>
       )}
       <div className="perm-actions">
-        {folder !== null
+        {req.noAlwaysAllow === true
+          ? <button type="button" className="btn-primary" disabled={disabled} onClick={() => resolve('allow')}>
+              Allow
+            </button>
+          : folder !== null
           ? <>
               <button type="button" className="btn-primary" disabled={disabled}
                 title="No more questions about this folder until you close Delegatto" onClick={() => resolve('allow_always')}>

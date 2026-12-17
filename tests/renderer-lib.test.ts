@@ -1319,7 +1319,7 @@ describe('terminalOnlyCommand', () => {
     expect(terminalOnlyCommand('/ide')).toBe('/ide')
     expect(terminalOnlyCommand('  /Login  ')).toBe('/login')
     // Delegatto has its own screen for these.
-    for (const c of ['/chrome', '/memory', '/hooks', '/tasks', '/bashes', '/diff', '/export', '/plugin', '/plugins', '/marketplace']) expect(terminalOnlyCommand(c)).toBeNull()
+    for (const c of ['/chrome', '/memory', '/hooks', '/tasks', '/bashes', '/diff', '/export', '/plugin', '/plugins', '/marketplace', '/vim', '/todos']) expect(terminalOnlyCommand(c)).toBeNull()
   })
   it('leaves commands that work headlessly, skills and ordinary text alone', async () => {
     const { terminalOnlyCommand } = await import('../src/renderer/lib')

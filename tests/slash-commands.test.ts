@@ -627,6 +627,8 @@ describe('commands Delegatto answers itself', () => {
     expect(appCommandOf('/focus off')).toEqual({ kind: 'focus', on: false })
     expect(appCommandOf('/quit')).toEqual({ kind: 'exit' })
     expect(appCommandOf('/color')).toMatchObject({ kind: 'note' })
+    expect(appCommandOf('/vim')).toMatchObject({ kind: 'note' })
+    expect(appCommandOf('/todos')).toMatchObject({ kind: 'note', text: expect.stringContaining('Ctrl+T') })
   })
 
   it('leaves the rest to Claude Code, including /config with a setting to change', () => {

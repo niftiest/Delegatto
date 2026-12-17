@@ -142,6 +142,10 @@ export type PermissionRequest = {
   blockedPath?: string
   /** What "don't ask again" would change, exactly as Claude Code offers it. */
   suggestions?: PermissionSuggestion[]
+  /** Claude Code's suppress_always_allow_rule: this ask must not offer a lasting rule. */
+  noAlwaysAllow?: boolean
+  /** Set when a subagent, not the main chat, is the one asking. */
+  agentId?: string
 }
 
 export type PermissionSuggestion = {
