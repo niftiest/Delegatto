@@ -24,7 +24,7 @@ import { findClaude, LIVE_DETAIL_FLAGS, supportsLiveDetail } from './find-claude
 import { execFile } from 'node:child_process'
 import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
-import { ClaudeInfoService, parseContextUsage } from './claude-info'
+import { ClaudeInfoService, parseContextUsage, parseSkillStates } from './claude-info'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
@@ -37,7 +37,7 @@ import { cwdToProjectDir } from '../indexer/discover'
 import type { FolderTrust } from '../../shared/shell-run-types'
 import { homedir } from 'node:os'
 import { parseMcpServers } from './mcp-status'
-import type { ClaudeInfoResult, McpCheckResult, McpServerStatus } from '../../shared/claude-info-types'
+import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from '../../shared/claude-info-types'
 import { controlErrorCode, Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
 import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
@@ -950,6 +950,18 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     } catch (err) {
       return { ok: false, error: errorText(err) }
     }
+  })
+  ipcMain.handle(ENGINE_IPC.skillStates, async (_e, cwd: string): Promise<PanelResult<SkillStateInfo[]>> => {
+    try { return { ok: true, value: parseSkillStates(await claudeInfo.control(cwd, 'get_skills_dialog', {}, { quiet: true })) } } catch (err) { return { ok: false, error: errorText(err) } }
+  })
+  ipcMain.handle(ENGINE_IPC.setSkillState, async (_e, cwd: string, name: string, state: SkillState): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (typeof name !== 'string' || !['on', 'name-only', 'user-invocable-only', 'off'].includes(state)) return { ok: false, error: 'That isn’t a skill state.' }
+    const reply = await runCliEdit(claudeBin(), cwd, 'edit-skill-overrides', { name, state })
+    if (reply === null) return { ok: false, error: 'This version of Claude Code can’t change skill states. Update it, or use /skills in a terminal.' }
+    if (!reply.ok) return reply
+    claudeInfo.forget()
+    reloadChatsIn(cwd)
+    return { ok: true }
   })
   ipcMain.handle(ENGINE_IPC.isSessionLive, (_e, sessionPk: number) => {
     const info = getEngineSessionInfo(db, sessionPk)

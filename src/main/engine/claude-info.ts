@@ -2,7 +2,7 @@ import { defaultSpawn, type ChildLike, type SpawnFn } from './transport'
 import { parseControlResponse } from './events'
 import { parseMcpServers } from './mcp-status'
 import type { ContextUsage } from '../../shared/project-options'
-import { APP_COMMANDS, TERMINAL_ONLY_COMMANDS, type ClaudeAgent, type ClaudeCommand, type ClaudeInfo, type ClaudeModel, type CommandSource, type McpServerStatus } from '../../shared/claude-info-types'
+import { APP_COMMANDS, TERMINAL_ONLY_COMMANDS, type ClaudeAgent, type ClaudeCommand, type ClaudeInfo, type ClaudeModel, type CommandSource, type McpServerStatus, type SkillState, type SkillStateInfo } from '../../shared/claude-info-types'
 
 /** Asks Claude Code about a folder by starting a short-lived process and sending
  *  control requests. No message is sent, so it uses no tokens and creates no chat.
@@ -305,4 +305,21 @@ export class ClaudeInfoService {
       session.close()
     }
   }
+}
+
+const SKILL_STATE_VALUES = new Set(['on', 'name-only', 'user-invocable-only', 'off'])
+
+/** Claude Code's get_skills_dialog answer: each skill and how much of it Claude gets. */
+export function parseSkillStates(raw: unknown): SkillStateInfo[] {
+  const list = isObj(raw) && Array.isArray(raw.skills) ? raw.skills : []
+  return list.flatMap((s: unknown): SkillStateInfo[] => {
+    if (!isObj(s) || typeof s.name !== 'string') return []
+    return [{
+      name: s.name,
+      source: typeof s.source === 'string' ? s.source : '',
+      state: typeof s.state === 'string' && SKILL_STATE_VALUES.has(s.state) ? s.state as SkillState : 'on',
+      lockedBy: typeof s.locked_by === 'string' && s.locked_by !== '' ? s.locked_by : null,
+      tokens: typeof s.tokens === 'number' ? s.tokens : null
+    }]
+  })
 }

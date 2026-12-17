@@ -207,6 +207,8 @@ const api: DelegattoApi & EngineApi = {
   openInTerminal: (sessionPk: number, command?: string | null) => ipcRenderer.invoke(ENGINE_IPC.openInTerminal, sessionPk, command ?? null),
   clearChat: (sessionPk: number, name?: string | null) => ipcRenderer.invoke(ENGINE_IPC.clearChat, sessionPk, name ?? null),
   claudeInfo: (cwd: string | null, refresh?: boolean) => ipcRenderer.invoke(ENGINE_IPC.claudeInfo, cwd, refresh),
+  skillStates: (cwd: string) => ipcRenderer.invoke(ENGINE_IPC.skillStates, cwd),
+  setSkillState: (cwd: string, name: string, state: string) => ipcRenderer.invoke(ENGINE_IPC.setSkillState, cwd, name, state),
   mcpStatus: (sessionPk: number, wake?: boolean) => ipcRenderer.invoke(ENGINE_IPC.mcpStatus, sessionPk, wake === true),
   mcpReconnect: (sessionPk: number, name: string) => ipcRenderer.invoke(ENGINE_IPC.mcpReconnect, sessionPk, name),
   mcpToggle: (sessionPk: number, name: string, enabled: boolean) => ipcRenderer.invoke(ENGINE_IPC.mcpToggle, sessionPk, name, enabled),

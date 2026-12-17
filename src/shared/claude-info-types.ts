@@ -105,3 +105,15 @@ export const APP_COMMANDS: ReadonlyArray<Pick<ClaudeCommand, 'name' | 'descripti
 /** Delegatto runs these itself: Claude would start a new session underneath
  *  the open chat, so instead they open a new chat in the same folder. */
 export const CLEAR_COMMANDS: ReadonlySet<string> = new Set(['clear', 'new', 'reset'])
+
+/** How much of a skill Claude gets, as /skills sets it: all of it, only its name until it
+ *  asks for it, only when the user types it, or nothing. */
+export type SkillState = 'on' | 'name-only' | 'user-invocable-only' | 'off'
+export const SKILL_STATES: ReadonlyArray<{ value: SkillState; label: string }> = [
+  { value: 'on', label: 'On' },
+  { value: 'name-only', label: 'Name only' },
+  { value: 'user-invocable-only', label: 'Only when you type it' },
+  { value: 'off', label: 'Off' }
+]
+/** `lockedBy`: what decides it instead (a plugin, a policy), or null when the user can. */
+export type SkillStateInfo = { name: string; source: string; state: SkillState; lockedBy: string | null; tokens: number | null }

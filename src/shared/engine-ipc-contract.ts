@@ -4,7 +4,7 @@ import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-
 import type { FolderTrust, ShellRun } from './shell-run-types'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from './project-memory-types'
 import type { ProjectSettings, ContextUsage } from './project-options'
-import type { ClaudeInfoResult, McpCheckResult, McpServerStatus } from './claude-info-types'
+import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from './claude-info-types'
 import type { SessionSummary } from './types'
 import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
 import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, TurnInfo, BackgroundTask } from './engine-types'
@@ -97,6 +97,8 @@ export const ENGINE_IPC = {
   clearChat: 'engine:clearChat',
   /** invoke: what Claude Code has available for a folder (commands, skills). */
   claudeInfo: 'engine:claudeInfo',
+  skillStates: 'engine:skillStates',
+  setSkillState: 'engine:setSkillState',
   /** invoke: how this chat's running process sees its MCP servers, or null. */
   mcpStatus: 'engine:mcpStatus',
   /** invoke: reconnect one MCP server in this chat's running process. */
@@ -199,6 +201,10 @@ export type EngineApi = {
   /** What Claude Code offers for a folder (null: the home folder). Starts a brief
    *  process the first time, then caches; uses no tokens. */
   claudeInfo(cwd: string | null, refresh?: boolean): Promise<ClaudeInfoResult>
+  /** Each skill's state in a project (/skills), from Claude Code. */
+  skillStates(cwd: string): Promise<PanelResult<SkillStateInfo[]>>
+  /** Sets a skill's state in the project's local settings, through Claude Code's own writer. */
+  setSkillState(cwd: string, name: string, state: SkillState): Promise<{ ok: true } | { ok: false; error: string }>
   /** Null when the chat has no process running. */
   /** `wake`: start the chat's process first if it has none (the /mcp command). */
   mcpStatus(sessionPk: number, wake?: boolean): Promise<McpServerStatus[] | null>
