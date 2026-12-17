@@ -137,17 +137,57 @@ export function splitLinks(text: string): TextPart[] {
   const parts: TextPart[] = []
   let at = 0
   for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
-    let url = match[0]
-    for (;;) {
-      const trimmed = url.replace(/[.,;:!?*_~]+$/, '')
-      const closes = /[)\]}]$/.test(trimmed)
-      const opens = closes ? { ')': '(', ']': '[', '}': '{' }[trimmed.at(-1)!]! : ''
-      const unmatched = closes && trimmed.split(trimmed.at(-1)!).length > trimmed.split(opens).length
-      const next = unmatched ? trimmed.slice(0, -1) : trimmed
-      if (next === url) break
-      url = next
-    }
+    const url = trimLinkEnd(match[0])
     if (url.length <= 'https://'.length) continue
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), url: false })
+    parts.push({ text: url, url: true })
+    at = match.index + url.length
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), url: false })
+  return parts
+}
+
+/** An address without what closes the sentence around it: trailing punctuation, and a
+ *  bracket that didn't open inside it. */
+function trimLinkEnd(found: string): string {
+  let url = found
+  for (;;) {
+    const trimmed = url.replace(/[.,;:!?*_~]+$/, '')
+    const closes = /[)\]}]$/.test(trimmed)
+    const opens = closes ? { ')': '(', ']': '[', '}': '{' }[trimmed.at(-1)!]! : ''
+    const unmatched = closes && trimmed.split(trimmed.at(-1)!).length > trimmed.split(opens).length
+    const next = unmatched ? trimmed.slice(0, -1) : trimmed
+    if (next === url) return url
+    url = next
+  }
+}
+
+/** Endings that make a bare name an address. A short list on purpose: many file
+ *  extensions are also real endings (.ts, .md, .py, .sh, .js), and "lib.ts" must stay text. */
+const LINK_TLDS = 'com|net|org|io|dev|app|ai|co|us|uk|ca|de|fr|eu|me|gg|tv|xyz|info|biz|edu|gov|cloud|site|online|tech|page|link|live|blog|shop|store|tools|run|so|to'
+const HOST_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+const BARE_DOMAIN = `(?:${HOST_LABEL}\\.)+(?:${LINK_TLDS})(?![a-z0-9-])(?!\\.[a-z0-9])(?::\\d{2,5})?(?:\\/[^\\s<>"'\`]*)?`
+const BARE_LOCAL = `(?:localhost|\\d{1,3}(?:\\.\\d{1,3}){3}):\\d{2,5}(?:\\/[^\\s<>"'\`]*)?`
+
+/** Where a whole token such as inline code goes when clicked: a web address as it is, a
+ *  bare domain ("eufyview.example.net", with a port or path) over https, and localhost or
+ *  an IP address over http, but only with a port, so a version number stays text. */
+export function bareLinkHref(token: string): string | null {
+  const s = token.trim()
+  if (/^https?:\/\/[^\s<>"'`]+$/i.test(s)) return trimLinkEnd(s) === s ? s : null
+  if (new RegExp(`^${BARE_LOCAL}$`, 'i').test(s)) return `http://${s}`
+  if (new RegExp(`^${BARE_DOMAIN}$`, 'i').test(s)) return `https://${s}`
+  return null
+}
+
+/** Bare domains in running text, split out the way splitLinks splits web addresses.
+ *  Not part of an email address, a path or a longer word. */
+export function splitBareLinks(text: string): TextPart[] {
+  const parts: TextPart[] = []
+  let at = 0
+  for (const match of text.matchAll(new RegExp(`(?<![\\w@./:\\\\-])(?:${BARE_LOCAL}|${BARE_DOMAIN})`, 'gi'))) {
+    const url = trimLinkEnd(match[0])
+    if (bareLinkHref(url) === null) continue
     if (match.index > at) parts.push({ text: text.slice(at, match.index), url: false })
     parts.push({ text: url, url: true })
     at = match.index + url.length

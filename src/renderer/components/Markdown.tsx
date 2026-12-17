@@ -8,7 +8,7 @@ import apache from 'highlight.js/lib/languages/apache'
 import dos from 'highlight.js/lib/languages/dos'
 import powershell from 'highlight.js/lib/languages/powershell'
 import { api } from '../api'
-import { splitLinks, userTextParts } from '../lib'
+import { bareLinkHref, splitBareLinks, splitLinks, userTextParts } from '../lib'
 import type { ClaudeCommand } from '../../shared/claude-info-types'
 import { PinBadge } from './PinBadge'
 
@@ -22,7 +22,26 @@ import { PinBadge } from './PinBadge'
  *  - Images aren't fetched: opening a chat shouldn't contact whatever a reply names.
  *  - The highlight languages are the ones replies use, on top of the common set. */
 
-const REMARK = [[remarkGfm, { singleTilde: false }], remarkBreaks] as ComponentProps<typeof ReactMarkdown>['remarkPlugins']
+type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] }
+const NO_BARE_LINKS = new Set(['link', 'linkReference', 'inlineCode', 'code', 'definition', 'html'])
+
+/** Makes addresses written without https:// ("eufyview.example.net") links too. GFM only
+ *  links ones with a scheme or www. Code, and text already inside a link, stay as they are. */
+function linkBareAddresses(node: MdNode): void {
+  if (node.children === undefined || NO_BARE_LINKS.has(node.type)) return
+  node.children = node.children.flatMap((child): MdNode[] => {
+    if (child.type !== 'text' || child.value === undefined) { linkBareAddresses(child); return [child] }
+    const parts = splitBareLinks(child.value)
+    if (!parts.some(p => p.url)) return [child]
+    return parts.map(p => {
+      const href = p.url ? bareLinkHref(p.text) : null
+      return href !== null ? { type: 'link', url: href, children: [{ type: 'text', value: p.text }] } : { type: 'text', value: p.text }
+    })
+  })
+}
+const remarkBareLinks = () => linkBareAddresses
+
+const REMARK = [[remarkGfm, { singleTilde: false }], remarkBareLinks, remarkBreaks] as ComponentProps<typeof ReactMarkdown>['remarkPlugins']
 const REHYPE = [[rehypeHighlight, { languages: { ...common, apache, dos, bat: dos, powershell, ps1: powershell }, detect: false }]] as ComponentProps<typeof ReactMarkdown>['rehypePlugins']
 
 function textOf(node: ReactNode): string {
@@ -73,6 +92,14 @@ function Table({ children }: { children?: ReactNode }) {
 const COMPONENTS: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => <Table>{children}</Table>,
+  // Inline code that is just an address opens it, and right-clicking it can copy it. A code
+  // block's text ends in a newline, so it never counts.
+  code: ({ node: _node, className, children, ...rest }) => {
+    const text = textOf(children)
+    const href = className === undefined && !text.includes('\n') ? bareLinkHref(text) : null
+    if (href === null) return <code className={className} {...rest}>{children}</code>
+    return <a href={href} title={href} onClick={e => { e.preventDefault(); void api.openLink(href) }}><code {...rest}>{children}</code></a>
+  },
   // Never navigates the app's own window; the main process only opens web and mail links.
   a: ({ href, children }) => (
     <a href={href} title={href} onClick={e => {
@@ -85,8 +112,10 @@ const COMPONENTS: Components = {
 
 /** A message of the user's: their text as typed, with any web addresses as working links. */
 export function TextWithLinks({ text }: { text: string }) {
-  return <>{splitLinks(text).map((part, i) => part.url
-    ? <a key={i} className="bubble-link" href={part.text} title={part.text} onClick={e => { e.preventDefault(); void api.openLink(part.text) }}>{part.text}</a>
+  const parts = splitLinks(text).flatMap(p => p.url ? [{ text: p.text, href: p.text }]
+    : splitBareLinks(p.text).map(b => ({ text: b.text, href: b.url ? bareLinkHref(b.text) : null })))
+  return <>{parts.map((part, i) => part.href !== null
+    ? <a key={i} className="bubble-link" href={part.href} title={part.href} onClick={e => { e.preventDefault(); void api.openLink(part.href!) }}>{part.text}</a>
     : part.text)}</>
 }
 
