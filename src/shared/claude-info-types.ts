@@ -69,7 +69,7 @@ export const TERMINAL_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'desktop', 'feedback', 'ide', 'install', 'install-github-app',
   'install-slack-app', 'keybindings', 'limit-reset', 'login', 'logout', 'mobile', 'notifications', 'passes',
   'powerup', 'privacy-settings', 'project', 'radio', 'rate-limit-options', 'remote-env',
-  'restart', 'sandbox', 'scroll-speed', 'send-to-project', 'session', 'settings-review', 'setup-bedrock', 'setup-vertex', 'ship',
+  'restart', 'sandbox', 'scroll-speed', 'send-to-project', 'session', 'setup-bedrock', 'setup-vertex', 'ship',
   'statusline', 'steward', 'stickers', 'subtask', 'tags', 'teleport', 'terminal-setup', 'todos', 'tui', 'ultraplan', 'upgrade', 'use-case',
   'vim', 'voice', 'web-setup', 'wellbeing', 'workflows'
 ])

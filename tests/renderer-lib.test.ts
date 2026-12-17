@@ -1349,12 +1349,15 @@ describe('Claude Code 2.1.350 commands', () => {
   })
   it('offers a terminal for the new commands a headless Claude refuses or does not know', async () => {
     const { terminalOnlyCommand } = await import('../src/renderer/lib')
-    for (const c of ['settings-review', 'limit-reset', 'tags', 'project', 'buddy', 'use-case', 'big-bets', 'access', 'ship', 'steward', 'notifications']) {
+    for (const c of ['limit-reset', 'tags', 'project', 'buddy', 'use-case', 'big-bets', 'access', 'ship', 'steward', 'notifications']) {
       expect(terminalOnlyCommand('/' + c)).toBe('/' + c)
     }
   })
   it('no longer lists the removed /loops and /design-login', () => {
     expect(TERMINAL_ONLY_COMMANDS.has('loops')).toBe(false)
     expect(TERMINAL_ONLY_COMMANDS.has('design-login')).toBe(false)
+  })
+  it('leaves /settings-review out: accounts without held settings edits get "Unknown command" in the terminal too', () => {
+    expect(TERMINAL_ONLY_COMMANDS.has('settings-review')).toBe(false)
   })
 })
