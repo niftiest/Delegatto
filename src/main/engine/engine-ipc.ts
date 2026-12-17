@@ -750,21 +750,28 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   schedulePlanCheck(PLAN_CHECK_DELAY_MS)
   const folderOrHome =(cwd: string | null): string => cwd !== null && cwd.length > 0 && existsSync(cwd) ? cwd : homedir()
   const errorText = (err: unknown): string => err instanceof Error ? err.message : String(err)
-  const chatMcpStatus = async (sessionPk: number): Promise<McpServerStatus[] | null> => {
+  /** Starts the chat's process if it has none, as the terminal's /mcp works in any chat. True if
+   *  it was just started, so the caller can give it longer to answer. */
+  const wokenFor = (sessionPk: number, filePath: string): boolean => !pool.isLive(filePath) && coordinator.wake(sessionPk)
+  /** `wake`: start the chat's process if it has none (the /mcp command); the chip and panels
+   *  that poll this only read a running one. */
+  const chatMcpStatus = async (sessionPk: number, wake = false): Promise<McpServerStatus[] | null> => {
     const info = getEngineSessionInfo(db, sessionPk)
-    const answer = info === null ? null : pool.request(info.filePath, 'mcp_status')
+    const woken = wake && info !== null && wokenFor(sessionPk, info.filePath)
+    const answer = info === null ? null : pool.request(info.filePath, 'mcp_status', {}, woken ? MCP_RECONNECT_TIMEOUT_MS : undefined)
     if (answer === null) return null
     const value = await answer as { mcpServers?: unknown } | null
     return parseMcpServers(value?.mcpServers)
   }
-  ipcMain.handle(ENGINE_IPC.mcpStatus, async (_e, sessionPk: number): Promise<McpServerStatus[] | null> => {
-    try { return await chatMcpStatus(sessionPk) } catch { return null }
+  ipcMain.handle(ENGINE_IPC.mcpStatus, async (_e, sessionPk: number, wake?: boolean): Promise<McpServerStatus[] | null> => {
+    try { return await chatMcpStatus(sessionPk, wake === true) } catch { return null }
   })
   /** A request to the chat's own Claude process about one server, then where things stand. */
   const chatMcpRequest = async (sessionPk: number, subtype: string, body: object): Promise<McpCheckResult> => {
     const info = getEngineSessionInfo(db, sessionPk)
+    if (info !== null) wokenFor(sessionPk, info.filePath)
     const answer = info === null ? null : pool.request(info.filePath, subtype, body, MCP_RECONNECT_TIMEOUT_MS)
-    if (answer === null) return { ok: false, error: 'This chat has no process running. Send a message to start one.' }
+    if (answer === null) return { ok: false, error: "This chat can't start here. It may be open in a terminal, or its folder may be missing." }
     try {
       await answer
       return { ok: true, servers: await chatMcpStatus(sessionPk) ?? [] }
@@ -987,17 +994,32 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     const session = listSessions(db, row.projectId).find(s => s.sessionId === newId)
     return session === undefined ? { ok: false, error: "The fork was made, but it hasn't appeared yet." } : { ok: true, session }
   })
-  ipcMain.handle(ENGINE_IPC.sideQuestion, async (_e, sessionPk: number, question: string): Promise<{ ok: true; answer: string } | { ok: false; error: string }> => {
+  /** The side question each chat is waiting on, to give up on it when the card is closed. */
+  const sideQuestions = new Map<number, AbortController>()
+  ipcMain.handle(ENGINE_IPC.sideQuestion, async (_e, sessionPk: number, question: string, history?: Array<{ question: string; response: string }>): Promise<{ ok: true; answer: string } | { ok: false; error: string; cancelled?: true }> => {
     const info = getEngineSessionInfo(db, sessionPk)
-    const asked = info === null ? null : pool.request(info.filePath, 'side_question', { question }, SIDE_QUESTION_MS)
-    if (asked === null) return { ok: false, error: "A side question needs Claude running in this chat. Send a message first." }
+    if (info === null) return { ok: false, error: 'That chat is no longer available.' }
+    // As in the terminal, it works in a chat with no process running: start one first.
+    if (!pool.isLive(info.filePath) && !coordinator.wake(sessionPk)) return { ok: false, error: "This chat can't start here. It may be open in a terminal, or its folder may be missing." }
+    sideQuestions.get(sessionPk)?.abort()
+    const ac = new AbortController()
+    sideQuestions.set(sessionPk, ac)
+    const earlier = Array.isArray(history) ? history.filter(h => typeof h?.question === 'string' && typeof h?.response === 'string').slice(-10) : []
+    const asked = pool.request(info.filePath, 'side_question', { question, ...(earlier.length > 0 ? { history: earlier } : {}) }, SIDE_QUESTION_MS, ac.signal)
+    if (asked === null) { sideQuestions.delete(sessionPk); return { ok: false, error: "This chat's process isn't running." } }
     try {
       const reply = await asked as { response?: unknown } | null
       return { ok: true, answer: typeof reply?.response === 'string' ? reply.response : '' }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      const message = err instanceof Error ? err.message : String(err)
+      // Closing the card, or Claude Code stopping it (side_question_cancelled), isn't a failure.
+      if (ac.signal.aborted || /side_question_cancelled/.test(message)) return { ok: false, error: '', cancelled: true }
+      return { ok: false, error: message }
+    } finally {
+      if (sideQuestions.get(sessionPk) === ac) sideQuestions.delete(sessionPk)
     }
   })
+  ipcMain.handle(ENGINE_IPC.cancelSideQuestion, (_e, sessionPk: number) => { sideQuestions.get(sessionPk)?.abort() })
   ipcMain.handle(ENGINE_IPC.setChatMode, (_e, sessionPk: number, mode: string) => coordinator.setPermissionMode(sessionPk, mode))
   ipcMain.handle(ENGINE_IPC.stopTask, (_e, sessionPk: number, taskId: string) => {
     const info = getEngineSessionInfo(db, sessionPk)
@@ -1184,7 +1206,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       ipcMain.removeHandler(ENGINE_IPC.pendingPermissions)
       ipcMain.removeHandler(ENGINE_IPC.pendingQuestions)
       ipcMain.removeHandler(ENGINE_IPC.chatMode)
-      for (const channel of [ENGINE_IPC.indexNow, ENGINE_IPC.claudeFound, ENGINE_IPC.promptHistory, ENGINE_IPC.keepInHistory, ENGINE_IPC.renameChat, ENGINE_IPC.forkChat, ENGINE_IPC.sideQuestion]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.indexNow, ENGINE_IPC.claudeFound, ENGINE_IPC.promptHistory, ENGINE_IPC.keepInHistory, ENGINE_IPC.renameChat, ENGINE_IPC.forkChat, ENGINE_IPC.sideQuestion, ENGINE_IPC.cancelSideQuestion]) ipcMain.removeHandler(channel)
       ipcMain.removeHandler(ENGINE_IPC.setChatMode)
       ipcMain.removeHandler(ENGINE_IPC.getLock)
       ipcMain.removeHandler(ENGINE_IPC.openInTerminal)

@@ -9,7 +9,7 @@ import type { BackgroundTask, LiveEvent, EngineSnapshot, TurnInfo } from '../../
  *  tests/architecture.test.ts). */
 export interface TransportLike {
   /** Asks the process something without starting a turn. */
-  request?(subtype: string, extra?: object, timeoutMs?: number): Promise<unknown>
+  request?(subtype: string, extra?: object, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>
   respond?(requestId: string, response: unknown, error?: string): void
   start(): void
   send(msg: object): void
@@ -434,10 +434,10 @@ export class SessionPool {
     if (entry !== undefined && !entry.disposed) entry.remote = on
   }
 
-  request(sessionKey: string, subtype: string, extra?: object, timeoutMs?: number): Promise<unknown> | null {
+  request(sessionKey: string, subtype: string, extra?: object, timeoutMs?: number, signal?: AbortSignal): Promise<unknown> | null {
     const entry = this.live.get(sessionKey)
     if (entry === undefined || entry.disposed) return null
-    return entry.transport.request?.(subtype, extra, timeoutMs) ?? null
+    return entry.transport.request?.(subtype, extra, timeoutMs, signal) ?? null
   }
 
   /** Registers a subscriber for a session's events. Registration is

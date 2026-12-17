@@ -87,6 +87,7 @@ export const ENGINE_IPC = {
   renameChat: 'engine:renameChat',
   forkChat: 'engine:forkChat',
   sideQuestion: 'engine:sideQuestion',
+  cancelSideQuestion: 'engine:cancelSideQuestion',
   setChatMode: 'engine:setChatMode',
   /** invoke: the chat's current external lock (a terminal holding it), or null. */
   getLock: 'engine:getLock',
@@ -198,7 +199,8 @@ export type EngineApi = {
    *  process the first time, then caches; uses no tokens. */
   claudeInfo(cwd: string | null, refresh?: boolean): Promise<ClaudeInfoResult>
   /** Null when the chat has no process running. */
-  mcpStatus(sessionPk: number): Promise<McpServerStatus[] | null>
+  /** `wake`: start the chat's process first if it has none (the /mcp command). */
+  mcpStatus(sessionPk: number, wake?: boolean): Promise<McpServerStatus[] | null>
   mcpReconnect(sessionPk: number, name: string): Promise<McpCheckResult>
   /** Turns a server off or on in this chat. Claude Code remembers it, as `/mcp disable` does. */
   mcpToggle(sessionPk: number, name: string, enabled: boolean): Promise<McpCheckResult>
@@ -353,7 +355,10 @@ export type EngineApi = {
   keepInHistory(sessionPk: number, text: string): Promise<void>
   renameChat(sessionPk: number, title: string): Promise<void>
   forkChat(sessionPk: number): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }>
-  sideQuestion(sessionPk: number, question: string): Promise<{ ok: true; answer: string } | { ok: false; error: string }>
+  /** `history`: this chat's earlier side questions and answers, so a follow-up has them. */
+  sideQuestion(sessionPk: number, question: string, history?: Array<{ question: string; response: string }>): Promise<{ ok: true; answer: string } | { ok: false; error: string; cancelled?: true }>
+  /** Gives up on the chat's side question; Claude Code stops working on it. */
+  cancelSideQuestion(sessionPk: number): Promise<void>
   setChatMode(sessionPk: number, mode: string): Promise<void>
   /** Returns an unsubscribe function, matching Plan 1's onIndexProgress. */
   onEvent(cb: (sessionPk: number, e: LiveEvent) => void): () => void

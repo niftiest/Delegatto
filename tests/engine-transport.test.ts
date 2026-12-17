@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { buildArgs, Transport, type ChildLike, type SpawnSpec } from '../src/main/engine/transport'
@@ -586,5 +586,38 @@ describe('Transport — a folder that is gone', () => {
   })
   it('still reports a missing program when the folder is there', () => {
     expect(failing(true)).toEqual(['spawn-error: spawn claude ENOENT'])
+  })
+})
+
+describe('Transport: giving up on a control request', () => {
+  const written = (child: FakeChild): Array<Record<string, unknown>> => {
+    const out: Array<Record<string, unknown>> = []
+    let chunk: Buffer | null
+    while ((chunk = child.stdin.read() as Buffer | null) !== null) for (const line of chunk.toString().split('\n')) if (line.trim() !== '') out.push(JSON.parse(line))
+    return out
+  }
+  it('tells Claude Code to stop when the caller cancels', async () => {
+    const { transport, child } = makeTransport()
+    transport.start()
+    written(child)
+    const ac = new AbortController()
+    const asked = transport.request('side_question', { question: 'q' }, 60_000, ac.signal)
+    const id = (written(child).find(m => m.type === 'control_request') as { request_id: string }).request_id
+    ac.abort()
+    await expect(asked).rejects.toThrow('Cancelled.')
+    expect(written(child)).toEqual([{ type: 'control_cancel_request', request_id: id }])
+  })
+  it('tells Claude Code to stop when it takes too long', async () => {
+    vi.useFakeTimers()
+    try {
+      const { transport, child } = makeTransport()
+      transport.start()
+      written(child)
+      const asked = transport.request('side_question', {}, 1000)
+      const id = (written(child).find(m => m.type === 'control_request') as { request_id: string }).request_id
+      vi.advanceTimersByTime(1001)
+      await expect(asked).rejects.toThrow('took too long')
+      expect(written(child)).toEqual([{ type: 'control_cancel_request', request_id: id }])
+    } finally { vi.useRealTimers() }
   })
 })

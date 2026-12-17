@@ -230,19 +230,27 @@ export class Transport {
 
   /** Asks the process something without starting a turn. Rejects if it refuses,
    *  doesn't answer in time, or exits first. */
-  request(subtype: string, extra: object = {}, timeoutMs = 10_000): Promise<unknown> {
+  /** `signal`: aborting it gives up on the answer. Giving up, or waiting too long, tells Claude
+   *  Code to stop too (control_cancel_request), so a side question's model call doesn't run on. */
+  request(subtype: string, extra: object = {}, timeoutMs = 10_000, signal?: AbortSignal): Promise<unknown> {
     const child = this.child
     if (child === null || this.exited) return Promise.reject(new Error('This chat has no process running.'))
+    if (signal?.aborted === true) return Promise.reject(new Error('Cancelled.'))
     const id = `delegatto-${++this.nextRequestId}`
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingRequests.delete(id)
-        reject(new Error('Claude Code took too long to answer.'))
-      }, timeoutMs)
+      const giveUp = (why: string): void => {
+        if (!this.pendingRequests.delete(id)) return
+        clearTimeout(timer)
+        if (!this.exited) child.stdin.write(JSON.stringify({ type: 'control_cancel_request', request_id: id }) + '\n')
+        reject(new Error(why))
+      }
+      const onAbort = (): void => giveUp('Cancelled.')
+      const timer = setTimeout(() => giveUp('Claude Code took too long to answer.'), timeoutMs)
       timer.unref?.()
+      signal?.addEventListener('abort', onAbort, { once: true })
       this.pendingRequests.set(id, {
-        resolve: v => { clearTimeout(timer); resolve(v) },
-        reject: e => { clearTimeout(timer); reject(e) }
+        resolve: v => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(v) },
+        reject: e => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); reject(e) }
       })
       child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request: { subtype, ...extra } }) + '\n')
     })

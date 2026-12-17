@@ -18,7 +18,7 @@ import type { ProjectSyncState } from '../../shared/sync-types'
 import { RemoteBadge } from './RemoteBadge'
 import { isSignedOutError } from '../../shared/login-types'
 import { UpdateIcon } from './UpdatesPanel'
-import { TextWithLinks } from './Markdown'
+import { Markdown, TextWithLinks } from './Markdown'
 import type { DeleteTarget } from '../../shared/manage-types'
 import { McpChip } from './McpChip'
 import { ProjectOptions, type RemoteControlState } from './ProjectOptions'
@@ -46,6 +46,8 @@ function readUserAuditNudge(): AuditNudge | undefined {
 const compactPutOff = new Map<number, number>()
 /** Held settings edits (by tool call) the person has dealt with or put off, for this run of the app. */
 const settingsPutOff = new Set<string>()
+/** Each chat's side questions and answers so far, sent with the next one as the terminal does. */
+const sideHistory = new Map<number, Array<{ question: string; response: string }>>()
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
 import { DiffDialog, ExportDialog, HooksDialog, TasksDialog } from './CommandPanels'
@@ -806,8 +808,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
    *  Only state setters are used, so it's safe to call from onSend without being a dependency. */
   const runMcpCommand = async (pk: number, cmd: McpCommand): Promise<void> => {
     if (cmd.action === 'open') { app.openSettings('mcp'); return }
-    const servers = await api.mcpStatus(pk).catch(() => null)
-    if (servers === null) { setTerminalNotice('This chat has no process running yet. Send a message first, then try again.'); return }
+    const servers = await api.mcpStatus(pk, true).catch(() => null)
+    if (servers === null) { setTerminalNotice("Couldn't reach Claude Code in this chat. It may be open in a terminal, or its folder may be missing."); return }
     const want = cmd.target.toLowerCase()
     const fits = (s: McpServerStatus): boolean => cmd.action === 'enable' ? s.status === 'disabled' : s.status !== 'disabled'
     const targets = want === 'all' ? servers.filter(fits) : servers.filter(s => s.name.toLowerCase() === want)
@@ -1002,7 +1004,12 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     if (side !== null) {
       const pk = session.id
       setSideQuestion({ question: side, answer: null, error: null })
-      void api.sideQuestion(pk, side).then(r => setSideQuestion(r.ok ? { question: side, answer: r.answer, error: null } : { question: side, answer: null, error: r.error }))
+      void api.sideQuestion(pk, side, sideHistory.get(pk) ?? []).then(r => {
+        if (r.ok) sideHistory.set(pk, [...(sideHistory.get(pk) ?? []), { question: side, response: r.answer }].slice(-10))
+        // Closed before it was answered: the card is gone already.
+        if (!r.ok && r.cancelled === true) return
+        setSideQuestion(cur => cur?.question !== side ? cur : r.ok ? { question: side, answer: r.answer, error: null } : { question: side, answer: null, error: r.error })
+      })
       return
     }
     const newName = renameCommandOf(combined)
@@ -1420,9 +1427,14 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               <span className="nm">/btw</span>
               <span className="tool-args" title={sideQuestion.question}>{sideQuestion.question}</span>
               <span className="meta">{sideQuestion.error !== null ? 'error' : sideQuestion.answer === null ? 'asking…' : `${sideQuestion.answer.length} chars`}</span>
-              <button type="button" className="update-bar-x" aria-label="Close" onClick={e => { e.preventDefault(); setSideQuestion(null) }}>✕</button>
+              <button type="button" className="update-bar-x" aria-label="Close" onClick={e => {
+                e.preventDefault()
+                // Still being answered: Claude Code stops working on it.
+                if (sideQuestion.answer === null && sideQuestion.error === null) void api.cancelSideQuestion(session.id)
+                setSideQuestion(null)
+              }}>✕</button>
             </summary>
-            <div className="side-question-a">{sideQuestion.error ?? sideQuestion.answer ?? 'Asking…'}</div>
+            <div className="side-question-a">{sideQuestion.answer !== null ? <Markdown text={sideQuestion.answer} /> : sideQuestion.error ?? 'Asking…'}</div>
           </details>
         )}
         {subagentOpen !== null && <SubagentViewer toolUseId={subagentOpen} onClose={closeSubagent} />}
