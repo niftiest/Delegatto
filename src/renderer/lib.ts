@@ -1485,7 +1485,8 @@ export type AppCommand =
    *  tool calls and thoughts switched off (or back on). Null `on` toggles. */
   | { kind: 'focus'; on: boolean | null }
   /** Remote Control for this chat: on, off, or (null) the other way from now. */
-  | { kind: 'remoteControl'; on: boolean | null }
+  /** `message`: sent once Remote Control is on (`/rc <message>`, Claude Code 2.1.347+). */
+  | { kind: 'remoteControl'; on: boolean | null; message?: string }
   /** Only changes the terminal's own look: says so, and what does the job here. */
   | { kind: 'note'; text: string }
   /** What the header's pickers do, so the choice lasts past this chat's process. '' is the default. */
@@ -1530,7 +1531,11 @@ export function appCommandOf(text: string): AppCommand | null {
     case 'plugin': case 'plugins': return pluginCommand(args)
     case 'marketplace': return pluginCommand(`marketplace ${args}`)
     case 'focus': return { kind: 'focus', on: args.toLowerCase() === 'on' ? true : args.toLowerCase() === 'off' ? false : null }
-    case 'remote-control': case 'rc': return { kind: 'remoteControl', on: args.toLowerCase() === 'on' ? true : args.toLowerCase() === 'off' ? false : null }
+    case 'remote-control': case 'rc': {
+      const word = args.toLowerCase()
+      if (word === 'on' || word === 'off' || word === '') return { kind: 'remoteControl', on: word === 'on' ? true : word === 'off' ? false : null }
+      return { kind: 'remoteControl', on: true, message: args }
+    }
     default: return null
   }
 }

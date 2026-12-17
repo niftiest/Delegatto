@@ -1334,6 +1334,8 @@ describe('/rc and /remote-control', () => {
     expect(appCommandOfRc('/rc')).toEqual({ kind: 'remoteControl', on: null })
     expect(appCommandOfRc('/remote-control on')).toEqual({ kind: 'remoteControl', on: true })
     expect(appCommandOfRc('/rc off')).toEqual({ kind: 'remoteControl', on: false })
+    // 2.1.347: with a message, Remote Control turns on and the message is sent.
+    expect(appCommandOfRc('/rc check the build')).toEqual({ kind: 'remoteControl', on: true, message: 'check the build' })
     expect(TERMINAL_ONLY_COMMANDS.has('rc')).toBe(false)
     expect(TERMINAL_ONLY_COMMANDS.has('remote-control')).toBe(false)
     expect(APP_COMMANDS.find(c => c.name === 'remote-control')?.aliases).toEqual(['rc'])

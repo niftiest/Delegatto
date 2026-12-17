@@ -840,10 +840,12 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     void api.remoteControlUrl(session.id).then(url => { if (live && url !== null) setRc({ on: true, url, busy: false }) }).catch(() => {})
     return () => { live = false }
   }, [session.id])
-  const setRemoteControl = (pk: number, enabled: boolean): void => {
+  /** `then`: run once it's on (to send `/rc <message>`'s message). */
+  const setRemoteControl = (pk: number, enabled: boolean, then?: () => void): void => {
     setRc(r => ({ ...r, busy: true }))
     void api.setRemoteControl(pk, enabled).then(result => {
       if (sessionPkRef.current !== pk) return
+      if (result.ok) then?.()
       if (!result.ok) {
         setRc(r => ({ ...r, busy: false }))
         setTerminalNotice(`Remote Control couldn't be turned ${enabled ? 'on' : 'off'}: ${result.error}`)
@@ -945,7 +947,11 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         say(cmd.value === '' ? 'Effort is back to the default for this project.' : `Effort is ${cmd.value} for this project.`)
         return
       case 'remoteControl':
-        setRemoteControl(pk, cmd.on ?? !(rc.on || remote.some(r => r.sessionPk === pk)))
+        {
+          const message = cmd.message
+          setRemoteControl(pk, cmd.on ?? !(rc.on || remote.some(r => r.sessionPk === pk)),
+            message === undefined ? undefined : () => onSendRef.current(message, images, [], undefined, true))
+        }
         return
       case 'focus': {
         const focused = settings !== null && effectiveToolDisplay(settings.toolDisplay, projectSettings) === 'hidden' && effectiveThinkingDisplay(settings.thinkingDisplay, projectSettings) === 'hidden'
