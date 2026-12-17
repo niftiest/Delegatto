@@ -28,6 +28,7 @@ import { DialogTarget } from './DialogHost'
 import { effectiveThinkingDisplay, effectiveToolDisplay, shownToolDisplay, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { ShellRuns } from './ShellRuns'
 import { WorkingLine, AgentActivity } from './WorkingLine'
+import { TaskList } from './TaskList'
 import { useCommandList } from './ComposerMenu'
 import { RecommendBanner, type Recommendation } from './RecommendBanner'
 import { heavyInstructions, offerAudit, offerCompact, type AuditNudge, type InstructionsLoad } from '../recommend'
@@ -59,7 +60,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -278,6 +279,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     wasSyncingIn.current = now
   }, [syncingIn?.sessionId]) // eslint-disable-line react-hooks/exhaustive-deps
   const pending = useMemo(() => pendingTools(items, running), [items, running])
+  const tasks = useMemo(() => taskListOf(items), [items])
   const pendingToolIds = useMemo(() => new Set(pending.map(p => p.toolUseId)), [pending])
   const remoteSessions = useMemo(() => new Set(remote.map(r => r.sessionPk)), [remote])
   // The window's open project, mirrored into a ref for the listeners below, which are
@@ -1419,6 +1421,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
             waitingOnYou={(permissionsByPk.get(session.id)?.length ?? 0) > 0 || (elicitations.get(session.id)?.length ?? 0) > 0} activity={liveActivity}
             hint={archived ? null : runHint} />
         )}
+        <TaskList tasks={tasks} />
         <AgentActivity runs={agentRunsByPk.get(session.id) ?? NO_AGENT_RUNS} tasks={backgroundTasks} running={running} onView={setSubagentOpen}
           onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => setTaskOutputOpen({ id, title })} />
         {planView !== null && <PlanDialog plan={planView} onClose={() => setPlanView(null)} />}

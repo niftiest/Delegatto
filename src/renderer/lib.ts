@@ -2093,3 +2093,42 @@ export function latestPlan(items: readonly RenderItem[]): string | null {
   }
   return null
 }
+
+export type TaskStatus = 'pending' | 'in_progress' | 'completed'
+export type TaskEntry = { id: string; subject: string; activeForm: string | null; status: TaskStatus }
+
+const taskStatus = (s: unknown): TaskStatus | null => s === 'pending' || s === 'in_progress' || s === 'completed' ? s : null
+
+/** The chat's task list as Claude last left it (the terminal's Ctrl+T list), from its
+ *  TaskCreate and TaskUpdate calls or its latest TodoWrite. A subagent's own list isn't the
+ *  chat's. Tasks made before the loaded part of the transcript can't be updated, so they
+ *  don't show. */
+export function taskListOf(items: readonly RenderItem[]): TaskEntry[] {
+  let tasks: TaskEntry[] = []
+  let created = 0
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.subagentToolUseId !== null) continue
+    const input = typeof item.input === 'object' && item.input !== null ? item.input as Record<string, unknown> : {}
+    if (item.name === 'TodoWrite' && Array.isArray(input.todos)) {
+      tasks = input.todos.flatMap((t: unknown, i: number) => {
+        const todo = typeof t === 'object' && t !== null ? t as Record<string, unknown> : {}
+        if (typeof todo.content !== 'string') return []
+        return [{ id: String(i + 1), subject: todo.content, activeForm: typeof todo.activeForm === 'string' ? todo.activeForm : null, status: taskStatus(todo.status) ?? 'pending' }]
+      })
+    } else if (item.name === 'TaskCreate' && typeof input.subject === 'string') {
+      created++
+      const id = /Task #(\d+)/.exec(item.result?.text ?? '')?.[1] ?? String(created)
+      tasks = [...tasks.filter(t => t.id !== id), { id, subject: input.subject, activeForm: typeof input.activeForm === 'string' ? input.activeForm : null, status: 'pending' }]
+    } else if (item.name === 'TaskUpdate' && typeof input.taskId === 'string') {
+      const id = input.taskId
+      if (input.status === 'deleted') { tasks = tasks.filter(t => t.id !== id); continue }
+      tasks = tasks.map(t => t.id !== id ? t : {
+        ...t,
+        ...(typeof input.subject === 'string' ? { subject: input.subject } : {}),
+        ...(typeof input.activeForm === 'string' ? { activeForm: input.activeForm } : {}),
+        status: taskStatus(input.status) ?? t.status
+      })
+    }
+  }
+  return tasks
+}
