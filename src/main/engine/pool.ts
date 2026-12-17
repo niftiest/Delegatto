@@ -72,6 +72,13 @@ function mergeBackgroundTasks(known: BackgroundTask[], incoming: BackgroundTask[
 /** A process just woken can take a while to answer about its files. */
 const REWIND_WAIT_MS = 30_000
 
+/** What a rewind asks for. `replaces_restart` (2.1.350) has the CLI reset as a restart
+ *  would, ending the background commands the removed messages started, as /rewind does in
+ *  a terminal; an older CLI ignores it and only cuts the conversation. */
+function rewindBody(uuid: string): object {
+  return { target_message_uuid: uuid, replaces_restart: true }
+}
+
 /** A message waiting for an old process to exit. */
 type HeldSend = { uuid: string | null; run: () => void }
 
@@ -267,7 +274,7 @@ export class SessionPool {
   /** Takes the chat back to before a message, and answers with that message's text. Null
    *  if it couldn't be done. */
   async rewindConversation(sessionKey: string, uuid: string): Promise<{ prefill: string } | null> {
-    const answer = this.request(sessionKey, 'rewind_conversation', { target_message_uuid: uuid }, REWIND_WAIT_MS)
+    const answer = this.request(sessionKey, 'rewind_conversation', rewindBody(uuid), REWIND_WAIT_MS)
     if (answer === null) return null
     const r = await answer.catch(() => null) as { rewound?: unknown; prefillText?: unknown } | null
     return r?.rewound === true ? { prefill: typeof r.prefillText === 'string' ? r.prefillText : '' } : null
@@ -285,7 +292,7 @@ export class SessionPool {
    *  forgets it, as Esc does in a terminal. False if that couldn't be done. */
   async rewind(sessionKey: string, uuid: string): Promise<boolean> {
     if (this.neverSent.delete(uuid)) return true
-    const answer = this.request(sessionKey, 'rewind_conversation', { target_message_uuid: uuid })
+    const answer = this.request(sessionKey, 'rewind_conversation', rewindBody(uuid))
     if (answer === null) return false
     const response = await answer.catch(() => null) as { rewound?: unknown } | null
     return response?.rewound === true

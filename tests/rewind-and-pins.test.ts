@@ -218,6 +218,14 @@ describe('asking a process about rewinding', () => {
     expect(await pool.rewindConversation('k', 'u')).toBeNull()
   })
 
+  it('asks the CLI to reset as a restart would, ending what the removed messages started (2.1.350)', async () => {
+    const { pool, setAnswer, requests } = pooled()
+    pool.wake('k', spec)
+    setAnswer({ rewound: true })
+    await pool.rewindConversation('k', 'u')
+    expect(requests.at(-1)).toEqual(['rewind_conversation', { target_message_uuid: 'u', replaces_restart: true }])
+  })
+
   it('has no answer without a process', async () => {
     const { pool } = pooled()
     expect(await pool.rewindFiles('nobody', 'u', true)).toBeNull()

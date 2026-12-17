@@ -194,7 +194,7 @@ describe('Esc while an old process is still closing', () => {
     const pool = new SessionPool({ idleReapMs: 100000, transportFactory: () => transport, now: () => 0 })
     pool.send('k', { cwd: 'x', skipPermissions: false } as SpawnSpec, {})
     expect(await pool.rewind('k', 'u1')).toBe(true)
-    expect(answers.at(-1)).toEqual(['rewind_conversation', { target_message_uuid: 'u1' }])
+    expect(answers.at(-1)).toEqual(['rewind_conversation', { target_message_uuid: 'u1', replaces_restart: true }])
     expect(await pool.rewind('nobody', 'u1')).toBe(false)
   })
 })
