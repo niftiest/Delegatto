@@ -60,7 +60,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf, deniedNotice,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -511,7 +511,9 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         })
       }
       if (ev.kind === 'other' && ev.type.startsWith('spawn-error')) setTerminalNotice(spawnErrorNotice(ev.type.slice('spawn-error: '.length)))
-      if (ev.kind === 'status') setLiveStatus(ev.status === 'compacting' ? ev.status : null)
+      if (ev.kind === 'permissionDenied') setTerminalNotice(deniedNotice(ev.toolName, ev.reason, ev.byAutoMode))
+      if (ev.kind === 'permissionCheck') setLiveStatus(ev.checking ? 'checking' : null)
+      else if (ev.kind === 'status') setLiveStatus(ev.status === 'compacting' ? ev.status : null)
       else if (clearsRunning(ev)) setLiveStatus(null)
       // Task 10 review Fix 1: previously only a `result` event cleared
       // `running`, so any other way a turn ends -- the transport exiting

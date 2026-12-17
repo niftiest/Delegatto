@@ -927,6 +927,8 @@ export function reduceLivePreview(prev: LivePreview | null, event: LiveEvent): L
     case 'elicitation':
     case 'elicitationGone':
     case 'elicitationComplete':
+    case 'permissionDenied':
+    case 'permissionCheck':
     case 'retry':
     case 'hook':
     case 'informational':
@@ -2081,6 +2083,13 @@ export function uncheckedNotice(tools: readonly string[]): string {
   return tools.length === 1
     ? `Auto mode couldn't check a ${names} call, so it didn't run. To run it, switch this chat to Ask first and try again, or add an allow rule for it.`
     : `Auto mode couldn't check some ${names} calls, so they didn't run. To run them, switch this chat to Ask first and try again, or add allow rules for them.`
+}
+
+/** A call Claude Code refused without asking: by auto mode's check, or by a rule or mode. */
+export function deniedNotice(tool: string, reason: string | null, byAutoMode: boolean): string {
+  const call = `${/^[aeiou]/i.test(tool) ? 'an' : 'a'} ${tool} call`
+  if (byAutoMode) return reason !== null ? `Auto mode blocked ${call}: ${reason}` : `Auto mode blocked ${call}.`
+  return reason !== null ? `A permission rule blocked ${call}: ${reason}` : `A permission rule blocked ${call}.`
 }
 
 /** The plan Claude last put forward in this chat (its latest ExitPlanMode call), or null. */

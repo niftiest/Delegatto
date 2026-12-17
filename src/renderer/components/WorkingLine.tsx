@@ -153,6 +153,7 @@ export function WorkingLine({ startedAt, tokens, pending, lastActivity, status, 
   const label = waitingOnYou ? 'Waiting for your answer'
     : activity !== null ? activity
     : status === 'compacting' ? 'Compacting conversation'
+    : status === 'checking' ? 'Auto mode is checking whether this is safe'
     : pickVerb(startedAt)
   const details = workingDetails({ now, startedAt, tokens, pending, lastActivity, quiet: waitingOnYou || status !== null || activity !== null })
   return (

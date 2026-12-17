@@ -91,6 +91,10 @@ export type LiveEvent =
   | { kind: 'elicitationGone'; requestId: string }
   /** An MCP server finished with the question it asked (a page the user completed). */
   | { kind: 'elicitationComplete'; elicitationId: string }
+  /** A call Claude Code refused without asking (system/permission_denied); `byAutoMode`: auto mode's check refused it. */
+  | { kind: 'permissionDenied'; toolName: string; reason: string | null; byAutoMode: boolean }
+  /** A call has waited about four seconds on auto mode's check (true), or that wait is over. */
+  | { kind: 'permissionCheck'; checking: boolean }
   /** An API call failed and is being retried, so a quiet chat isn't simply stuck. */
   | { kind: 'retry'; attempt: number; maxRetries: number; delayMs: number; error: string | null }
   /** A hook from the user's settings starting or finishing. */
