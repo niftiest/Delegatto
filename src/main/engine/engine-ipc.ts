@@ -250,7 +250,9 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     sdkServersFor: sessionKey => {
       const row = db.prepare('SELECT id FROM sessions WHERE file_path = ?').get(sessionKey) as { id: number } | undefined
       return row !== undefined && memberBySession(db, row.id) !== null ? [ROOM_TOOL_SERVER] : []
-    }
+    },
+    // The / menu then lists what a running chat really has (claudeInfo is made further down).
+    onCommands: (cwd, commands, answer) => { if (answer !== undefined) claudeInfo.seed(cwd, answer); else claudeInfo.seedCommands(cwd, commands) }
   })
 
   // Fix 2: without this tick, reapIdle() was never called in production --

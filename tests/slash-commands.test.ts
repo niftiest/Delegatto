@@ -221,6 +221,27 @@ describe('asking Claude Code what it has', () => {
   }
   const answer = (child: FakeChild): void => reply(child, { commands: [{ name: 'a', description: 'A (user)' }], agents: [{ name: 'Explore', description: 'Search' }], claude_code_version: '2.1.316' })
 
+  it('takes a running chat\'s own command list, starting no process for it', async () => {
+    const { svc, children } = service()
+    svc.seedCommands('C:\\p', [{ name: 'mcp__docs__search', description: 'Search docs (MCP)' }])
+    const info = await svc.get('C:\\p')
+    expect(children).toHaveLength(0)
+    expect(info.commands[0]!.name).toBe('mcp__docs__search')
+    expect(info.commands.map(c => c.name)).toEqual(expect.arrayContaining(['memory']))
+  })
+
+  it('keeps the agents and models it had when a chat\'s list replaces the commands', async () => {
+    const { svc, children } = service()
+    const first = svc.get('C:\\p')
+    answer(children[0]!)
+    await first
+    svc.seedCommands('C:\\p', [{ name: 'b', description: 'B' }])
+    const info = await svc.get('C:\\p')
+    expect(info.commands[0]!.name).toBe('b')
+    expect(info.agents).toEqual([{ type: 'Explore', description: 'Search' }])
+    expect(info.version).toBe('2.1.316')
+  })
+
   it('sends no message, closes the process when answered, and never starts MCP servers', async () => {
     const { svc, children, calls } = service()
     const request = svc.get('C:\\p')
@@ -635,5 +656,11 @@ describe('/model and /effort with a value', () => {
     expect(appCommandOf('/model')).toBeNull()
     expect(appCommandOf('/effort')).toBeNull()
     expect(appCommandOf('/effort ultracode on')).toBeNull()
+  })
+})
+
+describe('system/commands_changed', () => {
+  it('carries the whole new list', () => {
+    expect(parseEvent(JSON.stringify({ type: 'system', subtype: 'commands_changed', commands: [{ name: 'x', description: 'X' }] }))).toEqual({ kind: 'commandsChanged', commands: [{ name: 'x', description: 'X' }] })
   })
 })

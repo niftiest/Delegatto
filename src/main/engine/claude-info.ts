@@ -231,18 +231,35 @@ export class ClaudeInfoService {
   private async ask(cwd: string): Promise<ClaudeInfo> {
     const session = new ControlSession(this.spawnFn, this.bin(), INFO_ARGS, cwd)
     try {
-      const answer = await session.request('initialize')
-      const a = isObj(answer) ? answer : {}
-      return {
-        commands: withAppCommands(parseCommands(a.commands)),
-        agents: parseAgents(a.agents),
-        models: parseModels(a.models),
-        version: typeof a.claude_code_version === 'string' ? a.claude_code_version : null,
-        fetchedAt: this.now()
-      }
+      return this.infoFrom(await session.request('initialize'))
     } finally {
       session.close()
     }
+  }
+
+  private infoFrom(answer: unknown): ClaudeInfo {
+    const a = isObj(answer) ? answer : {}
+    return {
+      commands: withAppCommands(parseCommands(a.commands)),
+      agents: parseAgents(a.agents),
+      models: parseModels(a.models),
+      version: typeof a.claude_code_version === 'string' ? a.claude_code_version : null,
+      fetchedAt: this.now()
+    }
+  }
+
+  /** A chat's own initialize reply: the folder as that chat has it, with its MCP servers'
+   *  prompts, which the info process (started with --strict-mcp-config) never sees. */
+  seed(cwd: string, answer: Record<string, unknown>): void {
+    this.cache.set(cwd, this.infoFrom(answer))
+  }
+
+  /** A chat's command list (at start, or after system/commands_changed). Agents and models
+   *  stay as they were. */
+  seedCommands(cwd: string, commands: unknown[]): void {
+    const had = this.cache.get(cwd)
+    const commandsNow = withAppCommands(parseCommands(commands))
+    this.cache.set(cwd, had !== undefined ? { ...had, commands: commandsNow, fetchedAt: this.now() } : { commands: commandsNow, agents: [], models: [], version: null, fetchedAt: this.now() })
   }
 
   /** The account's plan and limits. No transcript scan: only the limits are wanted. */

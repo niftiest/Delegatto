@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { ClaudeCommand, ClaudeInfo } from '../../shared/claude-info-types'
 
-/** What Claude Code has for this folder (commands and agents), fetched the first time
- *  `active` is true (a process has to start to ask, so never just for opening a chat). */
+/** What Claude Code has for this folder (commands and agents), fetched each time `active`
+ *  turns true (never just for opening a chat: with no answer kept, a process has to start to
+ *  ask). Main keeps the answer, and a running chat's own list replaces it, so asking again
+ *  is cheap and picks up skills and plugins added since. */
 export function useClaudeInfo(active: boolean, cwd: string | null): ClaudeInfo | 'loading' | 'failed' {
   const [info, setInfo] = useState<ClaudeInfo | 'loading' | 'failed'>('loading')
-  const asked = useRef(false)
   useEffect(() => {
-    if (!active || asked.current) return
-    asked.current = true
-    void api.claudeInfo(cwd).then(r => setInfo(r.ok ? r.info : 'failed')).catch(() => setInfo('failed'))
+    if (!active) return
+    let alive = true
+    void api.claudeInfo(cwd).then(r => { if (alive) setInfo(i => r.ok ? r.info : i === 'loading' ? 'failed' : i) }).catch(() => { if (alive) setInfo(i => i === 'loading' ? 'failed' : i) })
+    return () => { alive = false }
   }, [active, cwd])
   return info
 }

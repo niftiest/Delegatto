@@ -95,6 +95,8 @@ export type LiveEvent =
   | { kind: 'permissionDenied'; toolName: string; reason: string | null; byAutoMode: boolean }
   /** A call has waited about four seconds on auto mode's check (true), or that wait is over. */
   | { kind: 'permissionCheck'; checking: boolean }
+  /** The chat's whole command list, after a skill or plugin changed it (raw, as initialize gives it). */
+  | { kind: 'commandsChanged'; commands: unknown[] }
   /** An API call failed and is being retried, so a quiet chat isn't simply stuck. */
   | { kind: 'retry'; attempt: number; maxRetries: number; delayMs: number; error: string | null }
   /** A hook from the user's settings starting or finishing. */

@@ -78,6 +78,27 @@ function makeClock(start = 0): { now: () => number; set: (t: number) => void; ad
 
 const spec = (cwd = 'C:\\work'): SpawnSpec => ({ cwd, skipPermissions: false })
 
+describe('SessionPool: a chat\'s own command list', () => {
+  it('passes on the commands its process reports at start and after a change', async () => {
+    const seen: Array<[string, unknown]> = []
+    const transports: FakeTransport[] = []
+    const pool = new SessionPool({
+      idleReapMs: 60_000,
+      transportFactory: s => {
+        const t = new FakeTransport(s) as FakeTransport & { request: (subtype: string) => Promise<unknown> }
+        t.request = subtype => Promise.resolve(subtype === 'initialize' ? { commands: [{ name: 'a' }] } : {})
+        transports.push(t)
+        return t
+      },
+      onCommands: (cwd, commands) => seen.push([cwd, commands])
+    })
+    pool.send('k', spec('C:\\w'), { type: 'user' })
+    await new Promise(r => setTimeout(r, 0))
+    transports[0]!.emit({ kind: 'commandsChanged', commands: [{ name: 'b' }] })
+    expect(seen).toEqual([['C:\\w', [{ name: 'a' }]], ['C:\\w', [{ name: 'b' }]]])
+  })
+})
+
 // ---------------------------------------------------------------------------
 
 describe('SessionPool — lazy spawn + reuse', () => {

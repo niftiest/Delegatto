@@ -137,6 +137,7 @@ interface Entry {
 export class SessionPool {
   private readonly idleReapMs: () => number
   private readonly sdkServersFor: (sessionKey: string) => string[]
+  private readonly onCommands: (cwd: string, commands: unknown[], answer?: Record<string, unknown>) => void
   private readonly transportFactory: TransportFactory
   private readonly trustToAttest: (cwd: string) => string | null
   private readonly isExternallyLive: (sessionKey: string) => boolean
@@ -177,10 +178,14 @@ export class SessionPool {
     /** Tool servers hosted in this app that this chat should be told about when it starts
      *  (a group chat member gets `delegatto`); none by default. */
     sdkServersFor?: (sessionKey: string) => string[]
+    /** A chat's process said what commands its folder has: at start (`answer`: its whole
+     *  initialize reply) and after a change. */
+    onCommands?: (cwd: string, commands: unknown[], answer?: Record<string, unknown>) => void
   }) {
     const idleReapMs = opts.idleReapMs
     this.trustToAttest = opts.trustToAttest ?? (() => null)
     this.sdkServersFor = opts.sdkServersFor ?? (() => [])
+    this.onCommands = opts.onCommands ?? (() => {})
     this.idleReapMs = typeof idleReapMs === 'function' ? idleReapMs : () => idleReapMs
     this.transportFactory = opts.transportFactory
     this.isExternallyLive = opts.isExternallyLive ?? (() => false)
@@ -506,6 +511,7 @@ export class SessionPool {
       // spawn under the same key, which has its own Entry/closures).
       // Except what a closing process has left to say about its own saving.
       if (entry.disposed && e.kind !== 'writesLost') return
+      if (e.kind === 'commandsChanged') this.onCommands(entry.spec.cwd, e.commands)
       entry.lastActivity = this.now()
       // The turn's terminal `result` marks the transport idle again -- it stays
       // pooled (isLive true) but is no longer running a turn (isTurnRunning
@@ -565,7 +571,10 @@ export class SessionPool {
       perTaskStopAffordance: true,
       ...(trusted !== null ? { workspaceTrust: { accepted: true, directory: trusted } } : {}),
       ...(sdkServers.length > 0 ? { sdkMcpServers: sdkServers } : {})
-    })?.catch(() => { /* an older CLI; the turn still runs */ })
+    })?.then(answer => {
+      const a = typeof answer === 'object' && answer !== null ? answer as Record<string, unknown> : {}
+      if (Array.isArray(a.commands)) this.onCommands(spec.cwd, a.commands, a)
+    }).catch(() => { /* an older CLI; the turn still runs */ })
     if (msg !== null) transport.send(msg)
   }
 

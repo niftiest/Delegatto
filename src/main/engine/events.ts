@@ -46,6 +46,7 @@ function parseSystem(row: Record<string, unknown>): LiveEvent {
   const other: LiveEvent = { kind: 'other', type: 'system' }
   if (row.subtype === 'status') return { kind: 'status', status: typeof row.status === 'string' ? row.status : null, ...(typeof row.permissionMode === 'string' ? { permissionMode: row.permissionMode } : {}) }
   if (row.subtype === 'background_tasks_changed') return { kind: 'background', tasks: parseBackgroundTasks(row.tasks) }
+  if (row.subtype === 'commands_changed' && Array.isArray(row.commands)) return { kind: 'commandsChanged', commands: row.commands }
   if (row.subtype === 'permission_denied' && typeof row.tool_name === 'string') {
     return { kind: 'permissionDenied', toolName: row.tool_name, reason: typeof row.decision_reason === 'string' && row.decision_reason.length > 0 ? row.decision_reason : null, byAutoMode: row.decision_reason_type === 'classifier' }
   }
