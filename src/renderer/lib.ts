@@ -351,6 +351,16 @@ export function formatClock(iso: string | null | undefined): string {
   return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
+/** A message header's time: "1:06 AM" within the last 24 hours, and with the date after
+ *  that ("1:06 AM 12/6/26", in the viewer's locale), so an old time says which day. */
+export function formatStamp(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  const clock = formatClock(iso)
+  if (clock === '') return ''
+  const t = Date.parse(iso!)
+  if (nowMs - t <= 24 * 60 * 60 * 1000) return clock
+  return `${clock} ${new Date(t).toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' })}`
+}
+
 /** A stable per-local-calendar-day key (YYYYMMDD in the viewer's timezone), or
  *  null for a null/unparseable timestamp. Two timestamps share a key iff they
  *  fall on the same local day -- what the transcript's day dividers group by. */

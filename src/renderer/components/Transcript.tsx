@@ -13,7 +13,7 @@ import { parseQuestions } from '../question-form'
 import type { Elicitation, ElicitationAnswer } from '../../shared/engine-types'
 import { ElicitationCard, QuestionCard } from './QuestionCard'
 import { PlanApprovalCard } from './PlanApprovalCard'
-import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, resumableInterrupt, scrollAnchor, anchorDrift, type ScrollAnchor, isPlanApproval, isQuestion, formatClock, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
+import { groupToolRuns, toolRunSummary, thoughtRuns, thoughtsLabel, stableItemKeys, groupIntoTurns, hideAnsweredCommands,userMessageParts, shouldScrollToBottom, followAfterScroll, resumableInterrupt, scrollAnchor, anchorDrift, type ScrollAnchor, isPlanApproval, isQuestion, formatStamp, localDayKey, dayDividerLabel, type LivePreview, toolImagesForTexts } from '../lib'
 import { PinBadge, PinnedMessages } from './PinBadge'
 import { hideClearedLimitNotices, limitCleared } from '../usage-limit'
 
@@ -363,7 +363,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
       {hasMore && <div className="empty">{loadingOlder ? 'Loading earlier messages…' : 'Scroll up for earlier messages'}</div>}
       {turns.map((turn, ti) => {
         const keyAt = (li: number): string => itemKeys[turn.startIndex + li]!
-        const ts = formatClock(firstTs(turn.items))
+        const ts = formatStamp(firstTs(turn.items))
         const divider = dividers[ti]
         const dayDivider = divider !== null && divider !== undefined
           ? <div key={`day:${keyAt(0)}`} className="day-divider"><span>{divider}</span></div>

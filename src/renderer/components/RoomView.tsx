@@ -3,7 +3,7 @@ import type { LiveEvent } from '../../shared/engine-types'
 import { api } from '../api'
 import type { ChannelRow } from '../../shared/types'
 import type { Room, RoomMemberView, RoomPost } from '../../shared/rooms'
-import { resolveChannelIcon, resolveChannelName } from '../lib'
+import { resolveChannelIcon, resolveChannelName, formatStamp } from '../lib'
 import { ChannelAvatar } from './GroupedNav'
 
 /** What a member's chat is doing, as the group chat says it. */
@@ -25,7 +25,7 @@ function tagAtCursor(text: string, cursor: number): { start: number; prefix: str
   return m === null ? null : { start: cursor - m[2]!.length - 1, prefix: m[2]!.toLowerCase() }
 }
 
-const timeOf = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+const timeOf = (ts: number): string => formatStamp(new Date(ts).toISOString())
 
 /** A group chat: the user and Claude agents, each working in its own project, in one conversation. */
 /** A post split into paragraphs, each marked when it's addressed to the user (`@you`), so that
