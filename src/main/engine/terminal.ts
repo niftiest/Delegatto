@@ -29,20 +29,24 @@ export type TerminalCommand = { file: string; args: string[]; verbatim: boolean 
 /** The command that opens `claude --resume <id>` in `cwd` in a new visible
  *  terminal: Windows Terminal when installed, else a classic console. Pure, so
  *  it can be unit-tested; refuses values that could break out of the quoting. */
-export function terminalCommand(cwd: string, sessionId: string, claudeBin: string, wtPath: string | null, flags: string[] = []): TerminalCommand {
+export function terminalCommand(cwd: string, sessionId: string, claudeBin: string, wtPath: string | null, flags: string[] = [], firstCommand: string | null = null): TerminalCommand {
   if (!/^[0-9a-f-]{8,64}$/i.test(sessionId)) throw new Error('Unexpected session id.')
+  // A bare slash command only (/settings-review): the terminal runs it as it opens. It goes
+  // before the flags, where an option taking a list (--add-dir a b) can't swallow it.
+  if (firstCommand !== null && !/^\/[a-z][a-z0-9:-]*$/i.test(firstCommand)) throw new Error('Unexpected command.')
+  const first = firstCommand === null ? [] : [firstCommand]
   if (/["\r\n]/.test(cwd) || /["\r\n&|<>^]/.test(claudeBin)) throw new Error('Unsupported characters in the folder or claude path.')
   // Refused rather than dropped: a terminal quietly running with other settings than
   // the chat would be worse than one that doesn't open.
   const unsafe = flags.find(f => /["\r\n&|<>^%;]/.test(f))
   if (unsafe !== undefined) throw new Error(`Unsupported characters in the extra CLI flag ${unsafe}.`)
   if (wtPath !== null) {
-    return { file: wtPath, args: ['-d', cwd, claudeBin, '--resume', sessionId, ...flags], verbatim: false }
+    return { file: wtPath, args: ['-d', cwd, claudeBin, '--resume', sessionId, ...first, ...flags], verbatim: false }
   }
   // cmd's `start` needs its own quoting: build the command line verbatim.
   return {
     file: 'cmd.exe',
-    args: [`/d /c start "Claude Code" /D "${cwd}" cmd /k "${claudeBin}" --resume ${sessionId}${flags.map(f => ` ${/\s/.test(f) ? `"${f}"` : f}`).join('')}`],
+    args: [`/d /c start "Claude Code" /D "${cwd}" cmd /k "${claudeBin}" --resume ${sessionId}${first.map(c => ` ${c}`).join('')}${flags.map(f => ` ${/\s/.test(f) ? `"${f}"` : f}`).join('')}`],
     verbatim: true
   }
 }

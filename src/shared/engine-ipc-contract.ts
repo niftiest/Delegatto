@@ -373,7 +373,8 @@ export type EngineApi = {
   onLockChanged(cb: (sessionPk: number, lock: ExternalLock | null) => void): () => void
   /** Opens the chat in an interactive Claude Code terminal (for /mcp, /login…). */
   /** cancelled: the user said no to Claude Code's bypass-mode question, so nothing opened. */
-  openInTerminal(sessionPk: number): Promise<{ ok: true } | { ok: false; error: string; cancelled?: true }>
+  /** `command`: a bare slash command for the terminal to run as it opens. */
+  openInTerminal(sessionPk: number, command?: string | null): Promise<{ ok: true } | { ok: false; error: string; cancelled?: true }>
   /** Chats currently under Remote Control (/rc). */
   listRemote(): Promise<RemoteSession[]>
   onRemoteChanged(cb: (remote: RemoteSession[]) => void): () => void

@@ -471,7 +471,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   // /mcp, /login and anything else headless mode can't do). Delegatto's own
   // idle process for the chat is closed first so the two never write at once;
   // the lock monitor then keeps the chat read-only here until the terminal exits.
-  ipcMain.handle(ENGINE_IPC.openInTerminal, async (e, sessionPk: number): Promise<{ ok: true } | { ok: false; error: string; cancelled?: true }> => {
+  ipcMain.handle(ENGINE_IPC.openInTerminal, async (e, sessionPk: number, command?: string | null): Promise<{ ok: true } | { ok: false; error: string; cancelled?: true }> => {
     const info = getEngineSessionInfo(db, sessionPk)
     if (info === null) return { ok: false, error: 'That chat is no longer available.' }
     if (pool.isTurnRunning(info.filePath)) {
@@ -492,7 +492,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     }
     try {
       pool.releaseIdle(info.filePath)
-      await openTerminal(terminalCommand(info.cwd, info.resumeId, findClaude(getSettings(db).claudeBin).bin, findWindowsTerminal(), flags), info.cwd)
+      await openTerminal(terminalCommand(info.cwd, info.resumeId, findClaude(getSettings(db).claudeBin).bin, findWindowsTerminal(), flags, typeof command === 'string' ? command : null), info.cwd)
       return { ok: true }
     } catch (err) {
       return { ok: false, error: `Couldn't open a terminal: ${err instanceof Error ? err.message : String(err)}` }

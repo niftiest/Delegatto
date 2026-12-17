@@ -25,4 +25,22 @@ describe('the recommendation above a chat', () => {
     fireEvent.click(getByText('Run audit'))
     expect(act).toHaveBeenCalledTimes(1)
   })
+
+  it('says a settings edit is waiting for review in the terminal', () => {
+    const act = vi.fn()
+    const { container, getByText } = render(<RecommendBanner
+      rec={{ kind: 'settings', paths: ['C:\\p\\.claude\\settings.json'] }} onAct={act} onLater={() => {}} />)
+    expect(container.textContent).toContain("Claude's change to .claude/settings.json hasn't been applied yet")
+    expect(container.textContent).toContain('/settings-review')
+    fireEvent.click(getByText('Review in terminal'))
+    expect(act).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts several held settings edits, and one with no file named', () => {
+    const several = render(<RecommendBanner rec={{ kind: 'settings', paths: ['a/settings.json', null] }} onAct={() => {}} onLater={() => {}} />)
+    expect(several.container.textContent).toContain("2 of Claude's changes to Claude Code settings haven't been applied yet")
+    several.unmount()
+    const unnamed = render(<RecommendBanner rec={{ kind: 'settings', paths: [null] }} onAct={() => {}} onLater={() => {}} />)
+    expect(unnamed.container.textContent).toContain("Claude's change to a Claude Code settings file hasn't been applied yet")
+  })
 })

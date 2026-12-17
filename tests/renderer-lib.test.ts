@@ -1349,7 +1349,7 @@ describe('Claude Code 2.1.350 commands', () => {
   })
   it('offers a terminal for the new commands a headless Claude refuses or does not know', async () => {
     const { terminalOnlyCommand } = await import('../src/renderer/lib')
-    for (const c of ['limit-reset', 'tags', 'project', 'buddy', 'use-case', 'big-bets', 'access', 'ship', 'steward', 'notifications']) {
+    for (const c of ['settings-review', 'limit-reset', 'tags', 'project', 'buddy', 'use-case', 'big-bets', 'access', 'ship', 'steward', 'notifications']) {
       expect(terminalOnlyCommand('/' + c)).toBe('/' + c)
     }
   })

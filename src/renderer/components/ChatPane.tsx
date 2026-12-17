@@ -44,6 +44,8 @@ function readUserAuditNudge(): AuditNudge | undefined {
 
 /** The fullness at which the user said "Not now" to compacting, per chat, while the app runs. */
 const compactPutOff = new Map<number, number>()
+/** Held settings edits (by tool call) the person has dealt with or put off, for this run of the app. */
+const settingsPutOff = new Set<string>()
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
 import { DiffDialog, ExportDialog, HooksDialog, TasksDialog } from './CommandPanels'
@@ -55,7 +57,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -1093,9 +1095,10 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     composeStore.update(session.id, s => ({ ...s, notice: null }))
     setTerminalNotice(waitingNotice)
   }, [waitingNotice, session])
-  const openChatInTerminal = useCallback(() => {
+  /** `command`: a bare slash command for the terminal to run as it opens. */
+  const openChatInTerminal = useCallback((command: string | null = null) => {
     setTerminalNotice(null)
-    void api.openInTerminal(session.id).then(r => {
+    void api.openInTerminal(session.id, command).then(r => {
       if (r.ok) setTerminalPrompt(null)
       else if (r.cancelled !== true) setTerminalNotice(r.error)
     })
@@ -1217,7 +1220,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       <ProjectSearchBox ref={findInputRef} value={findQuery} onChange={setFindQuery} />
       {!split && <SplitLauncher session={session} project={project} channels={channels} settings={settings} />}
       {!archived && (
-        <OpenInTerminalButton running={running} onOpen={openChatInTerminal} />
+        <OpenInTerminalButton running={running} onOpen={() => openChatInTerminal()} />
       )}
       {settings !== null && (
         <ProjectOptions settings={settings} chat={projectSettings}
@@ -1270,7 +1273,9 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const projectLoad = heavyInstructions(instructions, 'project')
   const userLoad = heavyInstructions(instructions, 'user')
   const canAudit = project.cwd !== null && settingsLoadedFor === session.id
+  const heldSettings = stagedSettingsEdits(items).filter(e => !settingsPutOff.has(e.toolUseId))
   const recommendation: Recommendation | null = stale || externalLock !== null ? null
+    : heldSettings.length > 0 && !running ? { kind: 'settings', paths: heldSettings.map(e => e.path) }
     : offerCompact(context, running, compactPutOff.get(session.id)) ? { kind: 'compact', percent: context!.percent }
     : canAudit && offerAudit(projectLoad, projectSettings.auditNudge, Date.now()) ? { kind: 'audit', load: projectLoad! }
     : canAudit && offerAudit(userLoad, readUserAuditNudge(), Date.now()) ? { kind: 'audit', load: userLoad! }
@@ -1289,11 +1294,18 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         {recommendation !== null && (
           <RecommendBanner rec={recommendation}
             onAct={() => {
+              if (recommendation.kind === 'settings') {
+                for (const e of heldSettings) settingsPutOff.add(e.toolUseId)
+                setPutOffTick(t => t + 1)
+                openChatInTerminal('/settings-review')
+                return
+              }
               if (recommendation.kind === 'compact') { onSend('/compact', [], [], undefined, false); return }
               putOffAudit(recommendation.load)
               if (project.cwd !== null) app.auditInstructions(project.cwd)
             }}
             onLater={() => {
+              if (recommendation.kind === 'settings') { for (const e of heldSettings) settingsPutOff.add(e.toolUseId); setPutOffTick(t => t + 1); return }
               if (recommendation.kind === 'compact') { compactPutOff.set(session.id, recommendation.percent); setPutOffTick(t => t + 1) }
               else putOffAudit(recommendation.load)
             }} />
@@ -1354,7 +1366,11 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               <>
                 <span><code>{terminalPrompt.command}</code> only works in Claude Code's terminal. Open this chat there? It continues right where it is, and Delegatto shows its replies.</span>
                 <span className="term-prompt-actions">
-                  <button type="button" className="btn-primary" onClick={openChatInTerminal}>Open in terminal</button>
+                  <button type="button" className="btn-primary" onClick={() => {
+                    // Typed bare (/settings-review), the terminal runs it as it opens.
+                    const typed = terminalPrompt.text.trim()
+                    openChatInTerminal(/^\/[a-z][a-z0-9:-]*$/i.test(typed) ? typed : null)
+                  }}>Open in terminal</button>
                   <button type="button" className="btn-secondary" onClick={() => { bypassTerminalCheck.current = true; onSend(terminalPrompt.text, terminalPrompt.images, [], undefined, terminalPrompt.typed) }}>Send anyway</button>
                   <button type="button" className="term-prompt-x" aria-label="Dismiss" onClick={() => setTerminalPrompt(null)}>✕</button>
                 </span>

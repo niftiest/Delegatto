@@ -203,7 +203,7 @@ const api: DelegattoApi & EngineApi = {
     return () => { ipcRenderer.off(ENGINE_IPC.indexed, listener) }
   },
   getLock: (sessionPk: number): Promise<ExternalLock | null> => ipcRenderer.invoke(ENGINE_IPC.getLock, sessionPk),
-  openInTerminal: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.openInTerminal, sessionPk),
+  openInTerminal: (sessionPk: number, command?: string | null) => ipcRenderer.invoke(ENGINE_IPC.openInTerminal, sessionPk, command ?? null),
   clearChat: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.clearChat, sessionPk),
   claudeInfo: (cwd: string | null, refresh?: boolean) => ipcRenderer.invoke(ENGINE_IPC.claudeInfo, cwd, refresh),
   mcpStatus: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.mcpStatus, sessionPk),

@@ -2033,3 +2033,20 @@ export function filterCheckoutRows(rows: CheckoutRow[], query: string): Checkout
   const words = query.toLowerCase().split(/\s+/).filter(w => w.length > 0)
   return rows.filter(r => { const text = `${r.label} ${r.description ?? ''}`.toLowerCase(); return words.every(w => text.includes(w)) })
 }
+
+/** What Claude Code (2.1.350) answers when Claude edits one of its settings files without
+ *  the person approving it in person (bypass mode, or an approval from Delegatto): the edit is
+ *  held until they accept it in /settings-review, which only runs in a terminal. The first is
+ *  what Claude reads, the second the terminal's own label for it. */
+const STAGED_SETTINGS = /applies or discards them with \/settings-review|not applied until you accept it in \/settings-review/
+
+/** Claude's settings edits that are waiting for the person's review, with the file each was
+ *  for (null if the tool call didn't say). */
+export function stagedSettingsEdits(items: readonly RenderItem[]): Array<{ toolUseId: string; path: string | null }> {
+  return items.flatMap(item => {
+    if (item.kind !== 'tool' || item.result === null || !STAGED_SETTINGS.test(item.result.text)) return []
+    const input = item.input as { file_path?: unknown; path?: unknown } | null
+    const path = typeof input?.file_path === 'string' ? input.file_path : typeof input?.path === 'string' ? input.path : null
+    return [{ toolUseId: item.toolUseId, path }]
+  })
+}

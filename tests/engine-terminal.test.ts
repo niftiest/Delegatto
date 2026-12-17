@@ -56,4 +56,12 @@ describe('terminalCommand', () => {
     expect(() => terminalCommand(DIR, 'abc; calc', 'claude', null)).toThrow()
     expect(() => terminalCommand(DIR, SID, 'claude & calc', null)).toThrow()
   })
+
+  it('can run a slash command as the terminal opens, and nothing else', () => {
+    expect(terminalCommand(DIR, SID, 'claude', WT, ['--add-dir', 'a', 'b'], '/settings-review').args)
+      .toEqual(['-d', DIR, 'claude', '--resume', SID, '/settings-review', '--add-dir', 'a', 'b'])
+    expect(terminalCommand(DIR, SID, 'claude', null, [], '/settings-review').args[0])
+      .toBe(`/d /c start "Claude Code" /D "${DIR}" cmd /k "claude" --resume ${SID} /settings-review`)
+    for (const bad of ['settings-review', '/x & calc', '/x y', '/"x"']) expect(() => terminalCommand(DIR, SID, 'claude', null, [], bad)).toThrow()
+  })
 })
