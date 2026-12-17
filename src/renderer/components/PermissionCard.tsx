@@ -28,6 +28,8 @@ export function PermissionCard({ req, onResolve }: {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(() => JSON.stringify(req.input, null, 2) ?? '')
   const [editError, setEditError] = useState<string | null>(null)
+  // The terminal's "No, and tell Claude what to do differently".
+  const [denyNote, setDenyNote] = useState('')
 
   const disabled = resolved !== null
   const inputJson = JSON.stringify(req.input, null, 2) ?? ''
@@ -79,6 +81,12 @@ export function PermissionCard({ req, onResolve }: {
         </div>
       )}
 
+      {!disabled && (
+        <div className="question">
+          <input type="text" className="question-other" placeholder="To deny: tell Claude what to do instead (optional)" aria-label="What Claude should do instead"
+            value={denyNote} onChange={e => setDenyNote(e.target.value)} />
+        </div>
+      )}
       <div className="perm-actions">
         {folder !== null
           ? <>
@@ -109,7 +117,7 @@ export function PermissionCard({ req, onResolve }: {
           type="button"
           className="btn-secondary perm-deny"
           disabled={disabled}
-          onClick={() => resolve('deny', undefined, 'Denied by user')}
+          onClick={() => { const note = denyNote.trim(); resolve('deny', undefined, note.length > 0 ? `The user said no to this, and said: ${note}` : 'Denied by user') }}
         >
           Deny
         </button>
