@@ -38,7 +38,7 @@ import type { FolderTrust } from '../../shared/shell-run-types'
 import { homedir } from 'node:os'
 import { parseMcpServers } from './mcp-status'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from '../../shared/claude-info-types'
-import { controlErrorCode, Transport } from './transport'
+import { controlErrorCode, setExtraDirInstructions, Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
 import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
 import { availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
@@ -244,7 +244,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
 
   const pool = new SessionPool({
     idleReapMs: () => getSettings(db).idleReapMin * 60 * 1000,
-    transportFactory: (spec) => new Transport(spec, { claudeBin: claudeBin() }),
+    // Read at each start, so the setting applies from the next chat process on.
+    transportFactory: (spec) => { setExtraDirInstructions(getSettings(db).extraDirInstructions); return new Transport(spec, { claudeBin: claudeBin() }) },
     isExternallyLive: isSessionExternallyLive,
     trustToAttest: cwd => trustToAttest(cwd),
     // A group chat member's chat is told about the room tools when it starts.

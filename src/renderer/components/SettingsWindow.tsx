@@ -184,6 +184,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                 options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]}
                 on={v => patch({ promptSuggestions: v as AppSettings['promptSuggestions'] })} />
               <Toggle label="Always send messages right away while Claude works" hint="Claude takes in what you send at once, stopping what it's doing if it has to, instead of reading it at its next step. With this off, the green Send now button does it for one message." value={settings.alwaysSendNow} on={v => patch({ alwaysSendNow: v })} />
+              <Toggle label="Load CLAUDE.md from extra folders" hint="Folders added to a project (Project options, or /add-dir) bring their CLAUDE.md instructions too, not only their files. Applies to chats as they next start." value={settings.extraDirInstructions} on={v => patch({ extraDirInstructions: v })} />
               <Toggle label="Show session blade" hint="A column listing a project's sessions, for projects with more than one." value={settings.showBlade} on={v => patch({ showBlade: v })} />
               <Toggle label="Show context rail" hint="The right-hand Files / Context / Usage panel." value={settings.showContextRail} on={v => patch({ showContextRail: v })} />
               <Toggle label="Expand thinking by default" value={settings.thinkingExpanded} on={v => patch({ thinkingExpanded: v })} />

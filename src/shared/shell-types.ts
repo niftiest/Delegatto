@@ -109,6 +109,8 @@ export type AppSettings = {
   confirmBeforeBypass: boolean
   /** Messages sent while Claude works are taken in right away (Claude Code's Send now). */
   alwaysSendNow: boolean
+  /** Chats load CLAUDE.md from folders added to them, not only from their own. */
+  extraDirInstructions: boolean
   // Chat history (Delegatto's own auto-clean; Claude Code's cleanupPeriodDays is separate)
   /** Send chats untouched for this many days to the Recycle Bin (null = never). */
   autoCleanDays: number | null

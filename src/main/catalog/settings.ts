@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   claudeBin: 'claude', idleReapMin: 10, extraFlags: [],
   confirmBeforeBypass: false,
   alwaysSendNow: false,
+  extraDirInstructions: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
   mcpWarnIgnore: [], trustedFolders: []
 }

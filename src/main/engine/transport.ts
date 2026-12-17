@@ -131,6 +131,11 @@ const INHERITED_SESSION_VARS = [
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN'
 ]
 
+let extraDirInstructions = false
+/** Settings > "Load CLAUDE.md from extra folders": folders added with --add-dir bring their
+ *  instructions too, which Claude Code only does with this variable set. */
+export function setExtraDirInstructions(on: boolean): void { extraDirInstructions = on }
+
 export function childEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const clean = { ...env }
   for (const name of Object.keys(clean)) {
@@ -139,6 +144,7 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
   // Keeps the file copies Rewind restores from, as the terminal always does. Off by default
   // for a process run this way.
   clean.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING ??= '1'
+  if (extraDirInstructions) clean.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD ??= '1'
   return clean
 }
 
