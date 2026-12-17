@@ -20,4 +20,16 @@ describe('settings edits Claude Code 2.1.350 holds for review', () => {
       { toolUseId: 'd', path: null }
     ])
   })
+
+  it('ignores the same words in other output, such as a file or command output that quotes them', () => {
+    const quote = 'the tool result says "applies or discards them with /settings-review" and Delegatto opens the terminal'
+    const other = (id: string, name: string, input: unknown): RenderItem =>
+      ({ kind: 'tool', uuid: 'u' + id, toolUseId: id, name, input, subagentToolUseId: null, result: { text: quote, isError: false } })
+    expect(stagedSettingsEdits([
+      other('r', 'Read', { file_path: 'C:/notes/audit.md' }),
+      other('b', 'Bash', { command: 'sed -n 1,12p audit.md' }),
+      other('g', 'Grep', { pattern: 'settings-review' }),
+      other('w', 'Write', { file_path: 'C:/notes/audit.md' })
+    ])).toEqual([])
+  })
 })

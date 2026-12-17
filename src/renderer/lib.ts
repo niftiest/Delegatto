@@ -2067,15 +2067,19 @@ export function filterCheckoutRows(rows: CheckoutRow[], query: string): Checkout
  *  the person approving it in person (bypass mode, or an approval from Delegatto): the edit is
  *  held until they accept it in /settings-review, which only runs in a terminal. The first is
  *  what Claude reads, the second the terminal's own label for it. */
+const SETTINGS_EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit'])
 const STAGED_SETTINGS = /applies or discards them with \/settings-review|not applied until you accept it in \/settings-review/
 
 /** Claude's settings edits that are waiting for the person's review, with the file each was
  *  for (null if the tool call didn't say). */
 export function stagedSettingsEdits(items: readonly RenderItem[]): Array<{ toolUseId: string; path: string | null }> {
   return items.flatMap(item => {
-    if (item.kind !== 'tool' || item.result === null || !STAGED_SETTINGS.test(item.result.text)) return []
+    // Only a file edit can be held, and only one to a settings file: a Read, a command or a
+    // note that quotes these words is not a held edit.
+    if (item.kind !== 'tool' || !SETTINGS_EDIT_TOOLS.has(item.name) || item.result === null || !STAGED_SETTINGS.test(item.result.text)) return []
     const input = item.input as { file_path?: unknown; path?: unknown } | null
     const path = typeof input?.file_path === 'string' ? input.file_path : typeof input?.path === 'string' ? input.path : null
+    if (path !== null && !/(^|[\\/])settings(\.local)?\.json$/i.test(path)) return []
     return [{ toolUseId: item.toolUseId, path }]
   })
 }
