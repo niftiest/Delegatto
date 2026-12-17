@@ -787,6 +787,15 @@ describe('EngineCoordinator -- permission requests from Claude Code', () => {
     expect(answered(pool)).toEqual([])
   })
 
+  it('takes down a question Claude Code withdraws', () => {
+    const { coordinator, pool } = makeCoordinator()
+    const seen: LiveEvent[] = []
+    coordinator.onEvent((_pk, e) => seen.push(e))
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', { kind: 'permissionCancelled', requestId: 'q7' })
+    expect(seen).toContainEqual({ kind: 'elicitationGone', requestId: 'q7' })
+  })
+
   it('lets the group chat tools run without asking, as they only post to the user\'s own room', () => {
     const { coordinator, pool, bridge } = makeCoordinator()
     coordinator.send(1, 'hello')

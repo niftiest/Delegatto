@@ -46,6 +46,7 @@ function parseSystem(row: Record<string, unknown>): LiveEvent {
   const other: LiveEvent = { kind: 'other', type: 'system' }
   if (row.subtype === 'status') return { kind: 'status', status: typeof row.status === 'string' ? row.status : null, ...(typeof row.permissionMode === 'string' ? { permissionMode: row.permissionMode } : {}) }
   if (row.subtype === 'background_tasks_changed') return { kind: 'background', tasks: parseBackgroundTasks(row.tasks) }
+  if (row.subtype === 'elicitation_complete' && typeof row.elicitation_id === 'string') return { kind: 'elicitationComplete', elicitationId: row.elicitation_id }
   if (row.subtype === 'scheduled_task_fire') return { kind: 'scheduledFire', content: typeof row.content === 'string' ? row.content : '' }
   if (row.subtype === 'task_started' && row.task_type === 'local_agent' && typeof row.tool_use_id === 'string') {
     return { kind: 'taskStarted', toolUseId: row.tool_use_id, description: typeof row.description === 'string' ? row.description : '' }
@@ -282,7 +283,8 @@ export function elicitationFrom(c: ControlRequest): Elicitation {
     mode: r.mode === 'url' ? 'url' : 'form',
     url: typeof r.url === 'string' && /^https?:\/\//i.test(r.url) ? r.url : null,
     schema: r.requested_schema,
-    propertyOrder: r.property_order
+    propertyOrder: r.property_order,
+    ...(typeof r.elicitation_id === 'string' ? { elicitationId: r.elicitation_id } : {})
   }
 }
 

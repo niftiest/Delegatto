@@ -13,6 +13,9 @@ export class PendingQuestions {
       if (!list.some(q => q.requestId === ev.request.requestId)) this.byChat.set(sessionPk, [...list, ev.request])
     } else if (ev.kind === 'permissionGone') this.answered(sessionPk, ev.id)
     else if (ev.kind === 'elicitationGone') this.answered(sessionPk, ev.requestId)
+    else if (ev.kind === 'elicitationComplete') {
+      for (const q of this.byChat.get(sessionPk) ?? []) if (q.elicitationId === ev.elicitationId) this.answered(sessionPk, q.requestId)
+    }
     else if (ev.kind === 'exit' || ev.kind === 'result') this.byChat.delete(sessionPk)
   }
 

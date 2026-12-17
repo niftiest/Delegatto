@@ -152,6 +152,7 @@ export function useAppData(refreshNav: () => void): AppData {
     if (ev.kind === 'elicitation') setChatElicitations(pk, list => [...list, ev.request])
     // Answered here or in the other window.
     if (ev.kind === 'elicitationGone') setChatElicitations(pk, list => list.filter(r => r.requestId !== ev.requestId))
+    if (ev.kind === 'elicitationComplete') setChatElicitations(pk, list => list.filter(r => r.elicitationId !== ev.elicitationId))
     if (ev.kind === 'permissionGone') {
       setPermissionsByPk(prev => {
         const list = prev.get(pk)

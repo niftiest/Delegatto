@@ -27,6 +27,14 @@ describe('questions MCP servers are waiting on', () => {
     expect(q.list()).toEqual([])
   })
 
+  it('drops a question its server says is complete', () => {
+    const q = new PendingQuestions()
+    q.onEvent(1, asked({ ...question('a'), mode: 'url', elicitationId: 'e1' }))
+    q.onEvent(1, asked(question('b')))
+    q.onEvent(1, ev({ kind: 'elicitationComplete', elicitationId: 'e1' }))
+    expect(q.list().map(x => x.request.requestId)).toEqual(['b'])
+  })
+
   it('drops a question that went away with its request', () => {
     const q = new PendingQuestions()
     q.onEvent(1, asked(question('a')))

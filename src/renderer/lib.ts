@@ -926,6 +926,7 @@ export function reduceLivePreview(prev: LivePreview | null, event: LiveEvent): L
     case 'permissionGone':
     case 'elicitation':
     case 'elicitationGone':
+    case 'elicitationComplete':
     case 'retry':
     case 'hook':
     case 'informational':

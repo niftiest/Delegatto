@@ -90,6 +90,9 @@ describe('what Claude Code sends', () => {
     expect(elicitationFrom(asked)).toMatchObject({ requestId: 'r1', server: 'srv', message: 'Name?', mode: 'form', url: null })
     const bad = parseControlRequest(JSON.stringify({ type: 'control_request', request_id: 'r2', request: { subtype: 'elicitation', mode: 'url', url: 'file:///c:/x' } }))!
     expect(elicitationFrom(bad).url).toBeNull()
+    const withId = parseControlRequest(JSON.stringify({ type: 'control_request', request_id: 'r3', request: { subtype: 'elicitation', mode: 'url', url: 'https://x', elicitation_id: 'e9' } }))!
+    expect(elicitationFrom(withId).elicitationId).toBe('e9')
+    expect(parseEvent(JSON.stringify({ type: 'system', subtype: 'elicitation_complete', mcp_server_name: 'srv', elicitation_id: 'e9' }))).toEqual({ kind: 'elicitationComplete', elicitationId: 'e9' })
     expect(parseControlRequest(JSON.stringify({ type: 'control_response', response: {} }))).toBeNull()
   })
 

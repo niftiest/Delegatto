@@ -799,7 +799,8 @@ export class EngineCoordinator {
   private cancelPermission(sessionKey: string, sessionPk: number, requestId: string): void {
     const key = `${sessionKey}\0${requestId}`
     const id = this.asked.get(key)
-    if (id === undefined) return
+    // Not a permission card: an MCP server's question, which Claude Code withdrew.
+    if (id === undefined) { this.emitEvent(sessionPk, { kind: 'elicitationGone', requestId }); return }
     this.asked.delete(key)
     this.pendingPermissions.delete(id)
     this.deps.bridge.cancel(id)

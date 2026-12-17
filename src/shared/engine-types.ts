@@ -15,6 +15,8 @@ export type Elicitation = {
   url: string | null
   schema: unknown
   propertyOrder: unknown
+  /** The server's id for it; system/elicitation_complete names it when the server is done. */
+  elicitationId?: string
 }
 
 export type ElicitationAnswer = { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
@@ -87,6 +89,8 @@ export type LiveEvent =
   | { kind: 'elicitation'; request: Elicitation }
   /** An MCP question was answered in one window, so every window drops its card. Sent by main. */
   | { kind: 'elicitationGone'; requestId: string }
+  /** An MCP server finished with the question it asked (a page the user completed). */
+  | { kind: 'elicitationComplete'; elicitationId: string }
   /** An API call failed and is being retried, so a quiet chat isn't simply stuck. */
   | { kind: 'retry'; attempt: number; maxRetries: number; delayMs: number; error: string | null }
   /** A hook from the user's settings starting or finishing. */
