@@ -38,7 +38,7 @@ import type { FolderTrust } from '../../shared/shell-run-types'
 import { homedir } from 'node:os'
 import { parseMcpServers } from './mcp-status'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus } from '../../shared/claude-info-types'
-import { Transport } from './transport'
+import { controlErrorCode, Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
 import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
 import { availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
@@ -898,7 +898,9 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       // What the terminal's /reload-plugins does, for every chat with a process running.
       let reloaded = 0
       await Promise.all(pool.snapshot().map(async s => {
-        const answer = pool.request(s.sessionKey, 'reload_plugins', {}, PANEL_TIMEOUT_MS)
+        // refuse_if_busy: a chat mid-turn isn't reloaded under it (reload_plugins_busy); like any
+        // chat that refuses, it gets a fresh process once the turn has ended.
+        const answer = pool.request(s.sessionKey, 'reload_plugins', { refuse_if_busy: true }, PANEL_TIMEOUT_MS)
         if (answer === null) return
         try { await answer; reloaded++ } catch { pool.restartForReload(s.sessionKey); reloaded++ }
       }))
@@ -1014,7 +1016,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       // Closing the card, or Claude Code stopping it (side_question_cancelled), isn't a failure.
-      if (ac.signal.aborted || /side_question_cancelled/.test(message)) return { ok: false, error: '', cancelled: true }
+      if (ac.signal.aborted || controlErrorCode(err) === 'side_question_cancelled' || /side_question_cancelled/.test(message)) return { ok: false, error: '', cancelled: true }
       return { ok: false, error: message }
     } finally {
       if (sideQuestions.get(sessionPk) === ac) sideQuestions.delete(sessionPk)

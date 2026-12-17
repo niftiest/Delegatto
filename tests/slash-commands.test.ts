@@ -314,6 +314,7 @@ describe('MCP status', () => {
   it('reads control answers apart from everything else', () => {
     expect(parseControlResponse('{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"x":1}}}')).toEqual({ requestId: '1', ok: true, response: { x: 1 } })
     expect(parseControlResponse('{"type":"control_response","response":{"subtype":"error","request_id":"2","error":"nope"}}')).toEqual({ requestId: '2', ok: false, error: 'nope' })
+    expect(parseControlResponse('{"type":"control_response","response":{"subtype":"error","request_id":"3","error":"busy","error_code":"reload_plugins_busy"}}')).toEqual({ requestId: '3', ok: false, error: 'busy', errorCode: 'reload_plugins_busy' })
     expect(parseControlResponse('{"type":"assistant","note":"control_response"}')).toBeNull()
   })
 
@@ -597,10 +598,10 @@ describe('commands Delegatto answers itself', () => {
     expect(appCommandOf('/allowed-tools')).toEqual({ kind: 'settings', section: 'claude' })
     expect(appCommandOf('/config')).toEqual({ kind: 'settings', section: 'claude' })
     expect(appCommandOf('/memory')).toEqual({ kind: 'memory' })
-    expect(appCommandOf('/continue')).toEqual({ kind: 'search' })
+    expect(appCommandOf('/continue')).toEqual({ kind: 'search', query: '' })
     expect(appCommandOf('/copy 3')).toEqual({ kind: 'copy', nth: 3 })
     expect(appCommandOf('/plan add tests')).toEqual({ kind: 'plan', text: 'add tests' })
-    expect(appCommandOf('/plan open')).toEqual({ kind: 'plan', text: '' })
+    expect(appCommandOf('/plan open')).toEqual({ kind: 'showPlan' })
     expect(appCommandOf('/cost')).toEqual({ kind: 'usage' })
     expect(appCommandOf('/focus off')).toEqual({ kind: 'focus', on: false })
     expect(appCommandOf('/quit')).toEqual({ kind: 'exit' })

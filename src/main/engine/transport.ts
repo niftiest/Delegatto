@@ -3,6 +3,12 @@ import { existsSync } from 'node:fs'
 import { elicitationFrom, parseControlRequest, parseControlResponse, parseEvent } from './events'
 import type { LiveEvent } from '../../shared/engine-types'
 
+/** The code Claude Code gave when it refused a control request, or null. */
+export function controlErrorCode(err: unknown): string | null {
+  const code = err instanceof Error ? (err as Error & { code?: unknown }).code : undefined
+  return typeof code === 'string' ? code : null
+}
+
 /** Everything needed to build one `claude` invocation's argv and spawn it
  *  against a given working directory. Mirrors §2/Task 2 of the write-path
  *  plan -- session identity is always known up front (new chat carries
@@ -333,7 +339,7 @@ export class Transport {
         const waiter = this.pendingRequests.get(control.requestId)
         this.pendingRequests.delete(control.requestId)
         if (control.ok) waiter?.resolve(control.response)
-        else waiter?.reject(new Error(control.error))
+        else waiter?.reject(control.errorCode !== undefined ? Object.assign(new Error(control.error), { code: control.errorCode }) : new Error(control.error))
         continue
       }
       const event = parseEvent(line)

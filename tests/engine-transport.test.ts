@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { EventEmitter } from 'node:events'
-import { buildArgs, Transport, type ChildLike, type SpawnSpec } from '../src/main/engine/transport'
+import { buildArgs, controlErrorCode, Transport, type ChildLike, type SpawnSpec } from '../src/main/engine/transport'
 import type { LiveEvent } from '../src/shared/engine-types'
 
 // ---------------------------------------------------------------------------
@@ -619,5 +619,16 @@ describe('Transport: giving up on a control request', () => {
       await expect(asked).rejects.toThrow('took too long')
       expect(written(child)).toEqual([{ type: 'control_cancel_request', request_id: id }])
     } finally { vi.useRealTimers() }
+  })
+  it('keeps the code Claude Code gives with a refusal', async () => {
+    const { transport, child } = makeTransport()
+    transport.start()
+    written(child)
+    const asked = transport.request('reload_plugins', { refuse_if_busy: true }, 60_000)
+    const id = (written(child).find(m => m.type === 'control_request') as { request_id: string }).request_id
+    child.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'busy', error_code: 'reload_plugins_busy' } }) + '\n')
+    const err = await asked.then(() => null, (e: unknown) => e)
+    expect(controlErrorCode(err)).toBe('reload_plugins_busy')
+    expect((err as Error).message).toBe('busy')
   })
 })

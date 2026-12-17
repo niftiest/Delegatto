@@ -244,7 +244,8 @@ function uncheckedTools(denials: unknown): string[] {
 
 export type ControlResponse =
   | { requestId: string; ok: true; response: unknown }
-  | { requestId: string; ok: false; error: string }
+  /** `errorCode`: Claude Code's code for the refusal (reload_plugins_busy, side_question_cancelled...), when it gives one. */
+  | { requestId: string; ok: false; error: string; errorCode?: string }
 
 /** The answer to a control request we sent, or null for any other line. */
 export function parseControlResponse(line: string): ControlResponse | null {
@@ -255,7 +256,8 @@ export function parseControlResponse(line: string): ControlResponse | null {
   const r = value.response
   if (typeof r.request_id !== 'string') return null
   if (r.subtype === 'success') return { requestId: r.request_id, ok: true, response: r.response }
-  return { requestId: r.request_id, ok: false, error: typeof r.error === 'string' ? r.error : 'Claude Code refused the request.' }
+  const error = typeof r.error === 'string' ? r.error : 'Claude Code refused the request.'
+  return typeof r.error_code === 'string' ? { requestId: r.request_id, ok: false, error, errorCode: r.error_code } : { requestId: r.request_id, ok: false, error }
 }
 
 export type ControlRequest = { requestId: string; subtype: string; request: Record<string, unknown> }
