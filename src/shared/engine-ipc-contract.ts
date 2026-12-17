@@ -283,7 +283,7 @@ export type EngineApi = {
   interrupt(sessionPk: number): void
   resolvePermission(
     id: string,
-    decision: 'allow' | 'allow_always' | 'allow_folder' | 'deny',
+    decision: 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny',
     editedInput?: unknown,
     denyMessage?: string
   ): void

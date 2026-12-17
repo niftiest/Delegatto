@@ -565,6 +565,7 @@ body { margin:0; background:var(--bg); color:var(--tx);
 .perm-head { padding:9px 12px 6px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .perm-badge { color:var(--amber); font-weight:700; }
 .plan-card .perm-badge { color:var(--accent); }
+.plan-card-body { padding:4px 14px; border-top:1px solid var(--line); background:var(--sunk); max-height:480px; overflow:auto; overflow-wrap:anywhere; }
 .perm-summary { color:var(--txt); }
 .perm-input { margin:0; padding:9px 12px; border-top:1px solid var(--line); background:var(--sunk);
   overflow-x:auto; color:var(--txt); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }

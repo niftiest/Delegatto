@@ -19,7 +19,7 @@ import { hideClearedLimitNotices, limitCleared } from '../usage-limit'
 
 const NO_PINS: ReadonlySet<string> = new Set()
 
-type ResolvePermission = (id: string, decision: 'allow' | 'allow_always' | 'allow_folder' | 'deny', editedInput?: unknown, denyMessage?: string) => void
+type ResolvePermission = (id: string, decision: 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny', editedInput?: unknown, denyMessage?: string) => void
 
 /** How long the view stays on a message it just went to, unless the reader moves it. */
 const JUMP_HOLD_MS = 1200

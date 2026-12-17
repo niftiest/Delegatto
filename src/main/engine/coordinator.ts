@@ -508,7 +508,7 @@ export class EngineCoordinator {
    *  -- e.g. a stale renderer retry) still forwards to `bridge.resolve` (a
    *  documented no-op for an unrecognized id) but never leaves a pending
    *  entry behind either way, since the `delete` below runs unconditionally. */
-  resolvePermission(id: string, decision: 'allow' | 'allow_always' | 'allow_folder' | 'deny', editedInput?: unknown, denyMessage?: string): void {
+  resolvePermission(id: string, decision: 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny', editedInput?: unknown, denyMessage?: string): void {
     const pending = this.pendingPermissions.get(id)
     this.pendingPermissions.delete(id)
     try {
@@ -521,7 +521,7 @@ export class EngineCoordinator {
 
   private answerPermission(
     id: string, pending: PendingPermission | undefined,
-    decision: 'allow' | 'allow_always' | 'allow_folder' | 'deny', editedInput?: unknown, denyMessage?: string
+    decision: 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny', editedInput?: unknown, denyMessage?: string
   ): void {
     if (decision === 'deny') {
       this.deps.bridge.resolve(id, { behavior: 'deny', message: denyMessage ?? 'Denied by user' })
@@ -537,6 +537,12 @@ export class EngineCoordinator {
         return
       }
       decision = 'allow_always' // A folder that can't be saved still gets what the session can have.
+    }
+
+    // A plan approved in auto mode: the chat carries on in auto, as the terminal's choice does.
+    if (decision === 'allow_auto') {
+      this.deps.bridge.resolve(id, { behavior: 'allow', updatedInput: editedInput ?? pending?.req.input, updatedPermissions: [{ type: 'setMode', mode: 'auto', destination: 'session' }] })
+      return
     }
 
     if (decision === 'allow_always' && pending !== undefined && pending.req.tool !== 'ExitPlanMode') this.rememberSessionGrants(pending)

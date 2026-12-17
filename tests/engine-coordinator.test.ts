@@ -595,6 +595,16 @@ describe('EngineCoordinator — resolvePermission (T5 pairing)', () => {
     ])
   })
 
+  it('approving a plan in auto mode switches the chat to auto', () => {
+    const { coordinator, bridge } = makeCoordinator()
+    coordinator.send(1, 'hi')
+    bridge.fireRequest({ id: 'perm-p', tool: 'ExitPlanMode', input: { plan: 'p' }, sessionKey: 'session-1' })
+    coordinator.resolvePermission('perm-p', 'allow_auto')
+    expect(bridge.resolveCalls).toEqual([
+      { id: 'perm-p', decision: { behavior: 'allow', updatedInput: { plan: 'p' }, updatedPermissions: [{ type: 'setMode', mode: 'auto', destination: 'session' }] } }
+    ])
+  })
+
   it('allow resolves allow with the original input (no rule persisted)', () => {
     const rulesStore = new FakeRulesStore()
     const { coordinator, bridge } = makeCoordinator({ rulesStore })

@@ -382,7 +382,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const onResolvePermission = (
     _e: unknown,
     id: string,
-    decision: 'allow' | 'allow_always' | 'allow_folder' | 'deny',
+    decision: 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny',
     editedInput?: unknown,
     denyMessage?: string
   ): void => {

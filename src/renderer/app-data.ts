@@ -14,7 +14,7 @@ import { clearsRunning, dropCancelledMessage, hasUserRenderItem, renderItemsFrom
 
 export const NO_AGENT_RUNS: AgentRun[] = []
 
-export type PermissionDecision = 'allow' | 'allow_always' | 'allow_folder' | 'deny'
+export type PermissionDecision = 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny'
 
 /** What every chat in a window reads, whichever chats are on screen: the app-wide state and the
  *  pk-keyed maps, with the listeners that keep them current. Each pane takes its own slice. */
