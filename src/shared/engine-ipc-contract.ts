@@ -124,6 +124,7 @@ export const ENGINE_IPC = {
   memorySave: 'engine:memorySave',
   /** invoke: how full this chat's context is, from its running process. */
   contextUsage: 'engine:contextUsage',
+  projectInstructions: 'engine:projectInstructions',
   /** Signing in to Claude Code from the app: state, start, a pasted code, cancel; and its changes. */
   loginState: 'engine:loginState',
   loginStart: 'engine:loginStart',
@@ -226,7 +227,10 @@ export type EngineApi = {
   /** `expectedMtimeMs` is from the read: saving refuses if the file has changed since. */
   memorySave(projectId: number, fileId: string, text: string, expectedMtimeMs: number | null): Promise<MemorySaveResult>
   /** Null when the chat has no process running. */
+  /** How full the chat is: asked of its process, or worked out from its last reply when idle. */
   contextUsage(sessionPk: number): Promise<ContextUsage | null>
+  /** What the chat's project loads into every chat (memory files, skills listing). */
+  projectInstructions(sessionPk: number): Promise<ContextUsage['instructions'] | null>
   /** Signing in to Claude Code: where it's got to. */
   loginState(): Promise<LoginState>
   /** Starts signing in and opens the browser. */

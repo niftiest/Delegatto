@@ -294,6 +294,8 @@ export function SplitApp() {
       else void api.syncDisableProject(state.projectId).then(r => { if (!r.ok) notice(pk, r.error) })
     },
     signIn: reason => focusMain({ kind: 'signIn', reason }),
+    // The audit's chat opens in the main window, as a new chat does.
+    auditInstructions: cwd => focusMain({ kind: 'auditInstructions', cwd }),
     // /clear: the new chat takes this chat's place in the pane.
     clearChat: async sessionPk => {
       if (creating.current) return null

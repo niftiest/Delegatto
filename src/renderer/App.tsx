@@ -37,6 +37,7 @@ import { ChatPane, type AppActions, type ChatPaneHandle, type PaneSync } from '.
 import { useAppData } from './app-data'
 import { readStoredBool, useProjectRail } from './project-rail'
 import { paneBus } from './pane-bus'
+import { PROMPT_AUDIT_COMMAND } from './recommend'
 import {
   resolveChannelName, isStaleResponse, clamp,
   firstBlockedElsewhere, projectDirFromSessionKey,
@@ -459,6 +460,22 @@ export function App() {
     }
   }
 
+  // The prompt audit runs in a chat of its own, so its report doesn't fill a working chat.
+  // It starts with the folder's saved permission choice, as the New chat dialog would.
+  async function auditInstructions(cwd: string): Promise<void> {
+    if (creatingChatRef.current) return
+    creatingChatRef.current = true
+    try {
+      const saved = await api.folderSettings(cwd)
+      const outcome = await api.newChat({ cwd, skipPermissions: saved.skipPermissions ?? settings?.defaultSkipPermissions ?? true, name: 'Prompt audit' })
+      if (!outcome.ok) { noticeOpenChat(`The prompt audit couldn't start: ${outcome.error}`); return }
+      await openCreatedChat(cwd, outcome.sessionId)
+      api.send(outcome.sessionPk, PROMPT_AUDIT_COMMAND, [], crypto.randomUUID(), true)
+    } finally {
+      creatingChatRef.current = false
+    }
+  }
+
   // Which chat is on screen, in case an update restarts the app.
   const openChatId = session?.id ?? null
   const openChatDir = project?.dirName ?? null
@@ -671,7 +688,8 @@ export function App() {
     deleteChat: target => setDeleteTarget(target),
     syncProject: onSyncProject,
     signIn: reason => setSignIn(reason),
-    clearChat
+    clearChat,
+    auditInstructions: cwd => { void auditInstructions(cwd) }
   }
 
   // What a split pane asked of this window: main has brought it to the front already.
@@ -688,6 +706,7 @@ export function App() {
       }
       case 'delete': setDeleteTarget(action.target); return
       case 'syncProject': setStartingSync({ workingDir: action.workingDir, name: action.name }); return
+      case 'auditInstructions': void auditInstructions(action.cwd); return
       case 'signIn': setSignIn(action.reason); return
     }
   }
@@ -895,7 +914,8 @@ export function App() {
           onOpenRoom={(id, postId) => { setSearchOpen(false); setSidebarExpanded(true); openRoom(id, postId) }}
         />
       )}
-      {memoryChannel !== null && <MemoryDialog projectId={memoryChannel.id} title={resolveChannelName(memoryChannel.meta, memoryChannel.cwd, memoryChannel.dirName)} onClose={() => setMemoryChannel(null)} />}
+      {memoryChannel !== null && <MemoryDialog projectId={memoryChannel.id} title={resolveChannelName(memoryChannel.meta, memoryChannel.cwd, memoryChannel.dirName)} onClose={() => setMemoryChannel(null)}
+        onAudit={memoryChannel.cwd !== null ? () => { void auditInstructions(memoryChannel.cwd!) } : undefined} />}
       {syncChat.conflict !== null && (
         <SyncConflictDialog key={syncChat.conflict.sessionId} conflict={syncChat.conflict} heldMessage={syncHeld !== null}
           onLater={() => { syncChat.dismiss(syncChat.conflict!.sessionId); setSyncHeld(null) }}

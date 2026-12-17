@@ -6,6 +6,7 @@ import type { SessionSummary } from '../../shared/types'
 import type { FsEntry } from '../../shared/ipc'
 import { costOfSession, formatCost } from '../../shared/models'
 import { PinIcon } from './PinBadge'
+import { CONTEXT_WARN_PERCENT } from '../recommend'
 
 /** Compact token count: 412000 -> "412k", 2_100_000 -> "2.1M". */
 function fmtTokens(n: number): string {
@@ -17,8 +18,6 @@ function fmtTokens(n: number): string {
 /** 300px right context rail: a single panel -- the project file tree (bounded,
  *  with git status) on top, and the session's token usage + estimated list
  *  price pinned at the bottom. Read-only. Collapses to the 46px strip. */
-/** Claude compacts by itself near the limit; this is the point to think about it. */
-const CONTEXT_WARN_PERCENT = 80
 
 export type RailView = 'files' | 'pins'
 

@@ -224,6 +224,7 @@ const api: DelegattoApi & EngineApi = {
   memoryRead: (projectId: number, fileId: string) => ipcRenderer.invoke(ENGINE_IPC.memoryRead, projectId, fileId),
   memorySave: (projectId: number, fileId: string, text: string, expectedMtimeMs: number | null) => ipcRenderer.invoke(ENGINE_IPC.memorySave, projectId, fileId, text, expectedMtimeMs),
   contextUsage: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.contextUsage, sessionPk),
+  projectInstructions: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.projectInstructions, sessionPk),
   getProjectSettings: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.getProjectSettings, sessionPk),
   folderSettings: (cwd: string) => ipcRenderer.invoke(ENGINE_IPC.folderSettings, cwd),
   setProjectSettings: (sessionPk: number, patch) => ipcRenderer.invoke(ENGINE_IPC.setProjectSettings, sessionPk, patch),

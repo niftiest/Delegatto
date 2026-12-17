@@ -174,6 +174,14 @@ describe('what Claude reports', () => {
     ] })
     expect(usage).toEqual({ usedTokens: 22817, maxTokens: 1000000, percent: 2.3, categories: [{ name: 'Skills', tokens: 9972 }, { name: 'System prompt', tokens: 3303 }] })
     expect(parseContextUsage({ totalTokens: 500, maxTokens: 1000 })?.percent).toBe(50)
+    expect(parseContextUsage({ totalTokens: 500, maxTokens: 1000 })?.instructions).toBeUndefined()
+  })
+
+  it('what loads into every chat: each memory file and the skills listing', () => {
+    const usage = parseContextUsage({ totalTokens: 47378, maxTokens: 1000000, percentage: 5, categories: [],
+      memoryFiles: [{ path: 'C:\\u\\.claude\\CLAUDE.md', type: 'User', tokens: 2917 }, { path: 'bad' }],
+      skills: { totalSkills: 90, includedSkills: 90, tokens: 9962 } })
+    expect(usage?.instructions).toEqual({ memoryFiles: [{ path: 'C:\\u\\.claude\\CLAUDE.md', type: 'User', tokens: 2917 }], skillsTokens: 9962 })
     expect(parseContextUsage({})).toBeNull()
   })
 
@@ -251,5 +259,15 @@ describe('changing a project\'s settings while a chat\'s process is loaded', () 
     made[0]!.exit()
     expect(made).toHaveLength(2)
     expect(made[1]!.sent).toEqual([{ n: 2 }, { n: 3 }])
+  })
+})
+
+describe('when the prompt audit was last put off', () => {
+  it('is kept per project, from the window, and a bad value is dropped', () => {
+    const db = freshDb()
+    expect(optionsFromWindow({ auditNudge: { at: 5, tokens: 12000 }, model: 'x' })).toEqual({ auditNudge: { at: 5, tokens: 12000 } })
+    expect(updateProjectSettings(db, 7, { auditNudge: { at: 5, tokens: 12000 } }).auditNudge).toEqual({ at: 5, tokens: 12000 })
+    expect(getProjectSettings(db, 7).auditNudge).toEqual({ at: 5, tokens: 12000 })
+    expect(updateProjectSettings(db, 7, { auditNudge: { at: 'soon' } }).auditNudge).toBeUndefined()
   })
 })

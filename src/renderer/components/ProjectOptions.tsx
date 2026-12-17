@@ -22,7 +22,9 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange:
 /** Remote Control for the open chat: whether it's on, its claude.ai link, and whether a change is under way. */
 export type RemoteControlState = { on: boolean; url: string | null; busy: boolean }
 
-export function ProjectOptions({ settings, chat, onChange, onOpenSettings, session, sessions, onOpenChat, onFork, summary, sync, onSync, remote = null, onRemote = () => {}, onOpenLink = () => {}, children }: {
+export function ProjectOptions({ settings, chat, onChange, onOpenSettings, session, sessions, onOpenChat, onFork, summary, sync, onSync, remote = null, onRemote = () => {}, onOpenLink = () => {}, onAudit, children }: {
+  /** Runs the prompt audit in a new chat; no value leaves the option out. */
+  onAudit?: () => void
   /** Remote Control for this chat; no value leaves the option out. */
   remote?: RemoteControlState | null
   onRemote?: (enabled: boolean) => void
@@ -65,6 +67,7 @@ export function ProjectOptions({ settings, chat, onChange, onOpenSettings, sessi
       <div className="mcp-pop project-options-pop" role="dialog" aria-label="Project options" hidden={!open}>
           {children}
           <button type="button" className="project-options-link" onClick={() => { setOpen(false); onFork() }}>Fork this chat, to try something else from here</button>
+          {onAudit !== undefined && <button type="button" className="project-options-link" onClick={() => { setOpen(false); onAudit() }}>Audit this project's instructions (CLAUDE.md, rules, skills)</button>}
           {sessions.length > 1 && (
             <div className="project-chats">
               <div className="project-option"><span>Chats here</span></div>

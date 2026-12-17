@@ -25,6 +25,7 @@ import { execFile } from 'node:child_process'
 import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, parseContextUsage } from './claude-info'
+import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { hijackChat } from './hijack'
@@ -531,8 +532,26 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.contextUsage, async (_e, sessionPk: number): Promise<ContextUsage | null> => {
     const info = getEngineSessionInfo(db, sessionPk)
     const answer = info === null ? null : pool.request(info.filePath, 'get_context_usage')
-    if (answer === null) return null
-    try { return parseContextUsage(await answer) } catch { return null }
+    // No process: the saved reading, from its last reply.
+    if (answer === null) return savedContext(db, sessionPk)
+    try {
+      const raw = await answer
+      const usage = parseContextUsage(raw)
+      if (usage !== null) rememberContextWindow(db, sessionPk, typeof raw === 'object' && raw !== null && typeof (raw as { model?: unknown }).model === 'string' ? (raw as { model: string }).model : null, usage.maxTokens)
+      return usage
+    } catch { return null }
+  })
+  // A running chat says so itself; otherwise a quiet check of the folder (no startup hooks).
+  const instructionsCache = new InstructionsCache(async cwd =>
+    parseContextUsage(await claudeInfo.control(folderOrHome(cwd), 'get_context_usage', {}, { quiet: true }))?.instructions ?? null)
+  ipcMain.handle(ENGINE_IPC.projectInstructions, async (_e, sessionPk: number) => {
+    const info = getEngineSessionInfo(db, sessionPk)
+    if (info === null) return null
+    const live = pool.request(info.filePath, 'get_context_usage')
+    if (live !== null) {
+      try { return parseContextUsage(await live)?.instructions ?? null } catch { return null }
+    }
+    return instructionsCache.get(info.cwd)
   })
   ipcMain.handle(ENGINE_IPC.getProjectSettings, (_e, sessionPk: number) => getProjectSettings(db, sessionPk))
   ipcMain.handle(ENGINE_IPC.folderSettings, (_e, cwd: string) => getProjectSettingsByDir(db, cwdToProjectDir(cwd.trim())))
@@ -1187,7 +1206,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       ipcMain.removeHandler(ENGINE_IPC.mcpLogin)
       ipcMain.removeHandler(ENGINE_IPC.hijackChat)
       for (const channel of [ENGINE_IPC.showProjectFolder, ENGINE_IPC.memoryList, ENGINE_IPC.memoryRead, ENGINE_IPC.memorySave]) ipcMain.removeHandler(channel)
-      for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       shellRunner.dispose()
       ipcMain.removeHandler(ENGINE_IPC.killEngine)

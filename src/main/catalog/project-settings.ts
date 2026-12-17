@@ -17,6 +17,10 @@ function clean(raw: unknown): ProjectSettings {
   if (typeof r.alwaysSendNow === 'boolean') out.alwaysSendNow = r.alwaysSendNow
   if (TOOL_DISPLAYS.includes(r.toolDisplay as ToolDisplay)) out.toolDisplay = r.toolDisplay as ToolDisplay
   if (THINKING_DISPLAYS.includes(r.thinkingDisplay as ThinkingDisplay)) out.thinkingDisplay = r.thinkingDisplay as ThinkingDisplay
+  if (typeof r.auditNudge === 'object' && r.auditNudge !== null) {
+    const n = r.auditNudge as Record<string, unknown>
+    if (typeof n.at === 'number' && typeof n.tokens === 'number') out.auditNudge = { at: n.at, tokens: n.tokens }
+  }
   if (Array.isArray(r.extraDirs)) {
     const dirs = r.extraDirs.filter((d): d is string => typeof d === 'string' && d.length > 0)
     if (dirs.length > 0) out.extraDirs = dirs
@@ -77,7 +81,7 @@ export function clearProjectModels(db: Catalog): number {
 /** The settings Project options may change from the window. The model, effort and permissions
  *  are left out: those go through the chat's own controls, which also change the running chat.
  *  A key sent as undefined goes back to following Settings, so it's kept. */
-const FROM_WINDOW = ['alwaysSendNow', 'promptSuggestions', 'toolDisplay', 'thinkingDisplay', 'filesExpanded', 'extraDirs'] as const
+const FROM_WINDOW = ['alwaysSendNow', 'promptSuggestions', 'toolDisplay', 'thinkingDisplay', 'filesExpanded', 'extraDirs', 'auditNudge'] as const
 
 export function optionsFromWindow(patch: Partial<Record<keyof ProjectSettings, unknown>>): Partial<Record<keyof ProjectSettings, unknown>> {
   const out: Partial<Record<keyof ProjectSettings, unknown>> = {}

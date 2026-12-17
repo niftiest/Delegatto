@@ -29,6 +29,21 @@ import { effectiveThinkingDisplay, effectiveToolDisplay, shownToolDisplay, type 
 import { ShellRuns } from './ShellRuns'
 import { WorkingLine, AgentActivity } from './WorkingLine'
 import { useCommandList } from './ComposerMenu'
+import { RecommendBanner, type Recommendation } from './RecommendBanner'
+import { heavyInstructions, offerAudit, offerCompact, type AuditNudge, type InstructionsLoad } from '../recommend'
+
+/** When the audit of the user's global instructions was last put off: once for the app,
+ *  since those load in every project. */
+const USER_AUDIT_KEY = 'cc.auditNudge.user'
+function readUserAuditNudge(): AuditNudge | undefined {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(USER_AUDIT_KEY) ?? 'null') as AuditNudge | null
+    return v !== null && typeof v.at === 'number' && typeof v.tokens === 'number' ? v : undefined
+  } catch { return undefined }
+}
+
+/** The fullness at which the user said "Not now" to compacting, per chat, while the app runs. */
+const compactPutOff = new Map<number, number>()
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
 import { DiffDialog, ExportDialog, HooksDialog, TasksDialog } from './CommandPanels'
@@ -59,6 +74,8 @@ export type AppActions = {
   signIn(reason: 'expired' | 'asked'): void
   /** `/clear`: a new chat in the same folder, which the window opens. Answers an error to show. */
   clearChat(sessionPk: number): Promise<string | null>
+  /** Runs Claude Code's prompt audit (`/doctor prompt-audit`) in a new chat in this folder. */
+  auditInstructions(cwd: string): void
 }
 
 /** Sync for the chat on screen. The window owns it, so a conflict shows once whichever chat
@@ -213,6 +230,11 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // on the durable engine:rows delivery (already appended into `items` via
   // appendRowsToItems as it arrived) is what's actually showing.
   const [livePreview, setLivePreview] = useState<LivePreview | null>(null)
+  // Which chat the project settings were last loaded for: the audit suggestion waits for
+  // them, so one put off earlier doesn't flash up while they load.
+  const [settingsLoadedFor, setSettingsLoadedFor] = useState<number | null>(null)
+  const [, setPutOffTick] = useState(0)
+  const [projectInstructions, setProjectInstructions] = useState<ContextUsage['instructions'] | null>(null)
   // Asking for the folder's skills starts a short process, so only when a message of the
   // user's names one: then each /name in it can show as a skill or command chip.
   const namesCommand = useMemo(() => items.some(it => it.kind === 'text' && it.role === 'user' && /(^|\s)\/[A-Za-z]/.test(it.text)), [items])
@@ -576,9 +598,12 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     void api.getProjectSettings(sessionPk).then(c => {
       if (!alive) return
       setProjectSettings(c)
+      setSettingsLoadedFor(sessionPk)
       setRailExpanded(c.filesExpanded ?? readStoredBool('rail', true))
     })
     void api.contextUsage(sessionPk).then(c => { if (alive) setContext(c) })
+    setProjectInstructions(null)
+    void api.projectInstructions(sessionPk).then(i => { if (alive) setProjectInstructions(i ?? null) })
     return () => { alive = false }
   }, [sessionPk, setRailExpanded])
   const toolDisplay = effectiveToolDisplay(settings?.toolDisplay ?? 'grouped', projectSettings)
@@ -1199,6 +1224,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           onChange={patch => { void api.setProjectSettings(session.id, patch).then(setProjectSettings) }}
           onOpenSettings={() => app.openSettings('appearance')}
           session={session} sessions={sessions} onOpenChat={s => onOpenChat(s)} onFork={forkChat}
+          onAudit={project.cwd !== null ? () => app.auditInstructions(project.cwd!) : undefined}
           summary={`${permissionModeLabel(chatMode)} · ${liveModel ?? session.model ?? 'Default model'}`}
           sync={syncStates.get(project.id) ?? null} onSync={app.syncProject}
           remote={{ ...rc, on: rc.on || remote.some(r => r.sessionPk === session.id) }} onRemote={on => setRemoteControl(session.id, on)} onOpenLink={url => { void api.openLink(url) }}>
@@ -1238,10 +1264,40 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         </header>
       )
 
+  // Compacting first, when both apply: a nearly full chat is the more pressing.
+  // Then the project's own instructions, then the user's global ones, which are put off once for the app.
+  const instructions = context?.instructions ?? projectInstructions
+  const projectLoad = heavyInstructions(instructions, 'project')
+  const userLoad = heavyInstructions(instructions, 'user')
+  const canAudit = project.cwd !== null && settingsLoadedFor === session.id
+  const recommendation: Recommendation | null = stale || externalLock !== null ? null
+    : offerCompact(context, running, compactPutOff.get(session.id)) ? { kind: 'compact', percent: context!.percent }
+    : canAudit && offerAudit(projectLoad, projectSettings.auditNudge, Date.now()) ? { kind: 'audit', load: projectLoad! }
+    : canAudit && offerAudit(userLoad, readUserAuditNudge(), Date.now()) ? { kind: 'audit', load: userLoad! }
+    : null
+  /** Put off (or run) the audit at the instructions' size now: for this project, or for the app. */
+  const putOffAudit = (load: InstructionsLoad): void => {
+    const nudge = { at: Date.now(), tokens: load.total }
+    if (load.scope === 'user') { window.localStorage.setItem(USER_AUDIT_KEY, JSON.stringify(nudge)); setPutOffTick(t => t + 1); return }
+    void api.setProjectSettings(session.id, { auditNudge: nudge }).then(setProjectSettings)
+  }
+
   const body = (
     <OpenSubagentContext.Provider value={setSubagentOpen}>
         {header}
         <SyncChatBanner info={syncChat.info} onOpenSettings={() => app.openSettings('sync')} />
+        {recommendation !== null && (
+          <RecommendBanner rec={recommendation}
+            onAct={() => {
+              if (recommendation.kind === 'compact') { onSend('/compact', [], [], undefined, false); return }
+              putOffAudit(recommendation.load)
+              if (project.cwd !== null) app.auditInstructions(project.cwd)
+            }}
+            onLater={() => {
+              if (recommendation.kind === 'compact') { compactPutOff.set(session.id, recommendation.percent); setPutOffTick(t => t + 1) }
+              else putOffAudit(recommendation.load)
+            }} />
+        )}
           {/* Keyed on the session id: forces a fresh Transcript instance (and
               fresh internal scroll/height refs) per session, so the scroll-
               preservation math never mixes geometry from a previously open

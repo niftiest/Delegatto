@@ -114,12 +114,20 @@ export function parseContextUsage(raw: unknown): ContextUsage | null {
   const categories = Array.isArray(raw.categories)
     ? raw.categories.flatMap(c => isObj(c) && c.kind === 'used' && typeof c.name === 'string' && typeof c.tokens === 'number' ? [{ name: c.name, tokens: c.tokens }] : [])
     : []
-  return {
+  const usage: ContextUsage = {
     usedTokens: raw.totalTokens,
     maxTokens: raw.maxTokens,
     percent: Math.min(100, typeof raw.percentage === 'number' ? raw.percentage : (raw.totalTokens / raw.maxTokens) * 100),
     categories: categories.sort((a, b) => b.tokens - a.tokens)
   }
+  if (Array.isArray(raw.memoryFiles)) {
+    usage.instructions = {
+      memoryFiles: raw.memoryFiles.flatMap(f => isObj(f) && typeof f.path === 'string' && typeof f.tokens === 'number'
+        ? [{ path: f.path, type: typeof f.type === 'string' ? f.type : '', tokens: f.tokens }] : []),
+      skillsTokens: isObj(raw.skills) && typeof raw.skills.tokens === 'number' ? raw.skills.tokens : 0
+    }
+  }
+  return usage
 }
 
 /** One short-lived process: send requests, then close. */

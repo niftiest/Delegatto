@@ -11,7 +11,7 @@ function savedNote(restarted: number, afterTurn: number, inTerminal: number): st
 }
 
 /** View and edit the files that shape what Claude remembers for a project. */
-export function MemoryDialog({ projectId, title, onClose }: { projectId: number; title: string; onClose: () => void }) {
+export function MemoryDialog({ projectId, title, onClose, onAudit }: { projectId: number; title: string; onClose: () => void; onAudit?: () => void }) {
   const [files, setFiles] = useState<MemoryFile[] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<MemoryFileContent | null>(null)
@@ -101,6 +101,7 @@ export function MemoryDialog({ projectId, title, onClose }: { projectId: number;
                 <button type="button" className="btn-primary" onClick={() => { if (pendingSwitch === 'close') onClose(); else void open(pendingSwitch) }}>Discard</button>
               </>
             : <>
+                {onAudit !== undefined && <button type="button" className="btn-secondary memory-audit" disabled={dirty} title={dirty ? 'Save or undo your changes first' : "Runs Claude Code's prompt audit (/doctor prompt-audit) in a new chat"} onClick={() => { onAudit(); onClose() }}>Audit instructions</button>}
                 <button type="button" className="btn-secondary" onClick={() => request('close')}>Close</button>
                 <button type="button" className="btn-primary" disabled={!dirty && current?.exists !== false || loaded === null || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
               </>}

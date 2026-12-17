@@ -29,6 +29,9 @@ export type ProjectSettings = {
   extraDirs?: string[]
   /** Messages sent while Claude works go in right away. Unset: Settings decides. */
   alwaysSendNow?: boolean
+  /** When the prompt audit was last put off or run, and how many tokens the project's
+   *  instructions took then. Unset: never. */
+  auditNudge?: { at: number; tokens: number }
 }
 
 /** A project that hasn't chosen follows Settings. */
@@ -58,4 +61,7 @@ export type ContextUsage = {
   percent: number
   /** What's taking the room, largest first. */
   categories: Array<{ name: string; tokens: number }>
+  /** What loads into every chat before anything is said: each memory file (CLAUDE.md and
+   *  what it imports) and the skills listing. Absent when Claude Code didn't say. */
+  instructions?: { memoryFiles: Array<{ path: string; type: string; tokens: number }>; skillsTokens: number }
 }

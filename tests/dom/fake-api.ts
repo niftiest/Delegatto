@@ -54,6 +54,7 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   getProjectSettings: () => ({}),
   folderSettings: () => ({}),
   contextUsage: () => null,
+  projectInstructions: () => null,
   turnInfo: () => null,
   mcpStatus: () => null,
   modelPrices: () => null,
