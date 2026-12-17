@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openCatalog } from '../src/main/catalog/db'
 import { upsertProject, upsertSession } from '../src/main/catalog/repos'
-import { forkTranscript, promptHistory, replaceSessionId, titleRow } from '../src/main/engine/chat-actions'
+import { forkTranscript, promptHistory, renameSidecar, replaceSessionId, titleRow } from '../src/main/engine/chat-actions'
 import { filterHistory, stepHistory } from '../src/renderer/prompt-history'
 import { isForkCommand, nextPermissionMode, permissionModeLabel, renameCommandOf, sideQuestionOf, suggestionLabel } from '../src/renderer/lib'
 
@@ -35,11 +35,34 @@ describe('naming and forking a chat', () => {
     expect(readFileSync(file, 'utf8')).toContain('"sessionId":"old"')
   })
 
+  it('records where a fork came from, and gives it its own name beside the transcript', async () => {
+    const file = join(dir, 'old.jsonl')
+    writeFileSync(file, '{"sessionId":"old","n":1}\n')
+    mkdirSync(join(dir, 'old'))
+    writeFileSync(join(dir, 'old', 'custom-title.json'), JSON.stringify({ customTitle: 'Mine', by: 'user', at: '2026-01-01T00:00:00.000Z' }))
+    const out = await forkTranscript(file, 'old', 'new', 'Mine (fork)')
+    const lines = readFileSync(out, 'utf8').trim().split('\n').map(l => JSON.parse(l) as Record<string, unknown>)
+    expect(lines).toContainEqual({ type: 'derived-from', v: 1, sessionId: 'new', sessions: [{ type: 'claude_code_session', id: 'old', via: 'fork' }] })
+    expect(JSON.parse(readFileSync(join(dir, 'new', 'custom-title.json'), 'utf8')).customTitle).toBe('Mine (fork)')
+    expect(JSON.parse(readFileSync(join(dir, 'old', 'custom-title.json'), 'utf8')).customTitle).toBe('Mine')
+  })
+
+  it('keeps the name beside a transcript in step with a rename', () => {
+    mkdirSync(join(dir, 's1'))
+    writeFileSync(join(dir, 's1', 'custom-title.json'), JSON.stringify({ customTitle: 'Old', by: 'carried', at: 'x', onServer: { session: 'cse_1', title: 'Old' } }))
+    renameSidecar(join(dir, 's1.jsonl'), 'New')
+    const side = JSON.parse(readFileSync(join(dir, 's1', 'custom-title.json'), 'utf8')) as Record<string, unknown>
+    expect(side.customTitle).toBe('New')
+    expect(side.onServer).toEqual({ session: 'cse_1', title: 'Old' })
+    renameSidecar(join(dir, 'none.jsonl'), 'X') // no sidecar: nothing is made
+    expect(existsSync(join(dir, 'none', 'custom-title.json'))).toBe(false)
+  })
+
   it('leaves behind a last line still being written', async () => {
     const file = join(dir, 'old.jsonl')
     writeFileSync(file, '{"sessionId":"old"}\n{"sessionId":"ol')
     const out = await forkTranscript(file, 'old', 'new', 'T')
-    expect(readFileSync(out, 'utf8').trim().split('\n')).toHaveLength(2)
+    expect(readFileSync(out, 'utf8').trim().split('\n')).toHaveLength(3) // the finished line, where it came from, its name
   })
 })
 

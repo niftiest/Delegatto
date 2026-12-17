@@ -1,4 +1,4 @@
-import { promises as fsp } from 'node:fs'
+import { promises as fsp, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Catalog } from '../catalog/db'
 import { isSamePath } from '../manage/paths'
@@ -20,9 +20,24 @@ export async function forkTranscript(file: string, sessionId: string, newId: str
   const text = await fsp.readFile(file, 'utf8')
   // A line the process is still writing isn't finished, so it stays behind.
   const whole = text.slice(0, text.lastIndexOf('\n') + 1)
-  await fsp.writeFile(target, `${replaceSessionId(whole, sessionId, newId)}${titleRow(newId, title)}`, 'utf8')
+  // derived-from: where it came from, as Claude Code records for its own forks and resumes.
+  const lineage = `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: newId, sessions: [{ type: 'claude_code_session', id: sessionId, via: 'fork' }] })}\n`
+  await fsp.writeFile(target, `${replaceSessionId(whole, sessionId, newId)}${lineage}${titleRow(newId, title)}`, 'utf8')
   await fsp.cp(join(dirname(file), sessionId), join(dirname(file), newId), { recursive: true }).catch(() => { /* nothing beside it */ })
+  // The copied folder carries the original's name beside the transcript.
+  renameSidecar(target, title)
   return target
+}
+
+/** Claude Code 2.1.350 also keeps a chat's name in `<id>/custom-title.json` beside its
+ *  transcript. When there is one, a name Delegatto writes goes there too, so the two agree.
+ *  None is made where Claude Code made none. */
+export function renameSidecar(transcript: string, title: string): void {
+  const path = join(transcript.replace(/\.jsonl$/i, ''), 'custom-title.json')
+  let side: Record<string, unknown>
+  try { side = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> } catch { return }
+  if (typeof side !== 'object' || side === null || Array.isArray(side)) return
+  try { writeFileSync(path, JSON.stringify({ ...side, customTitle: title, at: new Date().toISOString() })) } catch { /* the transcript row still names it */ }
 }
 
 const HISTORY_LIMIT = 500

@@ -48,7 +48,7 @@ import { isExternallyLiveSession, sweepStaleSdkLocks, type OwnedProcess } from '
 import { LockMonitor } from './lock-monitor'
 import { chromeEnabledFor, claudeChromeDefault, findWindowsTerminal, mcpLoginCommand, openTerminal, terminalCommand } from './terminal'
 import { createPeriodicSweep, sweepExternalChanges } from './external-sync'
-import { appendHistory, forkTranscript, promptHistory, readHistory, rewindPoints, titleRow } from './chat-actions'
+import { appendHistory, forkTranscript, promptHistory, readHistory, renameSidecar, rewindPoints, titleRow } from './chat-actions'
 import { listSessions } from '../catalog/repos'
 import type { SessionSummary } from '../../shared/types'
 import { isCatalogSettled } from '../indexer/indexer'
@@ -1015,7 +1015,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     // A running process keeps its own idea of the name, so it has to write it.
     const asked = pool.request(info.filePath, 'rename_session', { title: name })
     const done = asked === null ? false : await asked.then(() => true, () => false)
-    if (!done) appendFileSync(info.filePath, titleRow(info.resumeId, name), 'utf8')
+    if (!done) { appendFileSync(info.filePath, titleRow(info.resumeId, name), 'utf8'); renameSidecar(info.filePath, name) }
     db.prepare('UPDATE sessions SET custom_title = ? WHERE id = ?').run(name, sessionPk)
   })
   ipcMain.handle(ENGINE_IPC.forkChat, async (_e, sessionPk: number, title?: string | null): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }> => {
