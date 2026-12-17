@@ -54,6 +54,7 @@ import type { SessionSummary } from '../../shared/types'
 import { isCatalogSettled } from '../indexer/indexer'
 import { addAllowRule, defaultManagedFiles } from '../claude-settings/files'
 import { addHook, removeHook } from '../claude-settings/hooks-edit'
+import { hookEdit, runCliEdit } from '../claude-settings/cli-edit'
 import { loadTranscript } from '../ipc'
 import { exportFileName, exportText } from '../export-chat'
 import {
@@ -821,9 +822,19 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.loginCancel, () => { login.cancel() })
   const settingsLoc = () => ({ claudeDir: claudeHome(), managedFiles: defaultManagedFiles() })
   ipcMain.handle(ENGINE_IPC.hooksListing, (_e, sessionPk: number) => hooksOf(sessionPk))
-  ipcMain.handle(ENGINE_IPC.addHook, async (_e, sessionPk: number, scope: HookScope, hook: { event: string; matcher: string | null; command: string; timeout?: number }): Promise<PanelResult<HooksListing>> => {
+  ipcMain.handle(ENGINE_IPC.addHook, async (_e, sessionPk: number, scope: HookScope, hook: { event: string; matcher: string | null; command: string; timeout?: number; shell?: 'powershell' }): Promise<PanelResult<HooksListing>> => {
     const cwd = getEngineSessionInfo(db, sessionPk)?.cwd ?? null
-    try { addHook(settingsLoc(), scope, cwd, hook) } catch (err) { return { ok: false, error: errorText(err) } }
+    const command = hook.command.trim()
+    if (command === '') return { ok: false, error: 'Type the command the hook runs.' }
+    const config: Record<string, unknown> = { type: 'command', command }
+    if (hook.timeout !== undefined && Number.isFinite(hook.timeout) && hook.timeout > 0) config.timeout = Math.round(hook.timeout)
+    if (hook.shell === 'powershell') config.shell = 'powershell'
+    // Claude Code's own writer first: it refuses duplicates and hooks a policy blocks.
+    const reply = scope !== 'user' && cwd === null ? null : await runCliEdit(claudeBin(), folderOrHome(scope === 'user' ? null : cwd), 'edit-hook', hookEdit({ op: 'add', scope, event: hook.event, matcher: hook.matcher, hook: config }))
+    if (reply !== null && !reply.ok) return { ok: false, error: reply.error }
+    if (reply === null) {
+      try { addHook(settingsLoc(), scope, cwd, hook) } catch (err) { return { ok: false, error: errorText(err) } }
+    }
     reloadChatsIn(scope === 'user' ? null : cwd)
     return hooksOf(sessionPk)
   })
@@ -838,9 +849,14 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     }, e.sender)
     if (choice !== 1) return { ok: false, cancelled: true }
     const cwd = getEngineSessionInfo(db, sessionPk)?.cwd ?? null
-    try {
-      if (!removeHook(settingsLoc(), hook.scope, cwd, { event: hook.event, matcher: hook.matcher, config: hook.config })) return { ok: false, error: 'That hook isn’t in the file any more. It may have been changed elsewhere.' }
-    } catch (err) { return { ok: false, error: errorText(err) } }
+    // Claude Code's own writer first: it finds a hook whose headers the listing blanked.
+    const reply = hook.scope !== 'user' && cwd === null ? null : await runCliEdit(claudeBin(), folderOrHome(hook.scope === 'user' ? null : cwd), 'edit-hook', hookEdit({ op: 'remove', scope: hook.scope, event: hook.event, matcher: hook.matcher, hook: hook.config }))
+    if (reply !== null && !reply.ok) return { ok: false, error: reply.error }
+    if (reply === null) {
+      try {
+        if (!removeHook(settingsLoc(), hook.scope, cwd, { event: hook.event, matcher: hook.matcher, config: hook.config })) return { ok: false, error: 'That hook isn’t in the file any more. It may have been changed elsewhere.' }
+      } catch (err) { return { ok: false, error: errorText(err) } }
+    }
     reloadChatsIn(hook.scope === 'user' ? null : cwd)
     return hooksOf(sessionPk)
   })

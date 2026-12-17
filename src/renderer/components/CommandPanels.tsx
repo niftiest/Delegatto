@@ -50,7 +50,7 @@ export function HooksDialog({ sessionPk, onClose }: { sessionPk: number; onClose
   const [listing, setListing] = useState<HooksListing | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [form, setForm] = useState({ event: 'PreToolUse', matcher: '', command: '', scope: 'user' as HookScope })
+  const [form, setForm] = useState({ event: 'PreToolUse', matcher: '', command: '', scope: 'user' as HookScope, powershell: false, timeout: '' })
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(() => {
@@ -76,12 +76,12 @@ export function HooksDialog({ sessionPk, onClose }: { sessionPk: number; onClose
   }
   async function add(): Promise<void> {
     setBusy(true)
-    const r = await api.addHook(sessionPk, form.scope, { event: form.event, matcher: formEvent?.supportsMatcher === true && form.matcher.trim() !== '' ? form.matcher : null, command: form.command })
+    const r = await api.addHook(sessionPk, form.scope, { event: form.event, matcher: formEvent?.supportsMatcher === true && form.matcher.trim() !== '' ? form.matcher : null, command: form.command, ...(form.powershell ? { shell: 'powershell' as const } : {}), ...(Number(form.timeout) > 0 ? { timeout: Number(form.timeout) } : {}) })
     setBusy(false)
     if (!r.ok) { setError(r.error); return }
     setListing(r.value)
     setAdding(false)
-    setForm({ ...form, matcher: '', command: '' })
+    setForm({ ...form, matcher: '', command: '', timeout: '' })
   }
 
   return (
@@ -105,6 +105,10 @@ export function HooksDialog({ sessionPk, onClose }: { sessionPk: number; onClose
           )}
           <label>Command
             <input type="text" value={form.command} onChange={e => setForm({ ...form, command: e.target.value })} placeholder="e.g. npm run lint" autoFocus />
+          </label>
+          <label className="hook-form-check"><input type="checkbox" checked={form.powershell} onChange={e => setForm({ ...form, powershell: e.target.checked })} /> Run it in PowerShell</label>
+          <label>Time limit (seconds) <span className="settings-hint">Empty for Claude Code’s default.</span>
+            <input type="number" min={1} value={form.timeout} onChange={e => setForm({ ...form, timeout: e.target.value })} placeholder="Default" />
           </label>
           <label>Save in
             <select value={form.scope} onChange={e => setForm({ ...form, scope: e.target.value as HookScope })}>

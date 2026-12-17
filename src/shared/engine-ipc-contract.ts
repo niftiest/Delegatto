@@ -207,7 +207,7 @@ export type EngineApi = {
   mcpToggle(sessionPk: number, name: string, enabled: boolean): Promise<McpCheckResult>
   /** The chat's own process answers if it has one, otherwise a brief one in its folder. */
   hooksListing(sessionPk: number): Promise<PanelResult<HooksListing>>
-  addHook(sessionPk: number, scope: HookScope, hook: { event: string; matcher: string | null; command: string; timeout?: number }): Promise<PanelResult<HooksListing>>
+  addHook(sessionPk: number, scope: HookScope, hook: { event: string; matcher: string | null; command: string; timeout?: number; shell?: 'powershell' }): Promise<PanelResult<HooksListing>>
   /** Asks first, in the app's own dialog. */
   removeHook(sessionPk: number, hook: HookEntry): Promise<PanelResult<HooksListing> | { ok: false; cancelled: true }>
   workspaceDiff(sessionPk: number): Promise<PanelResult<WorkspaceDiff>>

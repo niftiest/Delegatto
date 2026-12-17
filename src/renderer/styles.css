@@ -1647,6 +1647,8 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .hook-form label { display:grid; gap:4px; font-size:13px; }
 .hook-form input, .hook-form select { width:100%; box-sizing:border-box; }
 .hook-form-actions { display:flex; gap:8px; }
+.hook-form label.hook-form-check { display:flex; align-items:center; gap:6px; }
+.hook-form .hook-form-check input { width:auto; }
 .diff-plus { color:var(--good); font-variant-numeric:tabular-nums; }
 .diff-minus { color:var(--bad); font-variant-numeric:tabular-nums; }
 .diff-split { display:grid; grid-template-columns:minmax(180px, 280px) minmax(0, 1fr); gap:10px; height:min(560px, 62vh); }
