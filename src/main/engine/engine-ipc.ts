@@ -29,7 +29,7 @@ import { InstructionsCache, rememberContextWindow, savedContext } from '../conte
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { hijackChat } from './hijack'
-import { listMemoryFiles, readMemoryFile, writeMemoryFile } from '../project-memory'
+import { listMemoryFiles, parseMemoryDialog, readMemoryFile, writeMemoryFile, type MemorySources } from '../project-memory'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from '../../shared/project-memory-types'
 import { ShellRunner, shellRunBlocks } from './shell-run'
 import { claudeTrusts, folderContents, listTrusts, repoRoot, sameFolder, trustKey } from './folder-trust'
@@ -585,18 +585,25 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     const problem = await shell.openPath(cwd)
     return problem.length === 0 ? { ok: true } : { ok: false, error: problem }
   })
-  ipcMain.handle(ENGINE_IPC.memoryList, (_e, projectId: number): MemoryFile[] => {
+  // What Claude Code said it loads for each project, kept from the last listing so reads and
+  // saves find the same files without asking again.
+  const memoryLoaded = new Map<number, MemorySources['loaded']>()
+  const memorySources = (projectId: number): MemorySources => ({ claudeDir: claudeHome(), loaded: memoryLoaded.get(projectId) })
+  ipcMain.handle(ENGINE_IPC.memoryList, async (_e, projectId: number): Promise<MemoryFile[]> => {
     const { cwd, projectDir } = projectPaths(projectId)
-    return listMemoryFiles(cwd, projectDir).map(({ id, label, note, exists }) => ({ id, label, note, exists }))
+    if (cwd !== null && cwd.length > 0 && existsSync(cwd)) {
+      try { memoryLoaded.set(projectId, parseMemoryDialog(await claudeInfo.control(cwd, 'get_memory_dialog', {}, { quiet: true }))) } catch { /* the listing works without it */ }
+    }
+    return listMemoryFiles(cwd, projectDir, memorySources(projectId)).map(({ id, label, note, exists }) => ({ id, label, note, exists }))
   })
   ipcMain.handle(ENGINE_IPC.memoryRead, (_e, projectId: number, fileId: string): MemoryFileContent => {
     const { cwd, projectDir } = projectPaths(projectId)
-    return readMemoryFile(cwd, projectDir, fileId)
+    return readMemoryFile(cwd, projectDir, fileId, memorySources(projectId))
   })
   ipcMain.handle(ENGINE_IPC.memorySave, (_e, projectId: number, fileId: string, text: string, expectedMtimeMs: number | null): MemorySaveResult => {
     try {
       const { cwd, projectDir } = projectPaths(projectId)
-      const content = writeMemoryFile(cwd, projectDir, fileId, text, expectedMtimeMs)
+      const content = writeMemoryFile(cwd, projectDir, fileId, text, expectedMtimeMs, memorySources(projectId))
       let restarted = 0, afterTurn = 0, inTerminal = 0
       for (const chat of projectChats.all(projectId) as Array<{ id: number; filePath: string }>) {
         const outcome = pool.restartForReload(chat.filePath)

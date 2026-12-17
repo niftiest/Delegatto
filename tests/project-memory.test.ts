@@ -30,6 +30,32 @@ describe('project memory files', () => {
     ])
   })
 
+  it('lists your own instructions, rules, AGENTS.md and parent folders\' CLAUDE.md, as Claude Code loads them', () => {
+    const claudeDir = join(root, 'home-claude')
+    mkdirSync(join(claudeDir, 'rules'), { recursive: true })
+    writeFileSync(join(claudeDir, 'rules', 'style.md'), 's')
+    mkdirSync(join(cwd, '.claude', 'rules'), { recursive: true })
+    writeFileSync(join(cwd, '.claude', 'rules', 'tests.md'), 't')
+    writeFileSync(join(cwd, 'AGENTS.md'), 'a')
+    writeFileSync(join(root, 'CLAUDE.md'), 'parent')
+    const ids = listMemoryFiles(cwd, projectDir, { claudeDir }).map(f => [f.id, f.exists])
+    expect(ids).toEqual([
+      ['user', false], ['user-rules:style.md', true],
+      ['project', false], ['local', false], ['agents', true], ['project-rules:tests.md', true], [`parent:${join(root, 'CLAUDE.md')}`, true]
+    ])
+  })
+
+  it('reads auto memory from the folder Claude Code says it uses, and lists other files it loads', () => {
+    const memoryDir = join(root, 'git-root-memory')
+    mkdirSync(memoryDir, { recursive: true })
+    writeFileSync(join(memoryDir, 'MEMORY.md'), 'm')
+    const skill = join(root, 'SKILL.md')
+    writeFileSync(skill, 'k')
+    const files = listMemoryFiles(cwd, projectDir, { loaded: { memoryDir, others: [skill, join(root, 'missing.md'), join(root, 'x.exe')] } })
+    expect(files.map(f => f.id)).toEqual(['project', 'local', `other:${skill}`, 'memory:MEMORY.md'])
+    expect(readMemoryFile(cwd, projectDir, 'memory:MEMORY.md', { loaded: { memoryDir, others: [] } }).text).toBe('m')
+  })
+
   it('still shows auto memory when the project\'s folder is unknown', () => {
     mkdirSync(join(projectDir, 'memory'), { recursive: true })
     writeFileSync(join(projectDir, 'memory', 'MEMORY.md'), 'm')
@@ -103,5 +129,16 @@ describe('restarting a chat after its memory changed', () => {
     expect(made).toHaveLength(4)
     p.send('busy', spec, {})
     expect(made).toHaveLength(4) // only once
+  })
+})
+
+describe('get_memory_dialog', () => {
+  it('gives the auto-memory folder and the other files Claude Code loads', async () => {
+    const { parseMemoryDialog } = await import('../src/main/project-memory')
+    expect(parseMemoryDialog({
+      files: [{ kind: 'user', path: 'C:\\u\\CLAUDE.md', exists: true }, { kind: 'other', path: 'C:\\s\\SKILL.md', exists: true }, { kind: 'other', path: 'C:\\gone.md', exists: false }],
+      folders: [{ kind: 'auto', path: 'C:\\p\\memory\\' }]
+    })).toEqual({ memoryDir: 'C:\\p\\memory\\', others: ['C:\\s\\SKILL.md'] })
+    expect(parseMemoryDialog(null)).toEqual({ memoryDir: null, others: [] })
   })
 })
