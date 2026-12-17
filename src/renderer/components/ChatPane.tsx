@@ -28,6 +28,7 @@ import { DialogTarget } from './DialogHost'
 import { effectiveThinkingDisplay, effectiveToolDisplay, shownToolDisplay, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { ShellRuns } from './ShellRuns'
 import { WorkingLine, AgentActivity } from './WorkingLine'
+import { useCommandList } from './ComposerMenu'
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
 import { DiffDialog, ExportDialog, HooksDialog, TasksDialog } from './CommandPanels'
@@ -212,6 +213,10 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // on the durable engine:rows delivery (already appended into `items` via
   // appendRowsToItems as it arrived) is what's actually showing.
   const [livePreview, setLivePreview] = useState<LivePreview | null>(null)
+  // Asking for the folder's skills starts a short process, so only when a message of the
+  // user's names one: then each /name in it can show as a skill or command chip.
+  const namesCommand = useMemo(() => items.some(it => it.kind === 'text' && it.role === 'user' && /(^|\s)\/[A-Za-z]/.test(it.text)), [items])
+  const chipCommands = useCommandList(namesCommand, project.cwd ?? null)
   // A finished bubble waits for its own saved copy (previewSaved). If that never matches,
   // it goes a while after the turn ends rather than staying as a duplicate.
   const previewSealed = livePreview?.sealed === true
@@ -1255,6 +1260,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               showToolCalls={toolDisplay !== 'hidden'} groupToolCalls={toolDisplay === 'grouped'} fileMissing={transcriptFileMissing}
               claudeIcon={settings?.claudeIcon ?? { kind: 'initials' }} pinnedUuids={rail.pinnedUuids}
               onResume={!running && !stale && externalLock === null ? onResume : undefined}
+              commands={chipCommands}
               thinkingExpanded={settings?.thinkingExpanded ?? false}
               toolCardsExpanded={settings?.toolCardsExpanded ?? false}
               pendingToolIds={pendingToolIds}

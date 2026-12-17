@@ -1705,6 +1705,33 @@ export function commandTokenRanges(text: string, commands: ClaudeCommand[]): Arr
   return ranges
 }
 
+export type UserTextPart = { text: string } | { chip: string; kind: 'skill' | 'command' }
+
+/** A sent message split into text and the skills and commands it names, wherever they
+ *  are. Claude Code flags its own commands as built in; everything else it lists was
+ *  installed (skills, plugin and custom commands) and counts as a skill. Before the list
+ *  has arrived (`commands` null), only a leading /name is picked out. */
+export function userTextParts(text: string, commands: ClaudeCommand[] | null): UserTextPart[] {
+  if (commands === null) {
+    const lead = sentCommand(text)
+    if (lead === null) return [{ text }]
+    return lead.rest === '' ? [{ chip: lead.name, kind: 'skill' }] : [{ chip: lead.name, kind: 'skill' }, { text: lead.rest }]
+  }
+  const byName = new Map<string, ClaudeCommand>()
+  for (const c of commands) for (const n of [c.name, ...c.aliases]) byName.set(n.toLowerCase(), c)
+  const parts: UserTextPart[] = []
+  let at = 0
+  for (const r of commandTokenRanges(text, commands)) {
+    if (r.start > at) parts.push({ text: text.slice(at, r.start) })
+    const name = text.slice(r.start + 1, r.end)
+    const found = byName.get(name.toLowerCase())
+    parts.push({ chip: name, kind: found === undefined || found.source === 'builtin' ? 'command' : 'skill' })
+    at = r.end
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) })
+  return parts
+}
+
 /** Opening and closing marks of the spans Claude Code skips when it looks for a keyword. */
 const KEYWORD_QUOTES: Record<string, string> = { '`': '`', '"': '"', '<': '>', '{': '}', '[': ']', '(': ')', "'": "'" }
 

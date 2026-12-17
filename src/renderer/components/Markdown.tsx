@@ -8,7 +8,8 @@ import apache from 'highlight.js/lib/languages/apache'
 import dos from 'highlight.js/lib/languages/dos'
 import powershell from 'highlight.js/lib/languages/powershell'
 import { api } from '../api'
-import { sentCommand, splitLinks } from '../lib'
+import { splitLinks, userTextParts } from '../lib'
+import type { ClaudeCommand } from '../../shared/claude-info-types'
 import { PinBadge } from './PinBadge'
 
 /** Claude's replies, rendered as the terminal would format them. Choices come from
@@ -89,11 +90,12 @@ export function TextWithLinks({ text }: { text: string }) {
     : part.text)}</>
 }
 
-/** A message the user sent. One that starts with a skill or command shows its name as a chip. */
-export function UserText({ text }: { text: string }) {
-  const command = sentCommand(text)
-  if (command === null) return <TextWithLinks text={text} />
-  return <><span className="skill-chip" title={`/${command.name}`}>{command.name}</span><TextWithLinks text={command.rest} /></>
+/** A message the user sent. Each skill or command it names shows as a chip: skills in
+ *  one color, Claude Code's own commands in another. */
+export function UserText({ text, commands = null }: { text: string; commands?: ClaudeCommand[] | null }) {
+  return <>{userTextParts(text, commands).map((part, i) => 'chip' in part
+    ? <span key={i} className={part.kind === 'command' ? 'skill-chip command-chip' : 'skill-chip'} title={`/${part.chip}`}>{part.chip}</span>
+    : <TextWithLinks key={i} text={part.text} />)}</>
 }
 
 export const Markdown = memo(function Markdown({ text, highlight = true, className = '', anchor }: {

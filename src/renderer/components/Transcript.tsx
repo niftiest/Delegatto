@@ -7,6 +7,7 @@ import { ClaudeAvatar } from './ClaudeAvatar'
 import { ToolCard } from './ToolCard'
 import { ChatImage } from './ChatImage'
 import { Markdown, UserText } from './Markdown'
+import type { ClaudeCommand } from '../../shared/claude-info-types'
 import { PermissionCard } from './PermissionCard'
 import { parseQuestions } from '../question-form'
 import type { Elicitation, ElicitationAnswer } from '../../shared/engine-types'
@@ -47,7 +48,7 @@ function ShellOutput({ uuid, text }: { uuid: string; text: string }) {
   )
 }
 
-export function Transcript({ pendingToolIds, groupToolCalls = true, items: allItems, hasMore, loadingOlder, loading, onReachTop, permissionRequests, onResolvePermission, elicitations = [], onAnswerElicitation, onOpenLink, livePreview, liveThinking = null, sending = false, savedTextOnly = false, showToolCalls = true, showThinking = true, onAtBottomChange, fileMissing = false, claudeIcon = { kind: 'initials' }, scrollToBottomSignal, thinkingExpanded = false, toolCardsExpanded = false, jumpTo = null, onJumped, pinnedUuids = NO_PINS, onResume }: {
+export function Transcript({ pendingToolIds, groupToolCalls = true, items: allItems, hasMore, loadingOlder, loading, onReachTop, permissionRequests, onResolvePermission, elicitations = [], onAnswerElicitation, onOpenLink, livePreview, liveThinking = null, sending = false, savedTextOnly = false, showToolCalls = true, showThinking = true, onAtBottomChange, fileMissing = false, claudeIcon = { kind: 'initials' }, scrollToBottomSignal, thinkingExpanded = false, toolCardsExpanded = false, jumpTo = null, onJumped, pinnedUuids = NO_PINS, onResume, commands = null }: {
   items: RenderItem[]
   hasMore: boolean
   loadingOlder: boolean
@@ -106,6 +107,8 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
   pinnedUuids?: ReadonlySet<string>
   /** Set while Claude can be asked to carry on after an interrupt: the latest one gets a Resume button. */
   onResume?: () => void
+  /** The folder's skills and commands, so a sent message can show the ones it names as chips. */
+  commands?: ClaudeCommand[] | null
 }) {
   const pending = permissionRequests ?? []
   const preview = livePreview ?? null
@@ -416,7 +419,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
                       )}
                       {part.texts.map(li => {
                         const it = turn.items[li]!
-                        return it.kind === 'text' ? <div key={keyAt(li)} className="bubble-me txt" data-msg={it.uuid}><PinBadge uuid={it.uuid} /><UserText text={it.text} /></div> : null
+                        return it.kind === 'text' ? <div key={keyAt(li)} className="bubble-me txt" data-msg={it.uuid}><PinBadge uuid={it.uuid} /><UserText text={it.text} commands={commands} /></div> : null
                       })}
                     </div>
                   ))}

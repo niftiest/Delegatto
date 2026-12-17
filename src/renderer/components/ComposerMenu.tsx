@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import type { ClaudeInfo } from '../../shared/claude-info-types'
+import type { ClaudeCommand, ClaudeInfo } from '../../shared/claude-info-types'
 
 /** What Claude Code has for this folder (commands and agents), fetched the first time
  *  `active` is true (a process has to start to ask, so never just for opening a chat). */
@@ -13,6 +13,22 @@ export function useClaudeInfo(active: boolean, cwd: string | null): ClaudeInfo |
     void api.claudeInfo(cwd).then(r => setInfo(r.ok ? r.info : 'failed')).catch(() => setInfo('failed'))
   }, [active, cwd])
   return info
+}
+
+/** A folder's skills and commands, fetched once `active` is true and again for another
+ *  folder. Null until they arrive, or if asking failed. */
+export function useCommandList(active: boolean, cwd: string | null): ClaudeCommand[] | null {
+  const [got, setGot] = useState<{ cwd: string | null; commands: ClaudeCommand[] | null } | null>(null)
+  const have = got !== null && got.cwd === cwd
+  useEffect(() => {
+    if (!active || have) return
+    let alive = true
+    void api.claudeInfo(cwd)
+      .then(r => { if (alive) setGot({ cwd, commands: r.ok ? r.info.commands : null }) })
+      .catch(() => { if (alive) setGot({ cwd, commands: null }) })
+    return () => { alive = false }
+  }, [active, cwd, have])
+  return have ? got.commands : null
 }
 
 /** The project's paths, fetched the first time `active` is true. */
