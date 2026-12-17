@@ -109,6 +109,7 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
   const firstAfter = db.prepare('SELECT seq, role, text FROM messages WHERE session_pk = ? AND seq > ? AND is_sidechain = 0 ORDER BY seq LIMIT 1')
   const markFrom = db.prepare('UPDATE messages SET rewound = 1 WHERE session_pk = ? AND seq > ? AND seq < ? AND is_sidechain = 0')
   const markRow = db.prepare('UPDATE messages SET rewound = 1 WHERE session_pk = ? AND uuid = ?')
+  const markFromIncl = db.prepare('UPDATE messages SET rewound = 1 WHERE session_pk = ? AND seq >= ? AND seq < ? AND is_sidechain = 0')
 
   const write = db.transaction(() => {
     // Apply the rewritten-file reset atomically with the rebuild that follows:
@@ -138,6 +139,11 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
         // Claude writes as it goes can lag behind, such as one closing just as another PC's
         // messages arrive, and would otherwise hide those messages.
         if (!isExplicitNote(row)) continue
+        // Since 2.1.348 the note names the first message it removed: everything from there to
+        // the note is gone, whatever the leaf was.
+        const cutUuid = (row as { cutUuid?: unknown }).cutUuid
+        const cut = typeof cutUuid === 'string' ? leafOf.get(sessionPk, cutUuid) as { seq: number } | undefined : undefined
+        if (cut !== undefined && cut.seq < seq) { markFromIncl.run(sessionPk, cut.seq, seq); continue }
         // Pointing back at a reply with a typed message after it, the chat went back to
         // there. Only a typed message: a tool's result after the reply is an ordinary turn,
         // and real chats do have those.

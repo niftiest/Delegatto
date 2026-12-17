@@ -122,6 +122,19 @@ describe('going back to a chat\'s first message', () => {
   })
 })
 
+describe('a rewind note that names the first removed message (cutUuid, 2.1.348+)', () => {
+  it('hides from that message to the note, whatever the leaf is', async () => {
+    const cut = (leafUuid: string, cutUuid: string): object => ({ type: 'last-prompt', lastPrompt: 'x', leafUuid, cutUuid, explicit: true, rewound: true, sessionId: 's' })
+    const { shown } = await indexed([
+      user('u1', null, 'go'), toolUse('a1', 'u1'), toolResult('r1', 'a1'),
+      user('u2', 'r1', 'gone'), assistant('a2', 'u2', 'gone too'),
+      cut('r1', 'u2'),
+      user('u3', 'r1', 'instead'), assistant('a3', 'u3', 'done')
+    ])
+    expect(await shown()).toEqual(['u1', 'a1', 'u3', 'a3'])
+  })
+})
+
 describe('ordinary chats are left alone', () => {
   it('a leaf on a reply followed by a tool result, which real chats have, hides nothing', async () => {
     const { shown } = await indexed([user('u1', null, 'go'), toolUse('a1', 'u1'), leaf('a1'), toolResult('r1', 'a1'), assistant('a2', 'r1', 'done')])
