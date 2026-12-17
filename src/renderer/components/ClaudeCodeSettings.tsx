@@ -22,6 +22,7 @@ const MODE_LABEL: Record<(typeof PERMISSION_MODES)[number], string> = {
   auto: 'Auto (Claude decides what needs asking)',
   acceptEdits: 'Accept file edits automatically',
   plan: 'Plan first (read-only until approved)',
+  dontAsk: 'Don’t ask (refuse what isn’t allowed)',
   bypassPermissions: 'Never ask (bypass permissions)'
 }
 
@@ -157,6 +158,8 @@ export function ClaudeCodeSettings({ projects, initialCwd }: { projects: Project
         <ChoiceRow k="permissions.defaultMode" label="When Claude wants to act"
           hint="Only for chats that don’t skip permissions"
           options={PERMISSION_MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))} />
+        <ChoiceRow k="permissions.denyInsteadOfPrompting" label="Refuse instead of asking"
+          hint="Claude Code refuses what would need a question, so no permission card shows" options={onOff} />
         <RuleList {...rowProps} k="permissions.allow" title="Always allow" hint="Tools and commands Claude may use without asking. “Allow always” in a chat adds to this project’s list." />
         <RuleList {...rowProps} k="permissions.ask" title="Always ask" hint="Ask every time, even when another rule would allow it." />
         <RuleList {...rowProps} k="permissions.deny" title="Never allow" hint="Blocked, whatever else is set." />

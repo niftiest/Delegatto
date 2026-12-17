@@ -87,8 +87,20 @@ function deletePath(obj: Record<string, unknown>, key: string): void {
 
 const BOOL_KEYS: ReadonlySet<ClaudeSettingKey> = new Set<ClaudeSettingKey>([
   'alwaysThinkingEnabled', 'autoMemoryEnabled', 'autoCompactEnabled', 'remoteControlAtStartup',
-  'enableAllProjectMcpServers', 'includeCoAuthoredBy', 'skipDangerousModePermissionPrompt'
+  'enableAllProjectMcpServers', 'includeCoAuthoredBy', 'skipDangerousModePermissionPrompt', 'permissions.denyInsteadOfPrompting'
 ])
+
+const RULE_KEYS: ReadonlySet<ClaudeSettingKey> = new Set<ClaudeSettingKey>(['permissions.allow', 'permissions.ask', 'permissions.deny'])
+
+/** Why Claude Code would refuse a permission rule, or null. Its own words: a rule is "Tool or
+ *  Tool(content) and must end at the closing )". */
+export function permissionRuleProblem(rule: string): string | null {
+  const open = rule.indexOf('(')
+  const tool = open === -1 ? rule : rule.slice(0, open)
+  if (!/^[A-Za-z0-9_.*:-]+$/.test(tool)) return `“${rule}” isn’t a rule: it starts with a tool name, such as Bash or Read.`
+  if (open !== -1 && !rule.endsWith(')')) return `“${rule}” isn’t a rule: it should be Tool or Tool(content), ending at the closing “)”.`
+  return null
+}
 
 /** Validates a value for a key. Returns the cleaned value, or an error. */
 export function validateSetting(key: ClaudeSettingKey, value: unknown): { ok: true; value: unknown } | { ok: false; error: string } {
@@ -98,6 +110,10 @@ export function validateSetting(key: ClaudeSettingKey, value: unknown): { ok: tr
     if (!Array.isArray(value) || !value.every(v => typeof v === 'string')) return bad('must be a list of text entries')
     const clean = [...new Set((value as string[]).map(v => v.trim()).filter(v => v.length > 0))]
     if (clean.some(v => v.length > 500)) return bad('an entry is too long')
+    if (RULE_KEYS.has(key)) {
+      const problem = clean.map(permissionRuleProblem).find(p => p !== null)
+      if (problem !== undefined && problem !== null) return { ok: false, error: problem }
+    }
     return { ok: true, value: clean }
   }
   switch (key) {

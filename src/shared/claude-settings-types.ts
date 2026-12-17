@@ -38,6 +38,7 @@ export const CLAUDE_SETTING_KEYS = [
   'permissions.allow',
   'permissions.ask',
   'permissions.deny',
+  'permissions.denyInsteadOfPrompting',
   'attribution.commit',
   'attribution.pr',
   'includeCoAuthoredBy',
@@ -64,7 +65,7 @@ export const LIST_KEYS: ReadonlySet<ClaudeSettingKey> = new Set<ClaudeSettingKey
   'permissions.allow', 'permissions.ask', 'permissions.deny', 'enabledMcpjsonServers', 'disabledMcpjsonServers'
 ])
 
-export const PERMISSION_MODES = ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'] as const
+export const PERMISSION_MODES = ['default', 'auto', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const
 
 export type ClaudeSettingsView = {
   target: ClaudeSettingsTarget

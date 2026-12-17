@@ -56,6 +56,18 @@ describe('Claude Code settings files', () => {
     expect(readSettingsView(loc, { scope: 'user' }).error).toMatch(/Not valid JSON/)
   })
 
+  it('checks permission rules the way Claude Code reads them', () => {
+    expect(validateSetting('permissions.deny', ['Bash(git*']).ok).toBe(false)
+    expect(validateSetting('permissions.deny', ['Bash(git *) and more']).ok).toBe(false)
+    expect(validateSetting('permissions.allow', ['Bash(git *)', 'Read', 'Bash(rm:*)', 'mcp__docs__search', 'Read(//c/x/**)', 'WebFetch(domain:example.com)']).ok).toBe(true)
+  })
+
+  it('knows dontAsk and denyInsteadOfPrompting', () => {
+    expect(validateSetting('permissions.defaultMode', 'dontAsk').ok).toBe(true)
+    expect(validateSetting('permissions.denyInsteadOfPrompting', true).ok).toBe(true)
+    expect(validateSetting('permissions.denyInsteadOfPrompting', 'yes').ok).toBe(false)
+  })
+
   it('validates values and refuses unknown or user-only keys in a project', () => {
     expect(validateSetting('cleanupPeriodDays', 0).ok).toBe(false)
     expect(validateSetting('cleanupPeriodDays', 3650).ok).toBe(true)
