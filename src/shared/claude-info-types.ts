@@ -58,19 +58,19 @@ export type McpCheckResult = { ok: true; servers: McpServerStatus[] } | { ok: fa
 
 export type ClaudeInfoResult = { ok: true; info: ClaudeInfo } | { ok: false; error: string }
 
-/** Slash commands that need Claude Code's terminal: tested against 2.1.316 and 2.1.318
+/** Slash commands that need Claude Code's terminal: tested against 2.1.316, 2.1.318 and 2.1.350
  *  without a terminal (or, for logins and installers, inherently interactive). Ones
  *  Delegatto answers itself (appCommandOf, /mcp, /add-dir, /btw, /rename, /rewind, /fork,
  *  /clear) aren't here, and neither is /doctor, which runs headless as a bundled skill.
  *  Claude's own command list can't answer this alone: it lists a few of these
  *  and leaves out aliases that do work, such as /cost. */
 export const TERMINAL_ONLY_COMMANDS: ReadonlySet<string> = new Set([
-  'artifacts', 'autofix-pr', 'background', 'brief', 'bug', 'cd', 'cloud-plugins', 'daemon', 'design-login',
+  'access', 'artifacts', 'autofix-pr', 'background', 'big-bets', 'brief', 'buddy', 'bug', 'cd', 'cloud-plugins', 'daemon',
   'desktop', 'feedback', 'ide', 'install', 'install-github-app',
-  'install-slack-app', 'keybindings', 'login', 'logout', 'loops', 'mobile', 'passes',
-  'powerup', 'privacy-settings', 'radio', 'rate-limit-options', 'remote-env',
-  'restart', 'sandbox', 'scroll-speed', 'send-to-project', 'session', 'setup-bedrock', 'setup-vertex',
-  'statusline', 'stickers', 'subtask', 'teleport', 'terminal-setup', 'todos', 'tui', 'ultraplan', 'upgrade',
+  'install-slack-app', 'keybindings', 'limit-reset', 'login', 'logout', 'mobile', 'notifications', 'passes',
+  'powerup', 'privacy-settings', 'project', 'radio', 'rate-limit-options', 'remote-env',
+  'restart', 'sandbox', 'scroll-speed', 'send-to-project', 'session', 'setup-bedrock', 'setup-vertex', 'ship',
+  'statusline', 'steward', 'stickers', 'subtask', 'tags', 'teleport', 'terminal-setup', 'todos', 'tui', 'ultraplan', 'upgrade', 'use-case',
   'vim', 'voice', 'web-setup', 'wellbeing', 'workflows'
 ])
 
@@ -93,7 +93,7 @@ export const APP_COMMANDS: ReadonlyArray<Pick<ClaudeCommand, 'name' | 'descripti
   { name: 'remote-control', description: 'Continue this chat from claude.ai or the Claude app', argumentHint: '[on|off]', aliases: ['rc'] },
   { name: 'chrome', description: 'Claude in Chrome settings', argumentHint: '', aliases: [] },
   { name: 'color', description: 'In the terminal, the prompt bar’s color; here, how to tell chats apart', argumentHint: '', aliases: [] },
-  { name: 'release-notes', description: 'Claude Code’s release notes', argumentHint: '', aliases: [] },
+  { name: 'changelog', description: 'What’s new in Claude Code', argumentHint: '', aliases: ['release-notes'] },
   { name: 'hooks', description: 'See, add and remove the hooks Claude Code runs', argumentHint: '', aliases: [] },
   { name: 'diff', description: 'See what has changed in this folder, file by file', argumentHint: '', aliases: [] },
   { name: 'tasks', description: 'See, follow and stop this chat’s background tasks', argumentHint: '', aliases: ['bashes'] },

@@ -164,6 +164,16 @@ describe('asking Claude Code what it has', () => {
     expect(commands[5]!.argumentHint).toBe('<instructions>')
   })
 
+  it('uses the shorter menu text when Claude Code sends one (2.1.350)', () => {
+    const [loop, build] = parseCommands([
+      { name: 'loop', description: 'Run a prompt or slash command on a recurring interval (e.g. /loop 5m /foo). Omit the interval to let the model self-pace.', menuDescription: 'Repeat a prompt or command on an interval', builtin: true },
+      { name: 'build', description: 'Autonomous build loop with many words (user)', menuDescription: 'Build loop (user)', descriptionEnding: ' (user)' }
+    ])
+    expect(loop!.description).toBe('Repeat a prompt or command on an interval')
+    expect(build!.description).toBe('Build loop')
+    expect(build!.source).toBe('user')
+  })
+
   it('reads the agents from the initialize answer', () => {
     expect(parseAgents([
       { name: 'Explore', description: 'Read-only search agent', model: 'haiku' },

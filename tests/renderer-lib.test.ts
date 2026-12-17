@@ -1339,3 +1339,22 @@ describe('/rc and /remote-control', () => {
     expect(APP_COMMANDS.find(c => c.name === 'remote-control')?.aliases).toEqual(['rc'])
   })
 })
+
+describe('Claude Code 2.1.350 commands', () => {
+  it('/changelog (the new name of /release-notes) opens the release notes too', async () => {
+    const { appCommandOf } = await import('../src/renderer/lib')
+    expect(appCommandOf('/changelog')).toEqual({ kind: 'releaseNotes' })
+    expect(appCommandOf('/release-notes')).toEqual({ kind: 'releaseNotes' })
+    expect(APP_COMMANDS.find(c => c.name === 'changelog')?.aliases).toEqual(['release-notes'])
+  })
+  it('offers a terminal for the new commands a headless Claude refuses or does not know', async () => {
+    const { terminalOnlyCommand } = await import('../src/renderer/lib')
+    for (const c of ['limit-reset', 'tags', 'project', 'buddy', 'use-case', 'big-bets', 'access', 'ship', 'steward', 'notifications']) {
+      expect(terminalOnlyCommand('/' + c)).toBe('/' + c)
+    }
+  })
+  it('no longer lists the removed /loops and /design-login', () => {
+    expect(TERMINAL_ONLY_COMMANDS.has('loops')).toBe(false)
+    expect(TERMINAL_ONLY_COMMANDS.has('design-login')).toBe(false)
+  })
+})

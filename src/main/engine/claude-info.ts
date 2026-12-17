@@ -60,13 +60,15 @@ export function parseCommands(raw: unknown): ClaudeCommand[] {
   for (const c of raw) {
     if (!isObj(c) || typeof c.name !== 'string' || c.name.length === 0) continue
     const description = typeof c.description === 'string' ? c.description : ''
+    // 2.1.350 adds a shorter text for menus; it ends with the same source tag.
+    const shown = typeof c.menuDescription === 'string' && c.menuDescription.trim() !== '' ? c.menuDescription : description
     if (c.name.startsWith('__') || /sessions only\)\s*$/.test(description)) continue
     if (TERMINAL_ONLY_COMMANDS.has(c.name)) continue
     out.push({
       name: c.name,
       argumentHint: typeof c.argumentHint === 'string' ? c.argumentHint : '',
       aliases: Array.isArray(c.aliases) ? c.aliases.filter((a): a is string => typeof a === 'string') : [],
-      ...classify(c.name, description, c.builtin === true)
+      ...classify(c.name, shown, c.builtin === true)
     })
   }
   return out

@@ -1513,7 +1513,7 @@ export function appCommandOf(text: string): AppCommand | null {
     case 'plan': return { kind: 'plan', text: args.toLowerCase() === 'open' ? '' : args }
     case 'usage': case 'cost': case 'stats': return { kind: 'usage' }
     case 'status': return { kind: 'status' }
-    case 'release-notes': return { kind: 'releaseNotes' }
+    case 'changelog': case 'release-notes': return { kind: 'releaseNotes' }
     case 'exit': case 'quit': return { kind: 'exit' }
     case 'color': return { kind: 'note', text: '/color only colors the prompt bar in Claude Code’s terminal. To tell chats apart here, right-click a project in the chat list and choose Change icon.' }
     // Bare, Claude Code lists what there is; with a name, the header's choice is set.
