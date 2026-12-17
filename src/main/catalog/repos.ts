@@ -106,7 +106,7 @@ const SESSION_COLUMNS = `
   id, session_id AS sessionId, COALESCE(custom_title, ai_title, title) AS title, message_count AS messageCount,
   COALESCE(last_message_ts, last_ts) AS lastTs, model, git_branch AS gitBranch,
   input_tokens AS inputTokens, output_tokens AS outputTokens,
-  cache_read AS cacheRead, cache_write AS cacheWrite
+  cache_read AS cacheRead, cache_write AS cacheWrite, cache_write_5m AS cacheWrite5m
 `
 
 export function listSessions(db: Catalog, projectId: number): SessionSummary[] {
@@ -125,9 +125,9 @@ export function sumTotalCostUsd(db: Catalog): number {
   const rows = db.prepare(`
     SELECT model,
            input_tokens AS inputTokens, output_tokens AS outputTokens,
-           cache_read AS cacheRead, cache_write AS cacheWrite
+           cache_read AS cacheRead, cache_write AS cacheWrite, cache_write_5m AS cacheWrite5m
     FROM sessions
-  `).all() as Array<{ model: string | null; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number }>
+  `).all() as Array<{ model: string | null; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; cacheWrite5m: number }>
   let total = 0
   for (const r of rows) total += costOfSession(r.model, r)
   return total

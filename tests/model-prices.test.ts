@@ -29,14 +29,14 @@ function install(version: string, contents: string | Buffer): string {
 }
 
 describe('parseModelPrices', () => {
-  it('gives each model its tier, using the one-hour cache-write rate', () => {
+  it('gives each model its tier, with both cache-write rates', () => {
     const prices = parseModelPrices(CATALOG)!
-    expect(prices.models['claude-sonnet-5']).toEqual({ input: 2, output: 10, cacheRead: 0.2, cacheWrite: 4 })
-    expect(prices.models['claude-sonnet-6']).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.2 })
+    expect(prices.models['claude-sonnet-5']).toEqual({ input: 2, output: 10, cacheRead: 0.2, cacheWrite: 4, cacheWrite5m: 2.5 })
+    expect(prices.models['claude-sonnet-6']).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.2, cacheWrite5m: 0.125 })
   })
 
   it('takes the last of each name as its newest', () => {
-    expect(parseModelPrices(CATALOG)!.newest.sonnet).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.2 })
+    expect(parseModelPrices(CATALOG)!.newest.sonnet).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.2, cacheWrite5m: 0.125 })
   })
 
   it('leaves out a model whose tier is missing', () => {

@@ -59,6 +59,12 @@ describe('costOfSession', () => {
     expect(cost).toBeCloseTo(32.2, 5)
   })
 
+  it('prices five-minute cache writes at their own rate', () => {
+    // Opus 5.5: 1M written for an hour @ $8 + 1M written for five minutes @ $5 (1.25x input)
+    const cost = costOfSession('opus', { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 2_000_000, cacheWrite5m: 1_000_000 })
+    expect(cost).toBeCloseTo(13, 5)
+  })
+
   it('is zero for a session with no tokens', () => {
     expect(costOfSession('sonnet', { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0 })).toBe(0)
   })

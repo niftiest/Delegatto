@@ -57,6 +57,19 @@ describe('indexFile', () => {
     expect(tools.tool_names).toBe('Read')
   })
 
+  it('keeps how much of the cache was written for five minutes', async () => {
+    const f = join(dir, 'sess-1.jsonl')
+    const row = JSON.stringify({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-07-23T10:01:00Z',
+      message: { role: 'assistant', id: 'm1', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'ok' }],
+        usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 30, cache_creation: { ephemeral_5m_input_tokens: 20, ephemeral_1h_input_tokens: 10 } } } })
+    writeFileSync(f, `${userRow('u1', 'hi')}\n${row}\n${row}\n`)
+    const db = openCatalog(':memory:')
+    const res = await indexFile(db, fileRecord(f))
+    const session = db.prepare('SELECT cache_write, cache_write_5m FROM sessions WHERE id = ?').get(res.sessionPk) as Record<string, unknown>
+    expect(session).toEqual({ cache_write: 30, cache_write_5m: 20 })
+    expect(listSessions(db, 1)[0]!.cacheWrite5m).toBe(20)
+  })
+
   it('skips a file whose size and mtime are unchanged', async () => {
     const f = join(dir, 'sess-1.jsonl')
     writeFileSync(f, `${userRow('u1', 'hello')}\n`)

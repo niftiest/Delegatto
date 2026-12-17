@@ -27,7 +27,7 @@ export function parseModelPrices(text: string): ModelPrices | null {
   const tiers = new Map<string, Pricing>()
   for (const m of text.slice(tiersStart, modelsStart).matchAll(TIER)) {
     // A tier's long_prompt rates have no name of their own, so they never match as a tier.
-    tiers.set(m[1]!, { input: Number(m[2]), output: Number(m[3]), cacheWrite: Number(m[5]), cacheRead: Number(m[6]) })
+    tiers.set(m[1]!, { input: Number(m[2]), output: Number(m[3]), cacheWrite: Number(m[5]), cacheWrite5m: Number(m[4]), cacheRead: Number(m[6]) })
   }
 
   const body = text.slice(modelsStart)

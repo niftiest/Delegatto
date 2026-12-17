@@ -13,7 +13,7 @@ type SessionState = {
   indexed_offset: number; indexed_seq: number; file_size: number; file_mtime_ms: number; last_usage: string | null
 }
 
-type UsageCounts = [input: number, output: number, cacheRead: number, cacheWrite: number]
+type UsageCounts = [input: number, output: number, cacheRead: number, cacheWrite: number, cacheWrite5m?: number]
 /** The last API message seen, as a message can continue into the next indexing pass. */
 type LastUsage = { id: string; counts: UsageCounts }
 
@@ -98,7 +98,7 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
   let aiTitle: string | null = null
   let firstTs: string | null = null
   let lastTs: string | null = null
-  let inputTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0
+  let inputTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0, cacheWrite5m = 0
   // Each content block of an API message is its own row, repeating the message's usage.
   // Count the message once, at the figures its latest row reports.
   const usageById = new Map<string, UsageCounts>()
@@ -125,7 +125,7 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
         UPDATE sessions SET
           indexed_offset = 0, indexed_seq = 0, message_count = 0,
           first_ts = NULL, last_ts = NULL, last_message_ts = NULL, title = NULL, custom_title = NULL, ai_title = NULL, model = NULL, git_branch = NULL,
-          input_tokens = 0, output_tokens = 0, cache_read = 0, cache_write = 0, last_usage = NULL
+          input_tokens = 0, output_tokens = 0, cache_read = 0, cache_write = 0, cache_write_5m = 0, last_usage = NULL
         WHERE id = ?
       `).run(sessionPk)
     }
@@ -180,13 +180,14 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
       }
       const usage = row.message.usage
       if (usage !== undefined) {
-        const counts: UsageCounts = [usage.input_tokens ?? 0, usage.output_tokens ?? 0, usage.cache_read_input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0]
+        const counts: UsageCounts = [usage.input_tokens ?? 0, usage.output_tokens ?? 0, usage.cache_read_input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0, usage.cache_creation?.ephemeral_5m_input_tokens ?? 0]
         const id = row.message.id
         const counted = id === undefined ? undefined : usageById.get(id)
         inputTokens += counts[0] - (counted?.[0] ?? 0)
         outputTokens += counts[1] - (counted?.[1] ?? 0)
         cacheRead += counts[2] - (counted?.[2] ?? 0)
         cacheWrite += counts[3] - (counted?.[3] ?? 0)
+        cacheWrite5m += (counts[4] ?? 0) - (counted?.[4] ?? 0)
         if (id !== undefined) {
           usageById.set(id, counts)
           lastUsage = { id, counts }
@@ -205,10 +206,10 @@ export async function indexFile(db: Catalog, file: DiscoveredFile): Promise<Inde
         title = COALESCE(title, ?), custom_title = COALESCE(?, custom_title), ai_title = COALESCE(?, ai_title),
         model = COALESCE(?, model), git_branch = COALESCE(git_branch, ?),
         input_tokens = input_tokens + ?, output_tokens = output_tokens + ?,
-        cache_read = cache_read + ?, cache_write = cache_write + ?, last_usage = ?
+        cache_read = cache_read + ?, cache_write = cache_write + ?, cache_write_5m = cache_write_5m + ?, last_usage = ?
       WHERE id = ?
     `).run(endOffset, seqEnd, sessionPk, firstTs, lastTs, sessionPk, title, customTitle, aiTitle, model, gitBranch,
-           inputTokens, outputTokens, cacheRead, cacheWrite, lastUsage === null ? null : JSON.stringify(lastUsage), sessionPk)
+           inputTokens, outputTokens, cacheRead, cacheWrite, cacheWrite5m, lastUsage === null ? null : JSON.stringify(lastUsage), sessionPk)
 
     if (cwd !== null) setProjectCwd(db, projectId, cwd)
     db.prepare('UPDATE projects SET last_activity = MAX(COALESCE(last_activity, \'\'), ?) WHERE id = ?')

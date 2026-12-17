@@ -58,7 +58,8 @@ export function ChatHeaderControls({ session, liveModel, mode, onChangeMode }: {
     inputTokens: session.inputTokens,
     outputTokens: session.outputTokens,
     cacheRead: session.cacheRead,
-    cacheWrite: session.cacheWrite
+    cacheWrite: session.cacheWrite,
+    cacheWrite5m: session.cacheWrite5m
   })
 
   // A model set to a resolved id we don't list still needs to be selectable

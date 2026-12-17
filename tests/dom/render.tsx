@@ -17,7 +17,7 @@ export function channel(id: number, name: string, extra: Partial<ChannelRow> = {
 export function session(id: number, title: string | null = `Chat ${id}`): SessionSummary {
   return {
     id, sessionId: `0000000${id}-aaaa-bbbb-cccc-dddddddddddd`.slice(-36), title, messageCount: 2,
-    lastTs: '2026-11-08T12:00:00Z', model: null, gitBranch: null, inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0
+    lastTs: '2026-11-08T12:00:00Z', model: null, gitBranch: null, inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, cacheWrite5m: 0
   }
 }
 

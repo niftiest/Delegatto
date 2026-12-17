@@ -86,7 +86,7 @@ export function UsageFooter({ usage, session }: { usage: PlanUsage; session: Ses
     )
   }
   if (session === null) return <div className="nav-foot-sub">Open a chat to see its tokens and cost</div>
-  const tokens = { inputTokens: session.inputTokens, outputTokens: session.outputTokens, cacheRead: session.cacheRead, cacheWrite: session.cacheWrite }
+  const tokens = { inputTokens: session.inputTokens, outputTokens: session.outputTokens, cacheRead: session.cacheRead, cacheWrite: session.cacheWrite, cacheWrite5m: session.cacheWrite5m }
   return (
     <>
       <div className="usage-head" title="Estimated list-price cost of this chat's token usage">This chat · {formatCost(costOfSession(session.model, tokens))}</div>

@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { CONVERSATION_TEXT } from './conversation-text'
 
-export const SCHEMA_VERSION = 14
+export const SCHEMA_VERSION = 15
 
 // The base (v1) schema. Applied unconditionally on every open (see db.ts) --
 // every statement here has been additive-safe (CREATE ... IF NOT EXISTS)
@@ -150,6 +150,15 @@ function addLastMessageTime(db: Database.Database): void {
   db.exec(`UPDATE sessions SET last_message_ts = (SELECT MAX(m.ts) FROM messages m WHERE m.session_pk = sessions.id AND ${CONVERSATION_TEXT})`)
 }
 
+/** Five-minute cache writes cost less than one-hour ones, so they're counted apart. Every chat
+ *  is read again from the start for them, which also hides what rewinds removed in chats read
+ *  before Delegatto followed a rewind note's cutUuid. Pins are kept. */
+function addFiveMinuteCacheWrites(db: Database.Database): void {
+  const cols = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]
+  if (!cols.some(c => c.name === 'cache_write_5m')) db.exec('ALTER TABLE sessions ADD COLUMN cache_write_5m INTEGER NOT NULL DEFAULT 0')
+  db.exec('UPDATE sessions SET indexed_offset = 9007199254740991, file_size = -1')
+}
+
 function addHiddenColumn(db: Database.Database): void {
   const cols = db.prepare('PRAGMA table_info(channel_meta)').all() as { name: string }[]
   if (!cols.some(c => c.name === 'hidden')) {
@@ -248,5 +257,6 @@ export const MIGRATIONS: Migration[] = [
   // read again from the start (an offset past the end reads as rewritten), keeping pins.
   { toVersion: 12, apply: db => db.exec('UPDATE sessions SET indexed_offset = 9007199254740991, file_size = -1 WHERE id IN (SELECT DISTINCT session_pk FROM messages WHERE rewound = 1)') },
   { toVersion: 13, apply: db => db.exec(MIGRATION_13_ROOMS) },
-  { toVersion: 14, apply: addLastMessageTime }
+  { toVersion: 14, apply: addLastMessageTime },
+  { toVersion: 15, apply: addFiveMinuteCacheWrites }
 ]

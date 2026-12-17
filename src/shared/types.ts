@@ -32,7 +32,8 @@ export type ChannelRow = ProjectSummary & {
 export type SessionSummary = {
   id: number; sessionId: string; title: string | null; messageCount: number
   lastTs: string | null; model: string | null; gitBranch: string | null
-  inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number
+  /** `cacheWrite5m`: the part of cacheWrite written for five minutes (the rest for an hour). */
+  inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; cacheWrite5m: number
 }
 
 export type SearchHit = {

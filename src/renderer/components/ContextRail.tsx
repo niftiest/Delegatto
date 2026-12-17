@@ -69,7 +69,8 @@ export function ContextRail({ session, fsEntries, hasKey, canCreateImage, onCrea
     inputTokens: session?.inputTokens ?? 0,
     outputTokens: session?.outputTokens ?? 0,
     cacheRead: session?.cacheRead ?? 0,
-    cacheWrite: session?.cacheWrite ?? 0
+    cacheWrite: session?.cacheWrite ?? 0,
+    cacheWrite5m: session?.cacheWrite5m ?? 0
   }
   const cost = session ? costOfSession(session.model, tokens) : 0
 

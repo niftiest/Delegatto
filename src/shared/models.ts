@@ -69,8 +69,9 @@ export const IMAGE_MODELS: ModelOption[] = [
 ]
 
 /** Per-million-token USD list prices, for a rough in-app estimate rather than billing truth.
- *  `cacheWrite` is the one-hour rate, which is what Claude Code's own recorded costs match. */
-export type Pricing = { input: number; output: number; cacheRead: number; cacheWrite: number }
+ *  `cacheWrite` is the one-hour rate; `cacheWrite5m` the five-minute one (1.25x input when a
+ *  price list doesn't give it). */
+export type Pricing = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite5m?: number }
 
 const rates = (input: number, output: number, cacheRead: number, cacheWrite: number): Pricing => ({ input, output, cacheRead, cacheWrite })
 const OPUS_4_5_TO_5 = rates(5, 25, 0.5, 10)
@@ -156,6 +157,8 @@ export type SessionTokens = {
   outputTokens: number
   cacheRead: number
   cacheWrite: number
+  /** The part of cacheWrite written for five minutes. */
+  cacheWrite5m?: number
 }
 
 /** Approximate USD cost of a session's token usage at the given model's list
@@ -163,11 +166,13 @@ export type SessionTokens = {
 export function costOfSession(model: string | null | undefined, tokens: SessionTokens): number {
   const p = resolveModelPricing(model)
   const per = 1_000_000
+  const fiveMinute = Math.min(tokens.cacheWrite5m ?? 0, tokens.cacheWrite)
   return (
     (tokens.inputTokens * p.input +
       tokens.outputTokens * p.output +
       tokens.cacheRead * p.cacheRead +
-      tokens.cacheWrite * p.cacheWrite) /
+      (tokens.cacheWrite - fiveMinute) * p.cacheWrite +
+      fiveMinute * (p.cacheWrite5m ?? p.input * 1.25)) /
     per
   )
 }
