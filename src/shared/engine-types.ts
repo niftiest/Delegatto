@@ -19,11 +19,12 @@ export type Elicitation = {
 
 export type ElicitationAnswer = { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
 
-/** The modes the terminal's Shift+Tab goes through. `auto` only appears when Claude Code says it's on. */
+/** The modes the terminal's Shift+Tab goes through, in its order. */
 export const PERMISSION_MODES = [
   { value: 'default', label: 'Ask first' },
   { value: 'acceptEdits', label: 'Accept edits' },
   { value: 'plan', label: 'Plan' },
+  { value: 'auto', label: 'Auto' },
   { value: 'bypassPermissions', label: 'Bypass permissions' }
 ] as const
 

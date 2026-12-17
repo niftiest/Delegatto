@@ -6,7 +6,7 @@ import { openCatalog } from '../src/main/catalog/db'
 import { upsertProject, upsertSession } from '../src/main/catalog/repos'
 import { forkTranscript, promptHistory, replaceSessionId, titleRow } from '../src/main/engine/chat-actions'
 import { filterHistory, stepHistory } from '../src/renderer/prompt-history'
-import { isForkCommand, nextPermissionMode, renameCommandOf, sideQuestionOf, suggestionLabel } from '../src/renderer/lib'
+import { isForkCommand, nextPermissionMode, permissionModeLabel, renameCommandOf, sideQuestionOf, suggestionLabel } from '../src/renderer/lib'
 
 let dir: string
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'cc-chat-')) })
@@ -98,8 +98,12 @@ describe('commands the app handles itself', () => {
   it('goes through the modes in order, and starts again from one outside the list', () => {
     expect(nextPermissionMode('default')).toBe('acceptEdits')
     expect(nextPermissionMode('acceptEdits')).toBe('plan')
+    // As in the terminal: auto comes after plan, before bypass.
+    expect(nextPermissionMode('plan')).toBe('auto')
+    expect(nextPermissionMode('auto')).toBe('bypassPermissions')
     expect(nextPermissionMode('bypassPermissions')).toBe('default')
-    expect(nextPermissionMode('auto')).toBe('default')
+    expect(nextPermissionMode('dontAsk')).toBe('default')
+    expect(permissionModeLabel('auto')).toBe('Auto')
   })
 
   it('says what "do not ask again" adds', () => {
