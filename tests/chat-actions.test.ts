@@ -92,7 +92,7 @@ describe('commands the app handles itself', () => {
     expect(renameCommandOf('/rename New name')).toBe('New name')
     expect(renameCommandOf('/rename')).toBeNull()
     expect(isForkCommand('/fork')).toBe(true)
-    expect(isForkCommand('/fork please')).toBe(false)
+    expect(isForkCommand('/fork please')).toBe(true)
   })
 
   it('goes through the modes in order, and starts again from one outside the list', () => {

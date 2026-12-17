@@ -1456,7 +1456,7 @@ export function sideQuestionOf(text: string): string | null {
 
 /** The name in `/rename name`, or null. A bare `/rename` is left to Claude Code, which picks one. */
 export function renameCommandOf(text: string): string | null {
-  const m = /^\s*\/rename\s+([\s\S]+)$/.exec(text)
+  const m = /^\s*\/(?:rename|name)\s+([\s\S]+)$/.exec(text)
   return m === null ? null : m[1]!.trim()
 }
 
@@ -1473,10 +1473,12 @@ export type AppCommand =
   /** `claude plugin <args>`, run at once, as `/plugin install x` does in the terminal. */
   | { kind: 'pluginAction'; args: string[] }
   | { kind: 'memory' }
-  | { kind: 'search' }
+  | { kind: 'search'; query: string }
   | { kind: 'copy'; nth: number }
   | { kind: 'help' }
   | { kind: 'plan'; text: string }
+  /** `/plan open`: show the chat's latest plan. */
+  | { kind: 'showPlan' }
   | { kind: 'usage' }
   | { kind: 'status' }
   | { kind: 'releaseNotes' }
@@ -1505,13 +1507,13 @@ export function appCommandOf(text: string): AppCommand | null {
     case 'config': case 'settings': return args === '' ? { kind: 'settings', section: 'claude' } : null
     case 'chrome': return { kind: 'settings', section: 'engine' }
     case 'memory': return { kind: 'memory' }
-    case 'resume': case 'continue': return { kind: 'search' }
+    case 'resume': case 'continue': return { kind: 'search', query: args }
     case 'copy': {
       const n = args === '' ? 1 : Number(args)
       return Number.isInteger(n) && n >= 1 ? { kind: 'copy', nth: n } : { kind: 'copy', nth: 1 }
     }
     case 'help': return { kind: 'help' }
-    case 'plan': return { kind: 'plan', text: args.toLowerCase() === 'open' ? '' : args }
+    case 'plan': return args.toLowerCase() === 'open' ? { kind: 'showPlan' } : { kind: 'plan', text: args }
     case 'usage': case 'cost': case 'stats': return { kind: 'usage' }
     case 'status': return { kind: 'status' }
     case 'changelog': case 'release-notes': return { kind: 'releaseNotes' }
@@ -1589,7 +1591,7 @@ export function addDirCommandOf(text: string): string | null {
 
 /** /rewind, and the name it also goes by in the terminal. */
 export function isRewindCommand(text: string): boolean {
-  return /^\s*\/(rewind|checkpoint)\s*$/.test(text)
+  return /^\s*\/(rewind|checkpoint|undo)\s*$/.test(text)
 }
 
 /** Whether a background task has output the app can read: shell commands and monitors. */
@@ -1611,7 +1613,23 @@ export function plainTerminalText(text: string): string {
 }
 
 export function isForkCommand(text: string): boolean {
-  return /^\s*\/(fork|branch)\s*$/.test(text)
+  return forkCommandOf(text) !== null
+}
+
+/** /branch [name] and /fork [directive]: a copy of the chat, named, or with the directive sent
+ *  to it (where the terminal starts a background agent with the whole conversation). */
+export function forkCommandOf(text: string): { title?: string; directive?: string } | null {
+  const m = /^\s*\/(fork|branch)(?:\s+([\s\S]*))?$/.exec(text)
+  if (m === null) return null
+  const rest = (m[2] ?? '').trim()
+  if (rest === '') return {}
+  return m[1] === 'branch' ? { title: rest } : { directive: rest }
+}
+
+/** The name `/clear name` (or /new, /reset) gives the new chat, or null. */
+export function clearCommandName(text: string): string | null {
+  const m = /^\s*\/(?:clear|new|reset)\s+([\s\S]+)$/.exec(text)
+  return m === null ? null : m[1]!.trim()
 }
 
 export function isClearCommand(text: string): boolean {
@@ -2062,4 +2080,15 @@ export function uncheckedNotice(tools: readonly string[]): string {
   return tools.length === 1
     ? `Auto mode couldn't check a ${names} call, so it didn't run. To run it, switch this chat to Ask first and try again, or add an allow rule for it.`
     : `Auto mode couldn't check some ${names} calls, so they didn't run. To run them, switch this chat to Ask first and try again, or add allow rules for them.`
+}
+
+/** The plan Claude last put forward in this chat (its latest ExitPlanMode call), or null. */
+export function latestPlan(items: readonly RenderItem[]): string | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind !== 'tool' || item.name !== 'ExitPlanMode') continue
+    const plan = (item.input as { plan?: unknown } | null)?.plan
+    if (typeof plan === 'string' && plan.trim() !== '') return plan
+  }
+  return null
 }

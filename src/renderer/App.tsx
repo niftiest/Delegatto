@@ -100,6 +100,7 @@ export function App() {
   // A folder to start in: only from an empty project's own New chat button.
   const [newChatCwd, setNewChatCwd] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   // A project opened from outside the chat list, which has to bring it into view.
   const [revealChannel, setRevealChannel] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -446,11 +447,11 @@ export function App() {
 
   // /clear: this chat stays in the history; a new one opens in the same folder.
   // Shares createChat's in-flight guard. Answers an error for the pane to show.
-  async function clearChat(sessionPk: number): Promise<string | null> {
+  async function clearChat(sessionPk: number, name: string | null = null): Promise<string | null> {
     if (creatingChatRef.current) return null
     creatingChatRef.current = true
     try {
-      const outcome = await api.clearChat(sessionPk)
+      const outcome = await api.clearChat(sessionPk, name)
       if (!outcome.ok) return outcome.error
       if (outcome.unchanged) return null
       await openCreatedChat(outcome.cwd, outcome.sessionId)
@@ -682,7 +683,7 @@ export function App() {
   // What the main pane asks of the window.
   const appActions: AppActions = {
     openSettings: section => { setSettingsSection(section); setSettingsOpen(true) },
-    openSearch: () => setSearchOpen(true),
+    openSearch: (query?: string) => { setSearchQuery(query ?? ''); setSearchOpen(true) },
     openMemory: p => setMemoryChannel(p),
     openNewChat: cwd => { setNewChatCwd(cwd); setNewChatOpen(true) },
     deleteChat: target => setDeleteTarget(target),
@@ -908,9 +909,10 @@ export function App() {
       {searchOpen && (
         <SearchOverlay
           channels={channels}
-          onClose={() => setSearchOpen(false)}
-          onOpen={(pk, dir, jump) => void openSearchResult(pk, dir, jump).then(focusComposer)}
-          onOpenProject={p => { setSearchOpen(false); void openProject(p).then(focusComposer) }}
+          initialQuery={searchQuery}
+          onClose={() => { setSearchOpen(false); setSearchQuery('') }}
+          onOpen={(pk, dir, jump) => { setSearchQuery(''); void openSearchResult(pk, dir, jump).then(focusComposer) }}
+          onOpenProject={p => { setSearchOpen(false); setSearchQuery(''); void openProject(p).then(focusComposer) }}
           onOpenRoom={(id, postId) => { setSearchOpen(false); setSidebarExpanded(true); openRoom(id, postId) }}
         />
       )}

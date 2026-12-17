@@ -618,13 +618,13 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
-  ipcMain.handle(ENGINE_IPC.clearChat, (_e, sessionPk: number): ClearChatOutcome => {
+  ipcMain.handle(ENGINE_IPC.clearChat, (_e, sessionPk: number, name?: string | null): ClearChatOutcome => {
     const info = getEngineSessionInfo(db, sessionPk)
     if (info === null) return { ok: false, error: 'That chat is no longer available.' }
     if (info.cwd === null || info.cwd.length === 0) return { ok: false, error: "This chat's folder is unknown, so a new chat can't start there." }
     if (pool.isTurnRunning(info.filePath)) return { ok: false, error: 'Claude is still replying here. Wait for it to finish, or press Esc to stop it, then try again.' }
     if (!existsSync(info.filePath)) return { ok: true, cwd: info.cwd, sessionId: info.resumeId, unchanged: true }
-    const outcome = startNewChat({ db, makeSessionId: () => randomUUID(), cwdExists, claudeHomeDir: claudeHome() }, { cwd: info.cwd, skipPermissions: false })
+    const outcome = startNewChat({ db, makeSessionId: () => randomUUID(), cwdExists, claudeHomeDir: claudeHome() }, { cwd: info.cwd, skipPermissions: false, ...(typeof name === 'string' && name.trim() !== '' ? { name: name.trim().slice(0, 200) } : {}) })
     if (!outcome.ok) return { ok: false, error: outcome.error }
     pool.releaseIdle(info.filePath)
     return { ok: true, cwd: info.cwd, sessionId: outcome.result.sessionId, unchanged: false }
@@ -978,7 +978,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     if (!done) appendFileSync(info.filePath, titleRow(info.resumeId, name), 'utf8')
     db.prepare('UPDATE sessions SET custom_title = ? WHERE id = ?').run(name, sessionPk)
   })
-  ipcMain.handle(ENGINE_IPC.forkChat, async (_e, sessionPk: number): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }> => {
+  ipcMain.handle(ENGINE_IPC.forkChat, async (_e, sessionPk: number, title?: string | null): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }> => {
     const info = getEngineSessionInfo(db, sessionPk)
     if (info === null) return { ok: false, error: 'That chat no longer exists.' }
     if (pool.isTurnRunning(info.filePath)) return { ok: false, error: "Wait for Claude to finish, or press Esc to stop it, then fork." }
@@ -986,7 +986,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     const row = db.prepare('SELECT project_id AS projectId, COALESCE(custom_title, ai_title, title) AS title FROM sessions WHERE id = ?').get(sessionPk) as { projectId: number; title: string | null }
     const newId = randomUUID()
     try {
-      await forkTranscript(info.filePath, info.resumeId, newId, `${(row.title ?? 'Chat').slice(0, 80)} (fork)`)
+      const name = typeof title === 'string' && title.trim() !== '' ? title.trim().slice(0, 200) : `${(row.title ?? 'Chat').slice(0, 80)} (fork)`
+      await forkTranscript(info.filePath, info.resumeId, newId, name)
       await sweepExternalChanges(db, { skip: fp => pool.isTurnRunning(fp) })
     } catch (err) {
       return { ok: false, error: `Couldn't fork this chat: ${err instanceof Error ? err.message : String(err)}` }

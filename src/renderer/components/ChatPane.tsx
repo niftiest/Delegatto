@@ -50,7 +50,7 @@ const settingsPutOff = new Set<string>()
 const sideHistory = new Map<number, Array<{ question: string; response: string }>>()
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
-import { DiffDialog, ExportDialog, HooksDialog, TasksDialog } from './CommandPanels'
+import { DiffDialog, ExportDialog, HooksDialog, PlanDialog, TasksDialog } from './CommandPanels'
 import { ProjectSearchBox, ProjectSearchResults } from './ProjectSearch'
 import type { ProjectSearchResult } from '../../shared/project-search'
 import type { ShellRun } from '../../shared/shell-run-types'
@@ -59,7 +59,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -69,7 +69,8 @@ const NO_ITEMS: RenderItem[] = []
 /** What a chat asks of the window around it: the app-wide screens and dialogs. */
 export type AppActions = {
   openSettings(section?: SettingsSection): void
-  openSearch(): void
+  /** `query`: what to search for at once (/resume <term>). */
+  openSearch(query?: string): void
   openMemory(project: ChannelRow): void
   openNewChat(cwd: string | null): void
   deleteChat(target: DeleteTarget): void
@@ -77,7 +78,8 @@ export type AppActions = {
   syncProject(state: ProjectSyncState): void
   signIn(reason: 'expired' | 'asked'): void
   /** `/clear`: a new chat in the same folder, which the window opens. Answers an error to show. */
-  clearChat(sessionPk: number): Promise<string | null>
+  /** `name`: the new chat's name (/clear <name>). */
+  clearChat(sessionPk: number, name?: string | null): Promise<string | null>
   /** Runs Claude Code's prompt audit (`/doctor prompt-audit`) in a new chat in this folder. */
   auditInstructions(cwd: string): void
 }
@@ -220,6 +222,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const closeRewind = useCallback((): void => setRewindOpen(false), [])
   const closeTaskOutput = useCallback((): void => setTaskOutputOpen(null), [])
   // A `/btw` question, and its answer once it comes.
+  const [planView, setPlanView] = useState<string | null>(null)
   const [sideQuestion, setSideQuestion] = useState<{ question: string; answer: string | null; error: string | null } | null>(null)
   const [chatMode, setChatMode] = useState('default')
   const [liveActivity, setLiveActivity] = useState<string | null>(null)
@@ -388,8 +391,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   openSessionRef.current = openSession
 
   // /clear: this chat stays in the history; a new one opens in the same folder.
-  async function clearChat(): Promise<void> {
-    const error = await app.clearChat(session.id)
+  async function clearChat(name: string | null = null): Promise<void> {
+    const error = await app.clearChat(session.id, name)
     if (error !== null) setTerminalNotice(error)
   }
   const clearChatRef = useRef(clearChat)
@@ -788,11 +791,19 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       await onSessionsChanged()
     })
   }
-  const forkChat = (): void => {
-    void api.forkChat(session.id).then(async r => {
+  /** /fork and /branch: a copy of this chat, opened. Named with `title`; with `directive`, the
+   *  copy is given it as its next message and works on it while this chat stays open. */
+  const forkChat = (opts: { title?: string; directive?: string } = {}): void => {
+    void api.forkChat(session.id, opts.title ?? null).then(async r => {
       if (!r.ok) { setTerminalNotice(r.error); return }
       await onSessionsChanged()
       refreshNavRef.current()
+      if (opts.directive !== undefined) {
+        api.send(r.session.id, opts.directive, [], crypto.randomUUID(), true)
+        const note = `A copy of this chat is working on that in the background: ${r.session.title ?? 'the fork'}.`
+        setGoodNotice(note); setTerminalNotice(note)
+        return
+      }
       onOpenChat(r.session)
     })
   }
@@ -869,7 +880,13 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     switch (cmd.kind) {
       case 'settings': app.openSettings(cmd.section); return
       case 'memory': app.openMemory(project); return
-      case 'search': app.openSearch(); return
+      case 'search': app.openSearch(cmd.query); return
+      case 'showPlan': {
+        const plan = latestPlan(itemsRef.current)
+        if (plan === null) say('There is no plan in this chat yet. /plan turns on plan mode.', false)
+        else setPlanView(plan)
+        return
+      }
       case 'copy': {
         const reply = nthLatestReply(itemsRef.current, cmd.nth)
         if (reply === null) { say(cmd.nth === 1 ? 'Claude hasn’t replied in this chat yet.' : `There’s no reply ${cmd.nth} back.`, false); return }
@@ -1039,7 +1056,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     // Handled here with or without pictures: with the text block last, Claude Code would
     // otherwise run the command itself and drop them.
     if (appCommand !== null) { runAppCommandRef.current(session.id, appCommand, images); return }
-    if (isForkCommand(combined)) { forkChatRef.current(); return }
+    { const fork = forkCommandOf(combined); if (fork !== null) { forkChatRef.current(fork); return } }
     if (isRewindCommand(combined)) {
       if (runningRef.current) setTerminalNotice('Claude is still replying here. Press Esc to stop it, then rewind.')
       else setRewindOpen(true)
@@ -1047,7 +1064,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     }
     // /clear would move Claude to a new session underneath this chat.
     if (isClearCommand(combined)) {
-      void clearChatRef.current()
+      void clearChatRef.current(clearCommandName(combined))
       return
     }
     // Terminal-only commands (/login, /hooks, …) can't work in headless mode:
@@ -1404,6 +1421,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         )}
         <AgentActivity runs={agentRunsByPk.get(session.id) ?? NO_AGENT_RUNS} tasks={backgroundTasks} running={running} onView={setSubagentOpen}
           onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => setTaskOutputOpen({ id, title })} />
+        {planView !== null && <PlanDialog plan={planView} onClose={() => setPlanView(null)} />}
         {panel === 'hooks' && <HooksDialog sessionPk={session.id} onClose={closePanel} />}
         {panel === 'diff' && <DiffDialog sessionPk={session.id} onClose={closePanel} />}
         {panel === 'tasks' && <TasksDialog tasks={backgroundTasks} onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => { setPanel(null); setTaskOutputOpen({ id, title }) }} onClose={closePanel} />}

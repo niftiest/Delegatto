@@ -194,7 +194,8 @@ export type ClearChatOutcome =
 export type EngineApi = {
   /** /clear: leaves this chat in the history and opens a new one in its folder
    *  with the same settings. `unchanged` when this chat has no messages yet. */
-  clearChat(sessionPk: number): Promise<ClearChatOutcome>
+  /** `name`: the new chat's title (/clear <name>). */
+  clearChat(sessionPk: number, name?: string | null): Promise<ClearChatOutcome>
   /** What Claude Code offers for a folder (null: the home folder). Starts a brief
    *  process the first time, then caches; uses no tokens. */
   claudeInfo(cwd: string | null, refresh?: boolean): Promise<ClaudeInfoResult>
@@ -354,7 +355,8 @@ export type EngineApi = {
   /** Keeps text in Claude Code's history file, for Up here and in the terminal. */
   keepInHistory(sessionPk: number, text: string): Promise<void>
   renameChat(sessionPk: number, title: string): Promise<void>
-  forkChat(sessionPk: number): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }>
+  /** `title`: the fork's name (/branch <name>); otherwise "<title> (fork)". */
+  forkChat(sessionPk: number, title?: string | null): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }>
   /** `history`: this chat's earlier side questions and answers, so a follow-up has them. */
   sideQuestion(sessionPk: number, question: string, history?: Array<{ question: string; response: string }>): Promise<{ ok: true; answer: string } | { ok: false; error: string; cancelled?: true }>
   /** Gives up on the chat's side question; Claude Code stops working on it. */

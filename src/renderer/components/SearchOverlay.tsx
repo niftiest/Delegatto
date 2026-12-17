@@ -43,8 +43,10 @@ type Row =
  *  "Chat history" below matches what was said, and goes to that message in its chat. Snippets
  *  are rendered as React text nodes via parseSnippet, never as raw HTML, so untrusted message
  *  text can't inject markup. */
-export function SearchOverlay({ channels, onClose, onOpen, onOpenProject, onOpenRoom = () => {} }: {
+export function SearchOverlay({ channels, initialQuery = '', onClose, onOpen, onOpenProject, onOpenRoom = () => {} }: {
   channels: ChannelRow[]
+  /** What to search for on opening (/resume <term>). */
+  initialQuery?: string
   onClose: () => void
   /** Opens a chat; with `jump`, at that message. */
   onOpen: (sessionPk: number, projectDir: string, jump: SearchJump | null) => void
@@ -52,7 +54,7 @@ export function SearchOverlay({ channels, onClose, onOpen, onOpenProject, onOpen
   /** Opens a group chat; with `postId`, at that post. */
   onOpenRoom?: (roomId: number, postId: number | null) => void
 }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [hits, setHits] = useState<SearchHit[]>([])
   const [chats, setChats] = useState<ChatTitleHit[]>([])
   const [rooms, setRooms] = useState<RoomSummary[]>([])

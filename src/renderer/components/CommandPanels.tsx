@@ -4,6 +4,7 @@ import { useDialogTarget } from './DialogHost'
 import { escapeIsFor } from '../escape-scope'
 import { api } from '../api'
 import { backgroundTaskLabel, taskHasOutput } from '../lib'
+import { Markdown } from './Markdown'
 import type { BackgroundTask } from '../../shared/engine-types'
 import type { DiffFile, HookEntry, HookScope, HooksListing, WorkspaceDiff } from '../../shared/command-panels-types'
 
@@ -259,6 +260,15 @@ export function ExportDialog({ sessionPk, onClose, onDone }: { sessionPk: number
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => void save()}>Save to file…</button>
       </>}>
       <p className="app-dialog-detail">The whole conversation as plain text: your messages, Claude’s replies, and each tool call with the start of what it returned. Thinking is left out. <code>/export name</code> saves straight to the chat’s folder.</p>
+    </PanelModal>
+  )
+}
+
+/** `/plan open`: the plan Claude last put forward in this chat. */
+export function PlanDialog({ plan, onClose }: { plan: string; onClose: () => void }) {
+  return (
+    <PanelModal title="Plan" label="Claude's plan" wide onClose={onClose}>
+      <div className="plan-dialog-body"><Markdown text={plan} /></div>
     </PanelModal>
   )
 }
