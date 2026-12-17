@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { PermissionRequest } from '../../shared/engine-types'
+import { DiffLines } from './DiffLines'
 import { summarizePermissionRequest, previewAllowAlwaysRule, parseEditedInput, suggestionLabel, permissionDiff } from '../lib'
 import { onlyForSession, outsideFolder } from '../../shared/permission-scope'
 
@@ -63,13 +64,7 @@ export function PermissionCard({ req, onResolve }: {
       {req.reason !== undefined && <div className="perm-why">Why it's asking: {req.reason}</div>}
       {req.blockedPath !== undefined && <div className="perm-why">Path: <code>{req.blockedPath}</code></div>}
       {diff !== null
-        ? <div className="perm-diff" aria-label="What this changes">
-            {diff.path !== null && diff.path !== req.blockedPath && <div className="perm-diff-path">{diff.path}</div>}
-            {diff.lines.map((line, i) => (
-              <div key={i} className={`perm-diff-line ${line.kind}`}>{line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}{line.text}</div>
-            ))}
-            {diff.hiddenLines > 0 && <div className="perm-diff-path">{diff.hiddenLines.toLocaleString()} more lines</div>}
-          </div>
+        ? <DiffLines diff={diff} hidePath={req.blockedPath ?? null} />
         : <pre className="perm-input">{inputJson.slice(0, 8000)}</pre>}
 
       {editing && !disabled && (
