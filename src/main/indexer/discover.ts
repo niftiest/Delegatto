@@ -19,6 +19,11 @@ export function claudeHome(): string {
   return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
 }
 
+/** `.claude.json`: in the home folder, or inside CLAUDE_CONFIG_DIR when that is set. */
+export function claudeJsonPath(): string {
+  return join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), '.claude.json')
+}
+
 /** Computes the project directory name (the `<slug>` in
  *  `~/.claude/projects/<slug>/`) the `claude` CLI derives from an absolute
  *  working directory: every character that is not `[A-Za-z0-9]` is replaced

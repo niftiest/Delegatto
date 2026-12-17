@@ -29,6 +29,7 @@ import { listProjectFiles } from './project-files'
 import { generateAvatar, fetchImageModels, fetchUsage } from './openrouter'
 import { saveImage } from './save-image'
 import { homedir } from 'node:os'
+import { claudeHome } from './indexer/discover'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { runIndex } from './indexer/indexer'
@@ -311,7 +312,7 @@ export function registerIpc(db: Catalog, hub: WindowHub, hooks: IpcHooks = {}): 
   ipcMain.handle(IPC.listMcpServers, (_e, projectCwd?: string | null) =>
     listMcpServers({ homeDir: homedir(), projectCwd }))
   ipcMain.handle(IPC.listSkills, (_e, projectCwd?: string | null) =>
-    listSkills({ homeDir: homedir(), projectCwd }))
+    listSkills({ homeDir: homedir(), claudeDir: claudeHome(), projectCwd }))
   ipcMain.handle(IPC.fsTree, (_e, cwd: string | null) => readFsTree(cwd))
   ipcMain.handle(IPC.openLink, async (_e, url: string) => {
     if (typeof url === 'string' && /^(https?:\/\/|mailto:)/i.test(url)) await shell.openExternal(url)

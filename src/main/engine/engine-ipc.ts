@@ -15,7 +15,7 @@ import { RoomReplyRelay } from '../rooms/relay'
 import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
 import { recapFor } from '../rooms/format'
 import { getSettings, updateSettings } from '../catalog/settings'
-import { claudeHome } from '../indexer/discover'
+import { claudeHome, claudeJsonPath } from '../indexer/discover'
 import { ENGINE_IPC, type RewindMode, type ClearChatOutcome, type EngineImageInput, type NewProjectOptions, type NewChatOutcome } from '../../shared/engine-ipc-contract'
 import { EngineCoordinator, type EngineDefaults, type RulesStore, type SessionInfo } from './coordinator'
 import { PendingQuestions } from './pending-questions'
@@ -414,7 +414,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
 
   const countChats = db.prepare(`SELECT COUNT(*) AS n FROM sessions s JOIN projects p ON p.id = s.project_id WHERE p.dir_name = ?`)
   const readClaudeJson = (): string | null => {
-    try { return readFileSync(join(homedir(), '.claude.json'), 'utf8') } catch { return null } // none yet
+    try { return readFileSync(claudeJsonPath(), 'utf8') } catch { return null } // none yet
   }
   const isHome = (cwd: string): boolean => sameFolder(cwd, homedir())
   /** The home folder, once the user trusts it: for this run only, as in Claude Code. */
@@ -728,7 +728,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.planUsage, () => planUsage.get())
   /** Claude Code's name for the plan ("Ultra"), which get_usage doesn't give. */
   const planName = (): string | null => {
-    try { return planDisplayName(readFileSync(join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), '.claude.json'), 'utf8')) } catch { return null }
+    try { return planDisplayName(readFileSync(claudeJsonPath(), 'utf8')) } catch { return null }
   }
   // Read at launch, then again on a schedule: quickly while no windows have come back
   // (the usage service can be busy), every 10 minutes after. Each read is a brief process.

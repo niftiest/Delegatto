@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { claudeJsonPath } from '../indexer/discover'
 import { join } from 'node:path'
 import { childEnv } from './transport'
 
@@ -11,7 +12,7 @@ import { childEnv } from './transport'
 /** Claude Code's "Claude in Chrome enabled by default" preference from
  *  ~/.claude.json. The interactive CLI honours it; headless `-p` runs don't,
  *  so Delegatto passes --chrome itself when this is on. */
-export function claudeChromeDefault(claudeJson = join(homedir(), '.claude.json')): boolean {
+export function claudeChromeDefault(claudeJson = claudeJsonPath()): boolean {
   try {
     const v = JSON.parse(readFileSync(claudeJson, 'utf8')) as { claudeInChromeDefaultEnabled?: unknown }
     return v.claudeInChromeDefaultEnabled === true

@@ -34,7 +34,7 @@ export function defaultPaths(): ClaudePaths {
   const home = homedir()
   const claudeDir = process.env.CLAUDE_CONFIG_DIR ?? join(home, '.claude')
   // With CLAUDE_CONFIG_DIR set, Claude Code keeps .claude.json inside it too.
-  return build(claudeDir, join(process.env.CLAUDE_CONFIG_DIR ?? home, '.claude.json'), join(tmpdir(), 'claude'))
+  return build(claudeDir, join(process.env.CLAUDE_CONFIG_DIR ?? home, '.claude.json'), join(process.env.CLAUDE_CODE_TMPDIR ?? tmpdir(), 'claude'))
 }
 
 /** A fake profile rooted at `root` (tests). */

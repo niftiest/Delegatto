@@ -68,8 +68,8 @@ function readSkillsFrom(skillsDir: string, scope: 'user' | 'project'): SkillInfo
   return out
 }
 
-export function listSkills(opts: { homeDir: string; projectCwd?: string | null }): SkillInfo[] {
-  const user = readSkillsFrom(join(opts.homeDir, '.claude', 'skills'), 'user')
+export function listSkills(opts: { homeDir: string; claudeDir?: string; projectCwd?: string | null }): SkillInfo[] {
+  const user = readSkillsFrom(join(opts.claudeDir ?? join(opts.homeDir, '.claude'), 'skills'), 'user')
   const project = opts.projectCwd ? readSkillsFrom(join(opts.projectCwd, '.claude', 'skills'), 'project') : []
   return [...project, ...user].sort((a, b) => a.name.localeCompare(b.name))
 }
