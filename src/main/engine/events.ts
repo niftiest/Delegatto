@@ -227,7 +227,19 @@ function parseResult(row: Record<string, unknown>): LiveEvent {
   if (isError && typeof row.terminal_reason === 'string' && row.terminal_reason.startsWith('aborted')) {
     return { kind: 'result', isError: false, costUsd, text: '', interrupted: true }
   }
+  // Some actions auto mode couldn't check didn't run. Claude Code marks the turn an error, but
+  // `result` is Claude's final reply: the turn finished, short of those actions.
+  const unchecked = uncheckedTools(row.permission_denials)
+  if (isError && row.subtype === 'success' && unchecked.length > 0) return { kind: 'result', isError: false, costUsd, text, unchecked }
   return { kind: 'result', isError, costUsd, text: text.length === 0 && isError ? failureText(row) : text }
+}
+
+/** The tools whose calls auto mode refused without checking them, each named once. */
+function uncheckedTools(denials: unknown): string[] {
+  if (!Array.isArray(denials)) return []
+  const names = denials.flatMap(d => typeof d === 'object' && d !== null && typeof (d as { auto_mode_unchecked?: unknown }).auto_mode_unchecked === 'string' && typeof (d as { tool_name?: unknown }).tool_name === 'string'
+    ? [(d as { tool_name: string }).tool_name] : [])
+  return [...new Set(names)]
 }
 
 export type ControlResponse =

@@ -57,7 +57,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -484,6 +484,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       if (ev.kind === 'assistant' && ev.apiError !== undefined && (ev.apiError === 'authentication_failed' || isSignedOutError(ev.apiError))) app.signIn('expired')
       if (ev.kind === 'result' && ev.isError && isSignedOutError(ev.text)) app.signIn('expired')
       else if (ev.kind === 'result' && ev.isError) setTerminalNotice(ev.text)
+      else if (ev.kind === 'result' && ev.unchecked !== undefined && ev.unchecked.length > 0) setTerminalNotice(uncheckedNotice(ev.unchecked))
       if (ev.kind === 'retry') setLiveActivity(retryLabel(ev))
       if (ev.kind === 'hook' && ev.phase === 'started') setLiveActivity(`Running hook: ${ev.name}`)
       if (ev.kind === 'hook' && ev.phase === 'finished') {

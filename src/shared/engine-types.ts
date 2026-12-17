@@ -45,7 +45,8 @@ export type LiveEvent =
   | { kind: 'assistant'; uuid: string; blocks: ContentBlock[]; usage?: Usage; apiError?: string; synthetic?: true }
   | { kind: 'delta'; text: string }
   /** `interrupted`: the turn stopped because the user asked it to. */
-  | { kind: 'result'; isError: boolean; costUsd: number; text: string; interrupted?: boolean }
+  /** `unchecked`: tools auto mode refused without being able to check them. */
+  | { kind: 'result'; isError: boolean; costUsd: number; text: string; interrupted?: boolean; unchecked?: string[] }
   | { kind: 'rate_limit'; status: string; resetsAt: number | null; reading?: PlanReading }
   /** What the process is busy with outside a reply, e.g. 'compacting'; null when that ends. */
   | { kind: 'status'; status: string | null; permissionMode?: string }

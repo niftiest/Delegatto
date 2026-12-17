@@ -2050,3 +2050,11 @@ export function stagedSettingsEdits(items: readonly RenderItem[]): Array<{ toolU
     return [{ toolUseId: item.toolUseId, path }]
   })
 }
+
+/** What to tell the person when auto mode couldn't check some of Claude's actions. */
+export function uncheckedNotice(tools: readonly string[]): string {
+  const names = tools.length === 1 ? tools[0]! : `${tools.slice(0, -1).join(', ')} and ${tools[tools.length - 1]!}`
+  return tools.length === 1
+    ? `Auto mode couldn't check a ${names} call, so it didn't run. To run it, switch this chat to Ask first and try again, or add an allow rule for it.`
+    : `Auto mode couldn't check some ${names} calls, so they didn't run. To run them, switch this chat to Ask first and try again, or add allow rules for them.`
+}
