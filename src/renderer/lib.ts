@@ -2141,3 +2141,17 @@ export function taskListOf(items: readonly RenderItem[]): TaskEntry[] {
   }
   return tasks
 }
+
+/** The Edit and Write calls Claude made since the user's last message: /diff's "last turn". */
+export function lastTurnEdits(items: readonly RenderItem[]): Array<{ toolUseId: string; tool: string; diff: PermissionDiff }> {
+  let start = 0
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!
+    if (it.kind === 'text' && it.role === 'user') { start = i + 1; break }
+  }
+  return items.slice(start).flatMap(it => {
+    if (it.kind !== 'tool' || (it.name !== 'Edit' && it.name !== 'Write')) return []
+    const diff = permissionDiff(it.name, it.input)
+    return diff === null ? [] : [{ toolUseId: it.toolUseId, tool: it.name, diff }]
+  })
+}

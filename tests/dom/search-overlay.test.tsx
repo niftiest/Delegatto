@@ -26,6 +26,14 @@ async function mount() {
 }
 
 describe('searching everything', () => {
+  it('starts with the term /resume was given', async () => {
+    fake.override({ search: () => Promise.resolve([mainHit]), searchChats: () => Promise.resolve([]) })
+    await renderSettled(<SearchOverlay channels={[plant, ledger]} initialQuery="plant" onClose={() => {}} onOpen={() => {}} onOpenProject={() => {}} />)
+    await act(async () => { await new Promise(r => setTimeout(r, 200)) })
+    expect((screen.getByRole('textbox', { name: 'Search projects, chats and messages' }) as HTMLInputElement).value).toBe('plant')
+    expect(fake.fn('search').mock.calls).toContainEqual(['plant'])
+  })
+
   it('matches projects by the name the chat list shows', () => {
     expect(matchingProjects([plant, ledger], 'PLANT').map(c => c.id)).toEqual([1, 2])
     expect(matchingProjects([plant, ledger], 'ledger').map(c => c.id)).toEqual([2])

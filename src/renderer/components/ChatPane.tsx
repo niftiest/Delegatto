@@ -60,7 +60,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf, deniedNotice,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf, deniedNotice, lastTurnEdits,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -1428,7 +1428,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => setTaskOutputOpen({ id, title })} />
         {planView !== null && <PlanDialog plan={planView} onClose={() => setPlanView(null)} />}
         {panel === 'hooks' && <HooksDialog sessionPk={session.id} onClose={closePanel} />}
-        {panel === 'diff' && <DiffDialog sessionPk={session.id} onClose={closePanel} />}
+        {panel === 'diff' && <DiffDialog sessionPk={session.id} turnEdits={lastTurnEdits(items)} onClose={closePanel} />}
         {panel === 'tasks' && <TasksDialog tasks={backgroundTasks} onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => { setPanel(null); setTaskOutputOpen({ id, title }) }} onClose={closePanel} />}
         {panel === 'export' && <ExportDialog sessionPk={session.id} onClose={closePanel}
           onDone={(text, good) => { setPanel(null); if (good) setGoodNotice(text); setTerminalNotice(text) }} />}

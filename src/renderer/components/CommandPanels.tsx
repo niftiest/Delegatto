@@ -5,6 +5,8 @@ import { escapeIsFor } from '../escape-scope'
 import { api } from '../api'
 import { backgroundTaskLabel, taskHasOutput } from '../lib'
 import { Markdown } from './Markdown'
+import { DiffLines as EditLines } from './DiffLines'
+import type { PermissionDiff } from '../lib'
 import type { BackgroundTask } from '../../shared/engine-types'
 import type { DiffFile, HookEntry, HookScope, HooksListing, WorkspaceDiff } from '../../shared/command-panels-types'
 
@@ -161,7 +163,12 @@ function DiffLines({ file }: { file: DiffFile }) {
 }
 
 /** /diff: what has changed in the chat's folder, file by file, as Claude Code's /diff shows. */
-export function DiffDialog({ sessionPk, onClose }: { sessionPk: number; onClose: () => void }) {
+/** /diff: what changed in the project (against the base branch), or what Claude edited in the
+ *  last turn, as 2.1.350's /diff offers both. */
+export function DiffDialog({ sessionPk, turnEdits = [], onClose }: {
+  sessionPk: number; turnEdits?: Array<{ toolUseId: string; tool: string; diff: PermissionDiff }>; onClose: () => void
+}) {
+  const [view, setView] = useState<'all' | 'turn'>('all')
   const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -178,7 +185,16 @@ export function DiffDialog({ sessionPk, onClose }: { sessionPk: number; onClose:
   const file = diff?.files.find(f => f.path === selected) ?? null
   const title = diff === null ? 'Changes' : diff.files.length === 0 ? 'No changes' : `${diff.files.length} file${diff.files.length === 1 ? '' : 's'} changed`
   return (
-    <PanelModal title={title} label="Changes" wide onClose={onClose} actions={<button type="button" className="btn-secondary" onClick={load}>Refresh</button>}>
+    <PanelModal title={view === 'turn' ? (turnEdits.length === 0 ? 'No edits in the last turn' : `${turnEdits.length} edit${turnEdits.length === 1 ? '' : 's'} in the last turn`) : title} label="Changes" wide onClose={onClose}
+      actions={view === 'all' ? <button type="button" className="btn-secondary" onClick={load}>Refresh</button> : undefined}>
+      <div className="diff-views" role="tablist" aria-label="Which changes">
+        <button type="button" role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'diff-view-tab active' : 'diff-view-tab'} onClick={() => setView('all')}>All changes</button>
+        <button type="button" role="tab" aria-selected={view === 'turn'} className={view === 'turn' ? 'diff-view-tab active' : 'diff-view-tab'} onClick={() => setView('turn')}>Last turn</button>
+      </div>
+      {view === 'turn' && (turnEdits.length === 0
+        ? <p className="settings-note">Claude made no Edit or Write calls since your last message.</p>
+        : <div className="turn-edits">{turnEdits.map(e => <EditLines key={e.toolUseId} diff={e.diff} />)}</div>)}
+      {view === 'all' && <>
       {error !== null && <div className="cc-err">Couldn’t get the changes: {error}</div>}
       {diff === null && error === null && <p className="settings-note">Asking Claude Code what has changed…</p>}
       {diff !== null && <>
@@ -200,6 +216,7 @@ export function DiffDialog({ sessionPk, onClose }: { sessionPk: number; onClose:
             <div className="diff-view">{file !== null && <DiffLines file={file} />}</div>
           </div>
         )}
+      </>}
       </>}
     </PanelModal>
   )

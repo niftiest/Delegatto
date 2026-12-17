@@ -1893,3 +1893,7 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .task-row.completed { color:var(--mu); text-decoration:line-through; }
 .task-row.in_progress { font-weight:600; }
 .task-mark { width:14px; flex:none; color:var(--mu); }
+.diff-views { display:flex; gap:4px; margin-bottom:8px; }
+.diff-view-tab { padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--mu); font:inherit; font-size:12px; cursor:pointer; }
+.diff-view-tab.active { color:var(--txt); background:var(--s2); }
+.turn-edits { display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow:auto; }
