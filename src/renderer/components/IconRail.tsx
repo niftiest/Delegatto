@@ -1,3 +1,5 @@
+import { StateRing } from './StateRing'
+import type { ActiveChat } from '../../shared/engine-types'
 import { RemoteBadge } from './RemoteBadge'
 import { useRevealChannel } from './useRevealChannel'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -24,7 +26,7 @@ function railIconInner(icon: ResolvedIcon): React.ReactNode {
 }
 
 export function IconRail({
-  reveal = null, onRevealed, channels, groups, selectedId, unread, remote = new Set<number>(), sidebarExpanded,
+  reveal = null, onRevealed, channels, groups, selectedId, unread, remote = new Set<number>(), active: activeProjects = new Map(), sidebarExpanded,
   onSelect, onToggleSidebar, onNewChat, onOpenSearch, onOpenSettings, onOpenManage, manageOpen = false
 }: {
   /** A project to bring into view, opened from outside this list. */
@@ -36,6 +38,8 @@ export function IconRail({
   unread: Set<number>
   /** Project ids holding a chat under Remote Control (/rc). */
   remote?: Set<number>
+  /** Projects with a chat being worked in, and how. */
+  active?: ReadonlyMap<number, ActiveChat['state']>
   sidebarExpanded: boolean
   onSelect: (channel: ChannelRow) => void
   onToggleSidebar: () => void
@@ -68,6 +72,7 @@ export function IconRail({
         style={railIconStyle(icon)} title={name} aria-label={name} aria-current={active}
         onClick={() => onSelect(c)}>
         {railIconInner(icon)}
+        <StateRing state={activeProjects.get(c.id)} />
         {starred && <span className="iconrail-star" aria-hidden="true">★</span>}
         {remote.has(c.id) && <RemoteBadge className="rc-badge-rail" />}
         {!active && unread.has(c.id) && <span className="iconrail-badge" aria-hidden="true">●</span>}

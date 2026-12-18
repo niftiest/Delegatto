@@ -29,10 +29,10 @@ import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates,
 import { RemoteChatsService } from '../remote-chats'
 import { DesignsService } from '../designs'
 import { ArtifactGuard } from './artifact-guard'
-import { signOutOfClaudeWeb } from '../claude-web'
+import { signOutOfClaudeWeb, tidyDesign } from '../claude-web'
 import { claudeUpdater, manifestUrl, sizeInManifest, updatesTurnedOff, watchDownload } from '../claude-update'
 import type { ClaudeUpdateState, RemoteChat } from '../../shared/remote-chats'
-import type { Design } from '../../shared/designs'
+import { withVisualDesigner, type Design } from '../../shared/designs'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
@@ -395,12 +395,20 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     },
     onRemoteChange: (remote) => {
       hub.send(ENGINE_IPC.remoteChanged, remote)
+    },
+    ownBusy: () => pool.snapshot().filter(e => e.busy).map(e => e.sessionKey),
+    onActiveChange: (active) => {
+      hub.send(ENGINE_IPC.activeChanged, active)
     }
   })
   lockMonitor.start()
   ipcMain.handle(ENGINE_IPC.listRemote, () => {
     lockMonitor.refresh()
     return lockMonitor.getRemote()
+  })
+  ipcMain.handle(ENGINE_IPC.listActive, () => {
+    lockMonitor.refresh()
+    return lockMonitor.getActive()
   })
   ipcMain.handle(ENGINE_IPC.getLock, (_e, sessionPk: number) => {
     // Fresh read (not just the cached state): the open-chat check must not
@@ -995,6 +1003,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.designs, (_e, refresh: unknown): PanelResult<Design[]> | Promise<PanelResult<Design[]>> =>
     getSettings(db).designs ? designs.list(refresh === true) : { ok: true, value: [] })
   ipcMain.handle(ENGINE_IPC.claudeWebSignOut, () => signOutOfClaudeWeb())
+  ipcMain.handle(ENGINE_IPC.claudeDesignTidy, (_e, id: number, on: boolean) => tidyDesign(id, on && getSettings(db).remotePage === 'on'))
   const updateClaude = claudeUpdater({
     run: args => new Promise((done, fail) => {
       execFile(claudeBin(), args, { cwd: homedir(), windowsHide: true, timeout: CLAUDE_UPDATE_TIMEOUT_MS }, (err, stdout, stderr) => {
@@ -1069,7 +1078,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   })
   ipcMain.handle(ENGINE_IPC.claudeInfo, async (_e, cwd: string | null, refresh?: boolean): Promise<ClaudeInfoResult> => {
     try {
-      return { ok: true, info: await claudeInfo.get(folderOrHome(cwd), { refresh: refresh === true }) }
+      const info = await claudeInfo.get(folderOrHome(cwd), { refresh: refresh === true })
+      return { ok: true, info: { ...info, commands: withVisualDesigner(info.commands) } }
     } catch (err) {
       return { ok: false, error: errorText(err) }
     }
@@ -1392,6 +1402,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       ipcMain.removeHandler(ENGINE_IPC.getLock)
       ipcMain.removeHandler(ENGINE_IPC.openInTerminal)
       ipcMain.removeHandler(ENGINE_IPC.listRemote)
+      ipcMain.removeHandler(ENGINE_IPC.listActive)
       lockMonitor.dispose()
       ipcMain.removeHandler(ENGINE_IPC.listEngines)
       ipcMain.removeHandler(ENGINE_IPC.planUsage)
@@ -1412,7 +1423,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envNameOf, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
-      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.designs, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.designs, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeDesignTidy, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
       clearTimeout(launchUpdate)
       remoteChats.dispose()
       audits.dispose()

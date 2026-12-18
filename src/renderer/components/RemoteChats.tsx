@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useMemo, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { api } from '../api'
-import { bareRemoteId, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
-import { FIT_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../shared/claude-page-fit'
+import { bareRemoteId, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, hasStrayed, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { FIT_CSS, REMOTE_BAR_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../shared/claude-page-fit'
 import type { AppSettings } from '../../shared/shell-types'
-import { resolveIconValue, type ResolvedIcon } from '../lib'
+import { plainPreview, relativeTime, resolveIconValue, type ResolvedIcon } from '../lib'
+import { ChannelAvatar } from './GroupedNav'
+import { StateRing } from './StateRing'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -132,14 +134,18 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
   const offline = chats.filter(c => !c.connected)
   const row = (c: RemoteChat) => {
     const doing = c.connected ? DOING[c.state] : 'Offline'
+    const said = c.detail === '' ? null : plainPreview(c.detail)
     return (
-      <div key={c.id} className="ch room-row" role="option" tabIndex={0} aria-selected={c.id === selectedId} title={c.title}
+      <div key={c.id} className="ch room-row" role="option" tabIndex={0} aria-selected={c.id === selectedId} title={c.place === '' ? c.title : `${c.title}\n${c.place}`}
         onClick={() => onSelect(c)}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c) } }}>
-        <span className="ch-avatar remote-row-mark" data-state={c.connected ? c.state : 'offline'} aria-hidden="true"><span /></span>
+        <span className="ch-avatar-wrap">
+          <ChannelAvatar icon={remoteIcon(c)} />
+          <StateRing state={c.connected && c.state !== 'idle' ? c.state : undefined} />
+        </span>
         <div className="ch-body">
-          <div className="ch-top"><span className="ch-name">{c.title}</span></div>
-          <div className="ch-preview">{doing}{c.place !== '' ? ` · ${c.place}` : ''}</div>
+          <div className="ch-top"><span className="ch-name">{c.title}</span><time className="ch-time">{relativeTime(c.lastEventAt)}</time></div>
+          <div className="ch-preview">{said === null ? [doing, c.place].filter(s => s !== '').join(' · ') : c.state === 'waiting' ? `${doing}: ${said}` : said}</div>
         </div>
       </div>
     )
@@ -319,16 +325,25 @@ interface WebView extends HTMLElement {
   isLoading?: () => boolean
   insertCSS: (css: string) => Promise<string>
   removeInsertedCSS: (key: string) => Promise<void>
+  getWebContentsId: () => number
+  loadURL: (url: string) => Promise<void>
   executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>
 }
 export interface PageHandle { reload: () => void; loading: () => boolean }
 const NOTICE_EVERY_MS = 2000
 
+/** Something already open was picked again: its page goes back to it, if it has gone elsewhere. */
+const BRING_BACK = 'delegatto:claude-page-back'
+export const bringPageBack = (url: string): void => { window.dispatchEvent(new CustomEvent(BRING_BACK, { detail: url })) }
+
 /** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address unless the
- *  user allowed more: `hideParts` and `watchNotice`. */
-export function ClaudePage({ url, hideParts = false, watchNotice = false, takeFocus = true, onSignedIn, ref }: {
+ *  user allowed more: `fitCss` and `watchNotice`. */
+export function ClaudePage({ url, subject, fitCss = null, watchNotice = false, takeFocus = true, onSignedIn, ref }: {
   url: string
-  hideParts?: boolean
+  /** What it's open for. With this, there's a way back when the page goes elsewhere. */
+  subject?: 'chat' | 'design'
+  /** Styles that fit the page in. */
+  fitCss?: string | null
   watchNotice?: boolean
   /** The reminder may take the cursor. Not from another pane being typed in. */
   takeFocus?: boolean
@@ -343,10 +358,18 @@ export function ClaudePage({ url, hideParts = false, watchNotice = false, takeFo
   const [notice, setNotice] = useState<'none' | 'shown' | 'answered'>('none')
   useEffect(() => {
     const el = view.current
-    if (el === null || !hideParts || loads === 0) return
-    const key = el.insertCSS(FIT_CSS).catch(() => null)
+    if (el === null || fitCss === null || loads === 0) return
+    const key = el.insertCSS(fitCss).catch(() => null)
     return () => { void key.then(k => (k === null ? undefined : el.removeInsertedCSS(k))).catch(() => { /* That page is gone. */ }) }
-  }, [hideParts, loads])
+  }, [fitCss, loads])
+  const tidy = subject === 'design' && fitCss !== null
+  useEffect(() => {
+    const el = view.current
+    if (el === null || !tidy || loads === 0) return
+    const id = el.getWebContentsId()
+    void api.claudeDesignTidy(id, true)
+    return () => { void api.claudeDesignTidy(id, false) }
+  }, [tidy, loads])
   useEffect(() => {
     const el = view.current
     if (el === null || !watchNotice || loads === 0) { setNotice('none'); return }
@@ -355,6 +378,14 @@ export function ClaudePage({ url, hideParts = false, watchNotice = false, takeFo
     }, NOTICE_EVERY_MS)
     return () => clearInterval(timer)
   }, [watchNotice, loads, url])
+  const [strayed, setStrayed] = useState(false)
+  const goBack = useCallback((): void => { void view.current?.loadURL(url).catch(() => { /* did-fail-load says so. */ }) }, [url])
+  useEffect(() => {
+    if (!strayed) return
+    const back = (e: Event): void => { if ((e as CustomEvent<string>).detail === url) goBack() }
+    window.addEventListener(BRING_BACK, back)
+    return () => window.removeEventListener(BRING_BACK, back)
+  }, [strayed, url, goBack])
   const told = useRef(onSignedIn)
   told.current = onSignedIn
   useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true }), [])
@@ -374,17 +405,24 @@ export function ClaudePage({ url, hideParts = false, watchNotice = false, takeFo
       const signedIn = signedInAt(at)
       if (signedIn !== null) rememberSignedIn(signedIn)
       told.current?.(signedIn)
+      setStrayed(subject !== undefined && hasStrayed(url, at))
     }
     const loaded = (): void => setLoads(n => n + 1)
     const heard = { 'dom-ready': loaded, 'did-fail-load': failed, focus: pressed, 'did-navigate': went, 'did-navigate-in-page': went }
     for (const [name, on] of Object.entries(heard)) el.addEventListener(name, on)
     return () => { for (const [name, on] of Object.entries(heard)) el.removeEventListener(name, on) }
-  }, [])
+  }, [url, subject])
   return (
     <>
       {failure !== null && (
         <div className="remote-failed" role="alert">
           <p>claude.ai couldn’t load ({failure}). Check your internet connection, then press Reload.</p>
+        </div>
+      )}
+      {strayed && (
+        <div className="remote-ask" role="status">
+          <span>This page has left the {subject}.</span>
+          <button type="button" className="btn-primary remote-btn" onClick={goBack}>Back to the {subject}</button>
         </div>
       )}
       {/* React drops a bare `true` on allowpopups, so it's given as text. */}
@@ -427,11 +465,21 @@ export function useRemotePages(enabled: boolean): { pages: RemoteChat[]; open: (
   return { pages, open, close }
 }
 
+/** Claude.ai's own bar is hidden once Delegatto may fit its pages in. This brings it back. */
+export function ClaudeBarButton({ shown, className = 'btn-secondary remote-btn', onToggle }: { shown: boolean; className?: string; onToggle: () => void }) {
+  return (
+    <button type="button" className={className} aria-label="claude.ai's bar" aria-pressed={shown}
+      title={shown ? "Hide claude.ai's bar" : "Show claude.ai's bar, for Share and its other options"} onClick={onToggle}>⋯</button>
+  )
+}
+
 /** The question about adjusting the page while it's unanswered, then the page. */
-export function RemotePage({ id, fit, onFit, shown = true, takeFocus, ref }: {
+export function RemotePage({ id, fit, bar, onFit, shown = true, takeFocus, ref }: {
   id: string
   /** Whether Delegatto may adjust the page. */
   fit: AppSettings['remotePage']
+  /** Claude.ai's own bar, wanted back for now. */
+  bar: boolean
   onFit: (choice: 'on' | 'off') => void
   shown?: boolean
   takeFocus?: boolean
@@ -441,13 +489,13 @@ export function RemotePage({ id, fit, onFit, shown = true, takeFocus, ref }: {
     <>
       {fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
-          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and title, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
+          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
           <button type="button" className="btn-secondary remote-btn" onClick={() => onFit('off')}>Keep it as it is</button>
           <button type="button" className="btn-primary remote-btn" onClick={() => onFit('on')}>Allow</button>
         </div>
       )}
       {/* Claude.ai's home page keeps its sidebar: there, it's the only list of chats. */}
-      <ClaudePage ref={ref} url={remoteChatUrl(id)} hideParts={fit === 'on' && id !== ''} watchNotice={fit === 'on' && shown} takeFocus={takeFocus} />
+      <ClaudePage ref={ref} url={remoteChatUrl(id)} subject="chat" fitCss={fit !== 'on' || id === '' ? null : bar ? FIT_CSS : FIT_CSS + REMOTE_BAR_CSS} watchNotice={fit === 'on' && shown} takeFocus={takeFocus} />
     </>
   )
 }
@@ -467,6 +515,7 @@ export function RemoteChatView({ chat, away, copy, tools, fit, onFit, onOpenCopy
   onClose: () => void
 }) {
   const page = useRef<PageHandle | null>(null)
+  const [bar, setBar] = useState(false)
   return (
     <section className={`remote-view${away ? ' away' : ''}`} aria-label={chat.title} aria-hidden={away}>
       <header className="chead">
@@ -476,10 +525,11 @@ export function RemoteChatView({ chat, away, copy, tools, fit, onFit, onOpenCopy
         </div>
         {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
         {tools}
+        {fit === 'on' && chat.id !== '' && <ClaudeBarButton shown={bar} onToggle={() => setBar(b => !b)} />}
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
         <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
       </header>
-      <RemotePage ref={page} id={chat.id} fit={fit} onFit={onFit} shown={!away} />
+      <RemotePage ref={page} id={chat.id} fit={fit} bar={bar} onFit={onFit} shown={!away} />
     </section>
   )
 }

@@ -7,7 +7,7 @@ import { currentWindow, planLabel, type PlanUsage } from '../../shared/plan-usag
 import { costOfSession } from '../../shared/models'
 import { ContextRail, ContextRailStrip } from './ContextRail'
 import { OpenDesignContext, type OpenDesign } from './DesignPane'
-import { publishedPage } from '../../shared/designs'
+import { isPageTool, publishedPage } from '../../shared/designs'
 import { SideChatPanel, SideChatStrip, useSideChat, useSideOpen } from './SideChatPanel'
 import { Transcript } from './Transcript'
 import { Composer } from './Composer'
@@ -137,6 +137,8 @@ type ChatPaneProps = {
   onSideOpened?: () => void
   /** Shows a claude.ai page beside this chat. Left out while designs are off. */
   onOpenDesign?: OpenDesign
+  /** A design has the space Files and the side chat use: they're a click away beside it. */
+  designOpen?: boolean
   /** Something else has the chat's place (Manage), so the rail goes too. */
   hidden: boolean
   /** 'split' hides the context rail by default and uses the compact header. The split window
@@ -170,7 +172,7 @@ type ChatPaneProps = {
 /** One open chat: its header, transcript, live turn, composer and rail. The main window shows
  *  one; it stays mounted while the user moves between chats, and opening a chat resets what
  *  belongs to the last one (see openSession). */
-export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
+export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, designOpen = false, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
   const split = variant === 'split'
   const { settings, setSettings, channels, planUsage, incoming, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
   const refreshNavRef = useRef(data.refreshNav)
@@ -237,7 +239,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const side = useSideOpen(open => { void api.setProjectSettings(session.id, { sideExpanded: open }).then(setProjectSettings) })
   const loadSideOpen = side.load
   const openSideRef = useRef(() => {})
-  openSideRef.current = () => { side.set(true); side.focus(); onSideOpened?.() }
+  openSideRef.current = () => { side.set(true); if (designOpen) setBesideDesign('side'); side.focus(); onSideOpened?.() }
   const [chatMode, setChatMode] = useState('default')
   const [liveActivity, setLiveActivity] = useState<string | null>(null)
   const [shellStops, setShellStops] = useState(0)
@@ -1230,7 +1232,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     const last = items.at(-1)?.uuid ?? null
     const calls = new Map(was?.calls)
     for (const it of items) {
-      if (it.kind !== 'tool' || it.name !== 'Artifact') continue
+      if (it.kind !== 'tool' || !isPageTool(it.name)) continue
       const done = calls.get(it.toolUseId)
       calls.set(it.toolUseId, it.result !== null)
       // Finished since it was last seen, or new and already finished. With the same last
@@ -1247,9 +1249,18 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // One of the two is open at a time. Files goes back to how it was once the side chat is
   // collapsed or ended, so its own choice isn't touched.
   const showSide = !hidden && (sideChat.inProject || side.open)
-  const sideOpen = showSide && side.open
+  // What was opened next to the design since it came up. Only for now: the project's own
+  // choice of panels stays as it was for when the design closes.
+  const [besideDesign, setBesideDesign] = useState<'files' | 'side' | null>(null)
+  useEffect(() => setBesideDesign(null), [designOpen, session.id])
+  const sideOpen = showSide && side.open && (!designOpen || besideDesign === 'side')
   useEffect(() => { if (railShown === true) side.load(false) }, [railShown]) // eslint-disable-line react-hooks/exhaustive-deps
-  const showFiles = (): void => { if (sideOpen) side.set(false); toggleFiles(true) }
+  const showFiles = (): void => {
+    if (designOpen) { setBesideDesign('files'); return }
+    if (sideOpen) side.set(false)
+    toggleFiles(true)
+  }
+  const filesOpen = designOpen ? besideDesign === 'files' : rail.expanded && !(sideOpen && !split)
   const sideNode = showSide && (
     sideOpen
       ? <SideChatPanel key={session.id} sessionPk={session.id} chat={sideChat} focusTick={side.focusTick} disabled={archived || externalLock !== null}
@@ -1257,12 +1268,12 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       : <SideChatStrip chat={sideChat} tab={split} onExpand={() => openSideRef.current()} />
   )
   const railNode = showRail && (
-    rail.expanded && !(sideOpen && !split)
+    filesOpen
       ? <ContextRail session={session} fsEntries={rail.fsEntries}
           hasKey={(settings?.openRouterKey ?? '').trim().length > 0}
           canCreateImage={typeof project.cwd === 'string' && project.cwd.length > 0}
           onCreateImage={() => rail.setCreateImageOpen(true)}
-          onCollapse={() => toggleFiles(false)} context={context}
+          onCollapse={() => { if (designOpen) setBesideDesign(null); else toggleFiles(false) }} context={context}
           view={rail.view} onView={rail.setView} pins={rail.pins} openChatId={session.id}
           onJumpToPin={pin => {
             setFindQuery('')

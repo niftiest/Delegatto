@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { bareRemoteId, CLAUDE_TOO_OLD, parseRemoteChats, popupMayOpen, remoteChatUrl, viewMayOpen, WEB_PARTITION } from '../src/shared/remote-chats'
+import { bareRemoteId, CLAUDE_TOO_OLD, hasStrayed, parseRemoteChats, popupMayOpen, remoteChatUrl, viewMayOpen, WEB_PARTITION } from '../src/shared/remote-chats'
 import { attachAllowed } from '../src/main/claude-web'
 import { remoteIdInTranscript, RemoteChatsService } from '../src/main/remote-chats'
 import { PLAN_USAGE_ARGS } from '../src/main/engine/claude-info'
@@ -33,6 +33,14 @@ describe('parseRemoteChats', () => {
     ])
   })
 
+  it("has Claude Code's line on where each one is, when there is one", () => {
+    const list = parseRemoteChats({ sessions: [
+      row('a', { last_event_at: '3', summary: { status_category: 'completed', status_detail: ' Fixed the login ' } }),
+      row('b', { last_event_at: '2', summary: {} }), row('c', { last_event_at: '1', summary: 'odd' })
+    ] }, none)
+    expect(list.map(c => c.detail)).toEqual(['Fixed the login', '', ''])
+  })
+
   it('leaves out chats running on this PC, and offline ones that are already here', () => {
     const local = new Map([['synced', { pk: 7, dirName: 'D--x' }], ['mine', { pk: 8, dirName: 'D--y' }]])
     const list = parseRemoteChats({ sessions: [
@@ -54,6 +62,15 @@ describe('addresses', () => {
     for (const no of ['http://claude.ai/', 'https://claude.ai.evil.com/', 'https://evilclaude.ai/', 'https://github.com/x', 'file:///c:/x', 'javascript:1', 'nonsense', 'https://user@evil.com/claude.ai']) expect(viewMayOpen(no), no).toBe(false)
     expect(popupMayOpen('https://accounts.google.com/x')).toBe(true)
     expect(popupMayOpen('https://claude.ai/chat/1')).toBe(false)
+  })
+
+  it('knows when a page has left what it was opened for', () => {
+    const design = 'https://claude.ai/artifact/Ab12'
+    for (const still of [design, `${design}#page-1`, `${design}?v=2`, 'https://claude.ai/artifact/Ab12/edit', 'https://claude.ai/login?returnTo=x', 'https://accounts.google.com/x', 'about:blank']) expect(hasStrayed(design, still), still).toBe(false)
+    for (const gone of ['https://claude.ai/new', 'https://claude.ai/', 'https://claude.ai/artifact/Zz99', 'https://claude.ai/code']) expect(hasStrayed(design, gone), gone).toBe(true)
+    expect(hasStrayed('https://claude.ai/code/session_A', 'https://claude.ai/code')).toBe(true)
+    // The home page is for going anywhere.
+    expect(hasStrayed('https://claude.ai/code', 'https://claude.ai/code/session_A')).toBe(false)
   })
 
   it('attaches only a plain view of claude.ai, and only while the feature is on', () => {

@@ -12,8 +12,8 @@ import type { SessionSummary } from './types'
 import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
 import type { ClaudeUpdateState, RemoteChat } from './remote-chats'
 import type { Design } from './designs'
-import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, TurnInfo, BackgroundTask } from './engine-types'
-export type { EngineSnapshot, ExternalLock, RemoteSession } from './engine-types'
+import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, ActiveChat, TurnInfo, BackgroundTask } from './engine-types'
+export type { EngineSnapshot, ExternalLock, RemoteSession, ActiveChat } from './engine-types'
 // Type-only import: StreamedRow's home module reads real files (node:fs), but
 // importing just its *type* here is erased at compile time -- the same
 // pattern shared/types.ts already uses for ContentBlock/Usage from
@@ -145,6 +145,7 @@ export const ENGINE_IPC = {
   /** invoke: the designs and pages on the user's claude.ai account. */
   designs: 'engine:designs',
   claudeWebSignOut: 'engine:claudeWebSignOut',
+  claudeDesignTidy: 'engine:claudeDesignTidy',
   /** invoke: `claude update`. */
   claudeUpdate: 'engine:claudeUpdate',
   /** main→renderer push: how far `claude update` is. */
@@ -194,7 +195,10 @@ export const ENGINE_IPC = {
   /** invoke: every chat currently under Remote Control. */
   listRemote: 'engine:listRemote',
   /** broadcast: (RemoteSession[]) whenever that set changes. */
-  remoteChanged: 'engine:remoteChanged'
+  remoteChanged: 'engine:remoteChanged',
+  listActive: 'engine:listActive',
+  /** broadcast: (ActiveChat[]) whenever that set changes. */
+  activeChanged: 'engine:activeChanged'
 } as const
 
 export type EngineImageInput = { mediaType: string; dataBase64: string }
@@ -262,6 +266,8 @@ export type EngineApi = {
   designs(refresh: boolean): Promise<PanelResult<Design[]>>
   /** Signs the claude.ai page inside Delegatto out, and clears what it stored. */
   claudeWebSignOut(): Promise<void>
+  /** Hides the designer's own tools in a design's page, by its webContents id, or gives them back. */
+  claudeDesignTidy(id: number, on: boolean): Promise<void>
   /** Updates Claude Code itself, and says what it said. May take minutes. */
   claudeUpdate(): Promise<PanelResult<string>>
   /** Also for an update started at launch. */
@@ -466,6 +472,9 @@ export type EngineApi = {
   /** Chats currently under Remote Control (/rc). */
   listRemote(): Promise<RemoteSession[]>
   onRemoteChanged(cb: (remote: RemoteSession[]) => void): () => void
+  /** Chats being worked in now, here or in a terminal. */
+  listActive(): Promise<ActiveChat[]>
+  onActiveChanged(cb: (active: ActiveChat[]) => void): () => void
 }
 
 export type { PermissionDecision }

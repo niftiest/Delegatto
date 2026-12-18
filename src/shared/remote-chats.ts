@@ -6,6 +6,8 @@ export interface RemoteChat {
   title: string
   /** Its repository and branch, when it has them. */
   place: string
+  /** Claude Code's own line on where it is, such as what it finished. Often empty. */
+  detail: string
   state: 'working' | 'waiting' | 'idle'
   /** The PC it's on is reachable now. */
   connected: boolean
@@ -26,7 +28,7 @@ export interface ClaudeUpdateState { busy: boolean; done: number | null; total: 
 export const CLAUDE_TOO_OLD = 'Claude Code on this PC is too old to say which chats are online.'
 
 /** Stands for claude.ai's own list of chats, for signing in or when there's no list here. */
-export const CLAUDE_WEB_HOME: RemoteChat = { id: '', title: 'claude.ai', place: '', state: 'idle', connected: true, lastEventAt: '', local: null }
+export const CLAUDE_WEB_HOME: RemoteChat = { id: '', title: 'claude.ai', place: '', detail: '', state: 'idle', connected: true, lastEventAt: '', local: null }
 
 /** An id without its prefix: the same chat is `session_x` in the list and `cse_x` in a transcript. */
 export const bareRemoteId = (id: string): string => id.replace(/^(?:session|cse)_/, '')
@@ -53,6 +55,7 @@ export function parseRemoteChats(answer: unknown, here: { live: ReadonlySet<stri
       id: r.id,
       title: str(r.title) || 'Untitled chat',
       place: [isObj(r.repository) ? str(r.repository.name) : '', str(r.current_branch) || str(r.branch)].filter(s => s !== '').join(' · '),
+      detail: isObj(r.summary) ? str(r.summary.status_detail) : '',
       state: !connected ? 'idle' : r.worker_status === 'requires_action' ? 'waiting' : r.worker_status === 'running' ? 'working' : 'idle',
       connected,
       lastEventAt: str(r.last_event_at) || str(r.updated_at),
@@ -81,6 +84,13 @@ export function signedInAt(url: string): boolean | null {
   if (hostOf(url) !== 'claude.ai') return null
   const { pathname } = new URL(url)
   return /^\/login(\/|$)/.test(pathname) ? false : /^\/code(\/|$)/.test(pathname) ? true : null
+}
+
+/** Whether a page opened for one chat or design now shows something else of claude.ai's. Going to
+ *  sign in doesn't count, nor does anywhere from /code itself. */
+export function hasStrayed(home: string, at: string): boolean {
+  if (home === CLAUDE_WEB || hostOf(at) !== 'claude.ai' || signedInAt(at) === false) return false
+  return !new URL(at).pathname.split('/').includes(new URL(home).pathname.split('/').at(-1)!)
 }
 
 /** Where the view itself may go; anything else opens in the normal browser. */

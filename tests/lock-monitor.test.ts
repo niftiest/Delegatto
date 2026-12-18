@@ -125,3 +125,35 @@ async function waitFor(cond: () => boolean, timeoutMs = 5000): Promise<void> {
     await new Promise(r => setTimeout(r, 25))
   }
 }
+
+describe('LockMonitor working chats', () => {
+  it('lists chats a live process is working in or waiting on, and says so once per change', () => {
+    let sessions: LiveSessionEntry[] = [
+      { pid: 9, sessionId: 'aaa', cwd: '', entrypoint: 'cli', status: 'busy' },
+      { pid: 8, sessionId: 'bbb', cwd: '', entrypoint: 'sdk-cli', status: 'idle' }
+    ]
+    const said: unknown[] = []
+    const m = new LockMonitor({
+      sessionsDir: 'unused', owned: () => [], resolve: id => TARGETS[id] ?? null, onChange: () => {},
+      onActiveChange: a => said.push(a), readSessions: () => sessions, isAlive: pid => pid !== 7
+    })
+    m.refresh(); m.refresh()
+    expect(said).toEqual([[{ sessionPk: 1, projectId: 10, state: 'working' }]])
+    sessions = [{ ...sessions[0]!, status: 'waiting' }, { ...sessions[1]!, pid: 7, status: 'busy' }]
+    m.refresh()
+    expect(said.at(-1)).toEqual([{ sessionPk: 1, projectId: 10, state: 'waiting' }])
+    sessions = []
+    m.refresh()
+    expect(said.at(-1)).toEqual([])
+    expect(m.getActive()).toEqual([])
+  })
+
+  it("counts Delegatto's own turn even when its file can't be read", () => {
+    const m = new LockMonitor({
+      sessionsDir: 'unused', owned: () => [], ownBusy: () => ['p/bbb.jsonl'], resolve: id => TARGETS[id] ?? null,
+      onChange: () => {}, readSessions: () => [], isAlive: () => true
+    })
+    m.refresh()
+    expect(m.getActive()).toEqual([{ sessionPk: 2, projectId: 20, state: 'working' }])
+  })
+})

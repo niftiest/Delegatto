@@ -7,10 +7,10 @@ import { App } from '../../src/renderer/App'
 import { SettingsWindow } from '../../src/renderer/components/SettingsWindow'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
 import { CLAUDE_TOO_OLD, type RemoteChat } from '../../src/shared/remote-chats'
-import { FIT_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
+import { FIT_CSS, REMOTE_BAR_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
 
 const plant = channel(1, 'PlantPal')
-const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'app · dev', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
+const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'app · dev', detail: '', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
 
 let answer: { ok: true; value: RemoteChat[] } | { ok: false; error: string }
 async function openApp(on = true, remotePage: 'ask' | 'on' | 'off' = 'off'): Promise<void> {
@@ -49,6 +49,37 @@ describe('Remote Control chats', () => {
     expect(row('Remote A').textContent).toContain('Waiting for you')
     expect(screen.queryByText('Remote B')).toBeNull()
     expect(screen.queryByText(/offline/i)).toBeNull()
+  })
+
+  it('looks like a project in the list: an icon, how long ago, and a line of what it said', async () => {
+    const ago = new Date(Date.now() - 9 * 60_000).toISOString()
+    answer = { ok: true, value: [
+      remote('A', { detail: 'Fixed the login', place: 'shop · dev', state: 'idle', lastEventAt: ago }),
+      remote('C', { detail: '', place: 'shop · dev', state: 'working', lastEventAt: ago })
+    ] }
+    await openApp()
+    const a = row('Remote A')
+    expect(a.querySelector('.ch-avatar')!.textContent).toBe('SH')
+    expect(a.querySelector('time')!.textContent).toBe('9m')
+    expect(a.querySelector('.ch-preview')!.textContent).toBe('Fixed the login')
+    expect(a.title).toBe('Remote A\nshop · dev')
+    expect(within(a).queryByRole('img', { name: 'Working' })).toBeNull()
+    expect(within(row('Remote C')).getByRole('img', { name: 'Working' })).toBeTruthy()
+    expect(row('Remote C').querySelector('.ch-preview')!.textContent).toBe('Working · shop · dev')
+  })
+
+  it('rings the icon of a project while a chat in it is working, also with the list collapsed', async () => {
+    await openApp()
+    const plantRow = (): HTMLElement => screen.getByText('PlantPal').closest<HTMLElement>('.ch')!
+    expect(within(plantRow()).queryByRole('img', { name: 'Working' })).toBeNull()
+    act(() => { fake.emit('onActiveChanged', [{ sessionPk: 11, projectId: plant.id, state: 'working' }]) })
+    expect(within(plantRow()).getByRole('img', { name: 'Working' })).toBeTruthy()
+    act(() => { fake.emit('onActiveChanged', [{ sessionPk: 11, projectId: plant.id, state: 'working' }, { sessionPk: 12, projectId: plant.id, state: 'waiting' }]) })
+    expect(within(plantRow()).getByRole('img', { name: 'Waiting for you' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse chat list' }))
+    expect(document.querySelector('.iconrail-item .state-ring[data-state="waiting"]')).not.toBeNull()
+    act(() => { fake.emit('onActiveChanged', []) })
+    expect(document.querySelector('.state-ring')).toBeNull()
   })
 
   it('opens one as its page on claude.ai in place of the chat, and a project puts the chat back', async () => {
@@ -119,9 +150,39 @@ describe('Remote Control chats', () => {
     const p = page(); await ready()
     fireEvent.click(screen.getByRole('button', { name: 'Allow' })); await flush()
     expect(fake.fn('updateSettings').mock.calls).toEqual([[{ remotePage: 'on' }]])
-    expect(p.insertCSS.mock.calls).toEqual([[FIT_CSS]])
+    expect(p.insertCSS.mock.calls).toEqual([[FIT_CSS + REMOTE_BAR_CSS]])
     await ready()
     expect(p.insertCSS).toHaveBeenCalledTimes(2)
+  })
+
+  it("gives claude.ai's own bar back for its menu and Share, and takes it off again", async () => {
+    await openApp(true, 'on')
+    fireEvent.click(row('Remote A')); await flush()
+    const p = page(); await ready()
+    const bar = screen.getByRole('button', { name: "claude.ai's bar" })
+    fireEvent.click(bar); await flush()
+    expect(bar.getAttribute('aria-pressed')).toBe('true')
+    expect(p.removeInsertedCSS).toHaveBeenCalledWith('key')
+    expect(p.insertCSS.mock.calls.at(-1)).toEqual([FIT_CSS])
+    fireEvent.click(bar); await flush()
+    expect(p.insertCSS.mock.calls.at(-1)).toEqual([FIT_CSS + REMOTE_BAR_CSS])
+  })
+
+  it('goes back to the session when its page went elsewhere and it is picked again', async () => {
+    await openApp(true, 'off')
+    fireEvent.click(row('Remote A')); await flush()
+    const loadURL = vi.fn(() => Promise.resolve())
+    Object.assign(view()!, { loadURL })
+    act(() => { view()!.dispatchEvent(Object.assign(new Event('did-navigate'), { url: 'https://claude.ai/code' })) })
+    expect(screen.getByRole('button', { name: 'Back to the chat' })).toBeTruthy()
+    fireEvent.click(row('Remote A')); await flush()
+    expect(loadURL.mock.calls).toEqual([['https://claude.ai/code/session_A']])
+  })
+
+  it('has no button for that bar while the page is left alone', async () => {
+    await openApp(true, 'off')
+    fireEvent.click(row('Remote A')); await flush()
+    expect(screen.queryByRole('button', { name: "claude.ai's bar" })).toBeNull()
   })
 
   it("keeps claude.ai's sidebar where it is the only list of chats", async () => {
@@ -130,6 +191,7 @@ describe('Remote Control chats', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open claude.ai' })); await flush()
     const p = page(); await ready()
     expect(p.insertCSS).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: "claude.ai's bar" })).toBeNull()
   })
 
   it("puts claude.ai's sign-in notice in front, and presses its button", { timeout: 20_000 }, async () => {

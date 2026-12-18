@@ -1724,11 +1724,12 @@ export function completionAt(text: string, caret: number): CompletionContext | n
 
 /** The commands worth offering mid-message. Claude Code only tells Claude about skills
  *  and prompt commands there; a built-in or an MCP prompt is just text. A bundled skill
- *  is listed as a built-in, so `skills` (from the chat's init) says which ones are skills. */
+ *  is listed as a built-in, so `skills` (from the chat's init) says which ones are skills.
+ *  Delegatto explains /design and /slides there itself (see ArtifactGuard). */
 export function midMessageCommands(commands: ClaudeCommand[], skills: readonly string[] | null): ClaudeCommand[] {
   const skillNames = new Set(skills ?? [])
   return commands.filter(c => !c.name.startsWith('mcp__') && c.source !== 'mcp'
-    && (c.source !== 'builtin' || skillNames.has(c.name)))
+    && (c.source !== 'builtin' || skillNames.has(c.name) || ['design', 'slides', 'visual-designer'].includes(c.name)))
 }
 
 const SOURCE_ORDER: Record<CommandSource, number> = { project: 0, user: 1, plugin: 2, synced: 3, builtin: 4, mcp: 5 }

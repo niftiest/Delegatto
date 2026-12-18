@@ -1,3 +1,4 @@
+import { asClaudeCommand } from '../../shared/designs'
 import { safeExtraFlags, type SpawnSpec } from './transport'
 import { isSignedOutError } from '../../shared/login-types'
 import { alwaysAllowChanges, outsideFolder, sessionRuleStrings } from '../../shared/permission-scope'
@@ -153,7 +154,8 @@ function unknownSessionEvent(): LiveEvent {
  *  `typed` marks what a person typed with `origin: {kind: 'human'}`, which the
  *  terminal sets too. Headless only adds its hints for a mid-message /skill (and
  *  for the ultracode keyword) when it's there. */
-export function buildUserMessage(text: string, images?: ImageBlockInput[], before: ContentBlock[] = [], uuid?: string, typed = false): object {
+export function buildUserMessage(asTyped: string, images?: ImageBlockInput[], before: ContentBlock[] = [], uuid?: string, typed = false): object {
+  const text = asClaudeCommand(asTyped)
   const id = uuid === undefined ? {} : { uuid }
   const origin = typed ? { origin: { kind: 'human' } } : {}
   if ((images === undefined || images.length === 0) && before.length === 0) {

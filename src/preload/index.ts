@@ -8,7 +8,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent, webUtils } from 'ele
 import { IPC, type DelegattoApi, type IndexProgress, type MainAction, type VisibleChats } from '../shared/ipc'
 import type { SavedPanel, SplitState } from '../shared/split-view'
 import { ENGINE_IPC, type EngineApi, type NewProjectOptions, type NewChatOutcome } from '../shared/engine-ipc-contract'
-import type { LiveEvent, PermissionRequest, ExternalLock, RemoteSession } from '../shared/engine-types'
+import type { LiveEvent, PermissionRequest, ExternalLock, RemoteSession, ActiveChat } from '../shared/engine-types'
 import type { StreamedRow } from '../main/jsonl/stream'
 import { MANAGE_IPC, type ContentSearchEvent, type ManageApi } from '../shared/manage-types'
 import { UPDATE_IPC, type UpdateApi, type UpdateStatus } from '../shared/update-types'
@@ -258,6 +258,7 @@ const api: DelegattoApi & EngineApi = {
   exportChat: (sessionPk: number, mode: string, fileName?: string) => ipcRenderer.invoke(ENGINE_IPC.exportChat, sessionPk, mode, fileName),
   remoteChats: () => ipcRenderer.invoke(ENGINE_IPC.remoteChats),
   designs: refresh => ipcRenderer.invoke(ENGINE_IPC.designs, refresh),
+  claudeDesignTidy: (id, on) => ipcRenderer.invoke(ENGINE_IPC.claudeDesignTidy, id, on),
   claudeWebSignOut: () => ipcRenderer.invoke(ENGINE_IPC.claudeWebSignOut),
   claudeUpdate: () => ipcRenderer.invoke(ENGINE_IPC.claudeUpdate),
   onClaudeUpdateState: (cb) => {
@@ -304,6 +305,12 @@ const api: DelegattoApi & EngineApi = {
     const listener = (_e: IpcRendererEvent, remote: RemoteSession[]) => cb(remote)
     ipcRenderer.on(ENGINE_IPC.remoteChanged, listener)
     return () => { ipcRenderer.off(ENGINE_IPC.remoteChanged, listener) }
+  },
+  listActive: (): Promise<ActiveChat[]> => ipcRenderer.invoke(ENGINE_IPC.listActive),
+  onActiveChanged: cb => {
+    const listener = (_e: IpcRendererEvent, active: ActiveChat[]) => cb(active)
+    ipcRenderer.on(ENGINE_IPC.activeChanged, listener)
+    return () => { ipcRenderer.off(ENGINE_IPC.activeChanged, listener) }
   }
 }
 

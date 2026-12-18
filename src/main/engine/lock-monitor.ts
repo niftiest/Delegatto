@@ -1,7 +1,7 @@
 import { watch as chokidarWatch, type FSWatcher } from 'chokidar'
 import { mkdirSync } from 'node:fs'
-import type { ExternalLock, RemoteSession } from '../../shared/engine-types'
-import { readLiveSessions, isPidAlive, findExternalLock, type LiveSessionEntry, type OwnedProcess } from './live-sessions'
+import type { ActiveChat, ExternalLock, RemoteSession } from '../../shared/engine-types'
+import { readLiveSessions, isPidAlive, findExternalLock, sessionIdFromFilePath, type LiveSessionEntry, type OwnedProcess } from './live-sessions'
 
 /** Tracks which chats are held open by a `claude` process OUTSIDE Delegatto
  *  (a terminal), so the UI can make them read-only while that lasts.
@@ -29,6 +29,10 @@ export type LockMonitorOpts = {
   /** Fires when the set of chats under Remote Control (/rc) changes. Any live
    *  process counts here -- a terminal or Delegatto's own. */
   onRemoteChange?: (remote: RemoteSession[]) => void
+  /** Fires when the set of chats being worked in changes, or one starts waiting for an answer. */
+  onActiveChange?: (active: ActiveChat[]) => void
+  /** Session keys of Delegatto's own running turns, for when their file can't be read. */
+  ownBusy?: () => string[]
   debounceMs?: number
   readSessions?: (dir: string) => LiveSessionEntry[]
   isAlive?: (pid: number) => boolean
@@ -43,6 +47,7 @@ export class LockMonitor {
   private readonly opts: LockMonitorOpts
   private readonly current = new Map<number, { target: LockTarget; lock: ExternalLock }>()
   private remote: RemoteSession[] = []
+  private active: ActiveChat[] = []
   private watcher: FSWatcher | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -114,6 +119,20 @@ export class LockMonitor {
       remote.some((r, i) => r.sessionPk !== this.remote[i]!.sessionPk)
     this.remote = remote
 
+    const working = new Map<number, ActiveChat>()
+    const add = (sessionId: string, state: ActiveChat['state']): void => {
+      const target = this.opts.resolve(sessionId)
+      if (target === null || working.get(target.sessionPk)?.state === 'waiting') return
+      working.set(target.sessionPk, { sessionPk: target.sessionPk, projectId: target.projectId, state })
+    }
+    for (const key of this.opts.ownBusy?.() ?? []) add(sessionIdFromFilePath(key), 'working')
+    for (const s of sessions) {
+      if ((s.status === 'busy' || s.status === 'waiting') && alive(s.pid)) add(s.sessionId, s.status === 'busy' ? 'working' : 'waiting')
+    }
+    const active = [...working.values()].sort((a, b) => a.sessionPk - b.sessionPk)
+    const activeChanged = JSON.stringify(active) !== JSON.stringify(this.active)
+    this.active = active
+
     const prev = new Map(this.current)
     this.current.clear()
     for (const [pk, v] of next) this.current.set(pk, v)
@@ -125,11 +144,17 @@ export class LockMonitor {
       if (!next.has(pk)) this.opts.onChange(v.target, null)
     }
     if (remoteChanged) this.opts.onRemoteChange?.(remote)
+    if (activeChanged) this.opts.onActiveChange?.(active)
   }
 
   /** Chats under Remote Control as of the last refresh. */
   getRemote(): RemoteSession[] {
     return this.remote
+  }
+
+  /** Chats being worked in as of the last refresh. */
+  getActive(): ActiveChat[] {
+    return this.active
   }
 
   /** The chat's lock as of the last refresh. */

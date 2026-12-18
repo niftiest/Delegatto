@@ -482,6 +482,9 @@ describe('mid-message triggers', () => {
       cmd('compact'), cmd('doctor'), cmd('probe-hi', 'project'), cmd('build', 'user'),
       cmd('superpowers:brainstorming', 'plugin'), cmd('docx', 'synced'), cmd('mcp__rea__trace', 'mcp'), cmd('btw')
     ]
+    // /design and /slides work there too: Delegatto tells Claude what they mean.
+    const design = { ...all[0]!, name: 'design', source: 'builtin' as const }
+    expect(midMessageCommands([design, { ...design, name: 'visual-designer' }], null)).toHaveLength(2)
     expect(midMessageCommands(all, null).map(c => c.name)).toEqual(['probe-hi', 'build', 'superpowers:brainstorming', 'docx'])
     // A bundled skill comes as a built-in: the chat's init says it's a skill.
     expect(midMessageCommands(all, ['doctor', 'probe-hi']).map(c => c.name)).toEqual(['doctor', 'probe-hi', 'build', 'superpowers:brainstorming', 'docx'])

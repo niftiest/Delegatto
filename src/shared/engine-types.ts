@@ -216,6 +216,10 @@ export type EngineSnapshot = {
  *  `bridgeSessionId` in its ~/.claude/sessions/<pid>.json lock. */
 export type RemoteSession = { sessionPk: number; projectId: number }
 
+/** A chat some live `claude` process, Delegatto's or a terminal's, is working in or has stopped
+ *  in to ask something. From `status` in its lock. */
+export type ActiveChat = { sessionPk: number; projectId: number; state: 'working' | 'waiting' }
+
 export type ExternalLock = {
   pid: number
   /** 'cli' = an interactive terminal; 'sdk-cli' = another headless/SDK host. */

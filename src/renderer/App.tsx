@@ -17,10 +17,10 @@ import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
-import type { RemoteChat } from '../shared/remote-chats'
+import { remoteChatUrl, type RemoteChat } from '../shared/remote-chats'
 import { SplitLauncher } from './components/SplitLauncher'
-import { DesignPanes, useDesignPages } from './components/DesignPane'
-import { forgetAsking, RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
+import { DesignPanes, popOutDesign, useDesignPages } from './components/DesignPane'
+import { bringPageBack, forgetAsking, RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
 import { BlockedBanner } from './components/BlockedBanner'
@@ -41,6 +41,7 @@ import { useAppearance } from './appearance'
 import type { MainAction } from '../shared/ipc'
 import { ChatPane, type AppActions, type ChatPaneHandle, type PaneSync } from './components/ChatPane'
 import { useAppData } from './app-data'
+import type { ActiveChat } from '../shared/engine-types'
 import { readStoredBool, useProjectRail } from './project-rail'
 import { paneBus } from './pane-bus'
 import {
@@ -49,7 +50,7 @@ import {
   type NewProjectOptions
 } from './lib'
 
-const NAV_MIN = 220, NAV_MAX = 560, BLADE_MIN = 160, BLADE_MAX = 480, DESIGN_MIN = 320
+const NAV_MIN = 220, NAV_MAX = 560, BLADE_MIN = 160, BLADE_MAX = 480, DESIGN_MIN = 320, CHAT_MIN = 380, DESIGN_SHARE = 0.45
 
 function readStoredWidth(key: string, fallback: number): number {
   const raw = window.localStorage.getItem(`cc.width.${key}`)
@@ -77,7 +78,7 @@ export function App() {
   // App-wide data and the pk-keyed maps every chat reads (see useAppData). refreshNav is
   // declared below; the data hook always calls the latest one.
   const data = useAppData(() => refreshNavRef.current())
-  const { settings, setSettings, channels, setChannels, channelsRef, planUsage, remote, syncStatus, syncStates, permissionsByPk, permArrivedRef, onResolvePermission } = data
+  const { settings, setSettings, channels, setChannels, channelsRef, planUsage, remote, active, syncStatus, syncStates, permissionsByPk, permArrivedRef, onResolvePermission } = data
   const [groups, setGroups] = useState<ChannelGroup[]>([])
   const [project, setProject] = useState<ChannelRow | null>(null)
   const [memoryChannel, setMemoryChannel] = useState<ChannelRow | null>(null)
@@ -96,7 +97,7 @@ export function App() {
   /** A post to show in the open room, picked in search. */
   const [roomPost, setRoomPost] = useState<number | null>(null)
   const openRoom = (id: number, postId: number | null = null): void => { setRemoteChat(null); setRoomPost(postId); setRoomId(id) }
-  const openRemote = (c: RemoteChat): void => { setRoomId(null); setRemoteChat(c); remotePages.open(c) }
+  const openRemote = (c: RemoteChat): void => { setRoomId(null); setRemoteChat(c); remotePages.open(c); bringPageBack(remoteChatUrl(c.id)) }
   const [newRoomOpen, setNewRoomOpen] = useState(false)
   useEffect(() => {
     const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
@@ -135,8 +136,19 @@ export function App() {
   const [totalCost, setTotalCost] = useState(0)
   const [elevated, setElevated] = useState(false)
   const [navWidth, setNavWidth] = useState(() => readStoredWidth('nav', 264))
-  const [designWidth, setDesignWidth] = useState(() => readStoredWidth('design', 560))
-  useEffect(() => { window.localStorage.setItem('cc.width.design', String(designWidth)) }, [designWidth])
+  /** Null until the user drags it: then it takes its share of the window. */
+  const [designWidth, setDesignWidth] = useState<number | null>(() => readStoredWidth('designPane', 0) || null)
+  useEffect(() => {
+    if (designWidth === null) window.localStorage.removeItem('cc.width.designPane')
+    else window.localStorage.setItem('cc.width.designPane', String(designWidth))
+  }, [designWidth])
+  const resizeDesign = (dx: number): void => {
+    // From what's on screen: a small window can hold it narrower than asked.
+    const now = document.querySelector<HTMLElement>('.design-pane:not(.away)')?.offsetWidth ?? 0
+    const chat = document.querySelector<HTMLElement>('.shell > .main')?.offsetWidth ?? 0
+    const max = now > 0 ? Math.max(DESIGN_MIN, now + chat - CHAT_MIN) : window.innerWidth
+    setDesignWidth(w => clamp((now > 0 ? now : w ?? Math.round(window.innerWidth * DESIGN_SHARE)) - dx, DESIGN_MIN, max))
+  }
   /** The claude.ai page beside each chat. */
   const design = useDesignPages(session?.id ?? null, settings?.designs === true)
   const [bladeWidth, setBladeWidth] = useState(() => readStoredWidth('blade', 216))
@@ -152,6 +164,11 @@ export function App() {
   // Chats a live claude has under Remote Control (/rc) -- badged in the rail,
   // chat list, session list and chat header. App-wide, pushed by main.
   const remoteProjects = useMemo(() => new Set(remote.map(r => r.projectId)), [remote])
+  const activeProjects = useMemo(() => {
+    const out = new Map<number, ActiveChat['state']>()
+    for (const a of active) if (out.get(a.projectId) !== 'waiting') out.set(a.projectId, a.state)
+    return out
+  }, [active])
   const remoteSessions = useMemo(() => new Set(remote.map(r => r.sessionPk)), [remote])
   // Request ids whose blocked-turn banner the user dismissed (banner stays gone
   // until a new request arrives).
@@ -775,7 +792,7 @@ export function App() {
       <TextMenuHost pinned={rail.pinnedUuids} onPin={pinOpenMessage} onUnpin={unpinOpenMessage} />
       {/* The icon rail stands in for the chat list: its buttons move under the list while that's open. */}
       {(manageOpen || !sidebarExpanded) && (
-        <IconRail channels={channels} groups={groups} selectedId={project?.id ?? null} unread={unread} remote={remoteProjects}
+        <IconRail channels={channels} groups={groups} selectedId={project?.id ?? null} unread={unread} remote={remoteProjects} active={activeProjects}
         sidebarExpanded={false} reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
         onSelect={p => { setManageOpen(false); void openProject(p).then(focusComposer) }}
         onToggleSidebar={() => { setManageOpen(false); setSidebarExpanded(true) }}
@@ -797,7 +814,7 @@ export function App() {
             rooms={settings?.groupChats === true ? rooms : null} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
             remoteList={remoteOn ? remoteList : null} selectedRemoteId={remoteChat?.id ?? null} onSelectRemote={openRemote}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
-            unread={unread} remote={remoteProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
+            unread={unread} remote={remoteProjects} active={activeProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
             onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
             onOpenSearch={() => setSearchOpen(true)} onOpenPool={() => setPoolOpen(true)}
             onRename={onRenameChannel} onToggleStar={onToggleStar} onMoveToGroup={onMoveToGroup}
@@ -883,7 +900,7 @@ export function App() {
                 if (projectIdRef.current !== null) setSessions(await api.listSessions(projectIdRef.current))
               }}
               onMountOpened={releaseMountWaiters}
-              onOpenDesign={settings?.designs === true ? design.open : undefined}
+              onOpenDesign={settings?.designs === true ? design.open : undefined} designOpen={design.shown !== null}
               app={appActions} />
           : <>
               {/* With no chat open the header has only the project's name and folder. */}
@@ -899,8 +916,14 @@ export function App() {
               <EmptyPane project={project === null ? undefined : channels.find(c => c.id === project.id)} onNewChat={() => { setNewChatCwd(project?.cwd ?? null); setNewChatOpen(true) }} />
             </>}
       </main>
-      {design.shown !== null && !designHidden && <Resizer label="Resize the design" onResize={dx => setDesignWidth(w => clamp(w - dx, DESIGN_MIN, window.innerWidth))} />}
-      <DesignPanes sessionPk={session?.id ?? null} design={design} hidden={designHidden} style={{ width: designWidth }} />
+      {design.shown !== null && !designHidden && <Resizer label="Resize the design" onResize={resizeDesign} onDoubleClick={() => setDesignWidth(null)} />}
+      <DesignPanes sessionPk={session?.id ?? null} design={design} hidden={designHidden} style={{ width: designWidth ?? `${DESIGN_SHARE * 100}vw` }}
+        fit={settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
+        onPopOut={page => {
+          if (session === null || project === null) return
+          void api.splitViewGet().then(split => popOutDesign({ sessionPk: session.id, projectDir: project.dirName }, page, split))
+            .then(done => { if (done) design.close() }).catch((err: unknown) => noticeOpenChat(`The design couldn't pop out: ${err instanceof Error ? err.message : String(err)}`))
+        }} />
       {/* The main pane's context rail goes here (see ChatPane's railSlot). Its box takes no
           part in the layout, so the rail sits in the window's row as before. */}
       <div ref={setRailSlot} style={{ display: 'contents' }} />

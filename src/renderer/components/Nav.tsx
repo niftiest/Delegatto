@@ -14,6 +14,7 @@ import { ChannelContextMenu } from './ChannelContextMenu'
 import { SavedPanels } from './SavedPanels'
 import { RemoteChatsSection, type RemoteList } from './RemoteChats'
 import type { RemoteChat } from '../../shared/remote-chats'
+import type { ActiveChat } from '../../shared/engine-types'
 import type { RoomSummary } from '../../shared/rooms'
 
 /** The group chats, above the projects. */
@@ -80,7 +81,7 @@ function EmptyProjects() {
 }
 
 export function Nav({
-  reveal = null, onRevealed, channels, groups, selectedId, width, unread, remote, showRepos, totalCost, elevated, activeChats, planUsage, session, onSelect, onShowInExplorer, onManageMemory, onNewChat, onOpenSearch, onOpenManage, onOpenSettings, onCollapse, onOpenPool,
+  reveal = null, onRevealed, channels, groups, selectedId, width, unread, remote, active, showRepos, totalCost, elevated, activeChats, planUsage, session, onSelect, onShowInExplorer, onManageMemory, onNewChat, onOpenSearch, onOpenManage, onOpenSettings, onCollapse, onOpenPool,
   onRename, onToggleStar, onMoveToGroup, onCreateGroup, onDeleteGroup, onRenameGroup, onSetGroupIcon, onSetIcon,
   onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject,
   rooms = [], selectedRoomId = null, onSelectRoom = () => {}, onNewRoom = () => {},
@@ -106,6 +107,8 @@ export function Nav({
   unread: Set<number>
   /** Project ids holding a chat under Remote Control (/rc). */
   remote?: Set<number>
+  /** Projects with a chat being worked in, and how. */
+  active?: ReadonlyMap<number, ActiveChat['state']>
   /** The GitHub CLI is installed and signed in, so repo links are shown. */
   showRepos?: boolean
   /** Total estimated USD cost across all sessions, shown in the header subline. */
@@ -188,7 +191,7 @@ export function Nav({
         <SavedPanels channels={channels} remote={remoteList} />
         {remoteList !== null && <RemoteChatsSection list={remoteList} selectedId={selectedRemoteId} onSelect={onSelectRemote} />}
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
-        <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
+        <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />
       </div>
       <button type="button" className="nav-foot" onClick={onOpenPool} title="Open the list of running Claude processes">

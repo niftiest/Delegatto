@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import { api } from './api'
 import type { ChannelRow } from '../shared/types'
-import { FOLDER_MISSING, SHELL_OUTPUT_SENT, type Elicitation, type PermissionRequest, type RemoteSession } from '../shared/engine-types'
+import { FOLDER_MISSING, SHELL_OUTPUT_SENT, type Elicitation, type ActiveChat, type PermissionRequest, type RemoteSession } from '../shared/engine-types'
 import { setKeyWarning } from './key-check'
 import { limitCleared } from './usage-limit'
 import type { AppSettings } from '../shared/shell-types'
@@ -30,6 +30,7 @@ export type AppData = {
   planUsage: PlanUsage
   incoming: SyncIncoming[]
   remote: RemoteSession[]
+  active: ActiveChat[]
   syncStatus: SyncStatus | null
   syncStates: Map<number, ProjectSyncState>
   permissionsByPk: Map<number, PermissionRequest[]>
@@ -101,6 +102,12 @@ export function useAppData(refreshNav: () => void): AppData {
   useEffect(() => {
     void api.listRemote().then(setRemote).catch(() => { /* engine not ready: stays empty */ })
     return api.onRemoteChanged(setRemote)
+  }, [])
+  // Chats being worked in, here or in a terminal: their projects' icons get a ring.
+  const [active, setActive] = useState<ActiveChat[]>([])
+  useEffect(() => {
+    void api.listActive().then(setActive).catch(() => { /* engine not ready: stays empty */ })
+    return api.onActiveChanged(setActive)
   }, [])
   // Pending permission/plan-approval requests (Plan 2 Task 9), keyed by the
   // sessionPk they belong to -- NOT filtered to just the open session, so a
@@ -290,7 +297,7 @@ export function useAppData(refreshNav: () => void): AppData {
 
   return {
     settings, setSettings, channels, setChannels, channelsRef, refreshNav: refreshNavLatest,
-    planUsage, incoming, remote, syncStatus, syncStates,
+    planUsage, incoming, remote, active, syncStatus, syncStates,
     permissionsByPk, permArrivedRef, onResolvePermission,
     elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk,
     draftsRef, refreshUpdateHold

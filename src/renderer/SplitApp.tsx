@@ -13,7 +13,7 @@ import { useAppearance } from './appearance'
 import { chatPaneTheme, type ThemeChoice } from './theme'
 import { useProjectRail, type ProjectRail } from './project-rail'
 import { paneBus } from './pane-bus'
-import { DesignPanes, useDesignPages } from './components/DesignPane'
+import { DesignPanes, useDesignPages, useHandedDesign } from './components/DesignPane'
 import { composeStore } from './compose-store'
 import { ChatPane, type AppActions, type PaneSync } from './components/ChatPane'
 import { useSyncChat } from './components/SyncChat'
@@ -21,7 +21,7 @@ import { Resizer } from './components/Resizer'
 import { TextMenuHost } from './components/TextMenu'
 import { LayoutMenu } from './components/LayoutMenu'
 import { SavePanel, useSavedPanels } from './components/SavedPanels'
-import { RemotePage, remoteIcon, remoteProject, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
+import { ClaudeBarButton, RemotePage, remoteIcon, remoteProject, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
 import { askChoiceInApp } from './components/AppDialog'
@@ -31,6 +31,9 @@ import { findCreated, startChatIn } from './start-chat'
 
 /** How long after the last divider move its position is saved. */
 const RATIOS_SAVE_MS = 300
+/** A design's part of a wide pane, until the user drags it. */
+const DESIGN_SHARE = 0.55
+const DESIGN_SHARE_ALONE = 0.7
 const NEW_CHAT_VALUE = '__new__'
 
 /** Tells what a pane shows from anything else it could: its chat, where paneKey says its project. */
@@ -596,7 +599,7 @@ export function SplitApp() {
           return {
             order: [0, project.id],
             node: (
-            <SplitPaneView key={`pane-${project.id}`} index={i} project={project} session={session}
+            <SplitPaneView key={`pane-${project.id}`} alone={layout === 'single'} index={i} project={project} session={session}
               dragging={paneDrag?.from === i} dropLabel={drop} onGripPointerDown={e => startPaneDrag(i, e)}
               sessions={sessionsByProject.get(project.id) ?? [session]}
               data={data} themeChoice={themeChoice} focused={i === focusedIndex} onFocus={() => setFocusedIndex(i)}
@@ -653,7 +656,9 @@ export function SplitApp() {
 }
 
 /** One filled slot: the pane's header around a ChatPane, and its context rail as an overlay. */
-function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPointerDown, sessions, data, themeChoice, focused, onFocus, actions, onRail, onShow, onShowPk, onNewChat, onSessionUpdated, onSessionsChanged, onReplace, onClose }: {
+function SplitPaneView({ alone, index, project, session, dragging, dropLabel, onGripPointerDown, sessions, data, themeChoice, focused, onFocus, actions, onRail, onShow, onShowPk, onNewChat, onSessionUpdated, onSessionsChanged, onReplace, onClose }: {
+  /** The window's only pane, so a design can have most of it. */
+  alone: boolean
   index: number
   project: ChannelRow
   session: SessionSummary
@@ -693,6 +698,17 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
   const showRail = data.settings?.showContextRail ?? true
   const designsOn = data.settings?.designs === true
   const design = useDesignPages(session.id, designsOn)
+  /** How much of a wide pane the design takes. */
+  useHandedDesign(session.id, designsOn, design.open)
+  const shareKey = alone ? 'cc.split.designShare.alone' : 'cc.split.designShare'
+  const usualShare = alone ? DESIGN_SHARE_ALONE : DESIGN_SHARE
+  const keptShare = (): number => { const n = Number(window.localStorage.getItem(shareKey)); return n >= 0.25 && n <= 0.8 ? n : usualShare }
+  const [designShare, setDesignShare] = useState(keptShare)
+  // Another layout has its own.
+  useEffect(() => { shareRef.current = keptShare(); setDesignShare(shareRef.current) }, [shareKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A drag keeps the first handler it got, so it reads the share from here.
+  const shareRef = useRef(designShare)
+  const shareDesign = (share: number): void => { shareRef.current = share; setDesignShare(share); window.localStorage.setItem(shareKey, String(share)) }
   // It sits below the header, which can wrap to two lines in a narrow pane.
   const sectionRef = useRef<HTMLElement>(null)
   const [headHeight, setHeadHeight] = useState(0)
@@ -755,7 +771,7 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
   )
 
   return (
-    <section ref={sectionRef} data-pane={index} style={{ gridArea: `p${index + 1}` }}
+    <section ref={sectionRef} data-pane={index} style={{ gridArea: `p${index + 1}`, '--design-share': `${Math.round(designShare * 1000) / 10}%`, '--design-head': `${-100 * designShare / (1 - designShare)}%` } as CSSProperties}
       className={`split-pane${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}${dropLabel !== null ? ' drop-target' : ''}${sideRoom ? ' side-room' : ''}`}
       onPointerDownCapture={onFocus}>
       <main className="main split-pane-main" data-theme={chatPaneTheme(themeChoice)}>
@@ -772,7 +788,12 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
       </main>
       <div ref={setRailSlot} className="split-rail-overlay" style={{ top: headHeight }} hidden={!railOpen || !showRail} />
       <div ref={setSideSlot} className="split-side-overlay" style={{ top: headHeight }} />
-      <DesignPanes sessionPk={session.id} design={design} style={{ top: headHeight }} />
+      <DesignPanes sessionPk={session.id} design={design} style={{ top: headHeight }}
+        fit={data.settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(data.setSettings) }} />
+      {design.shown !== null && sideRoom && (
+        <Resizer label="Resize the design" className="design-edge" style={{ top: headHeight }} onDoubleClick={() => shareDesign(usualShare)}
+          onResize={dx => { const w = sectionRef.current?.offsetWidth ?? 0; if (w > 0) shareDesign(Math.min(0.8, Math.max(0.25, shareRef.current - dx / w))) }} />
+      )}
       <div ref={setDialogSlot} className="split-dialog-host" />
       <DropOverlay label={dropLabel} />
     </section>
@@ -814,6 +835,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
   onClose: (button: HTMLElement) => void
 }) {
   const page = useRef<PageHandle | null>(null)
+  const [bar, setBar] = useState(false)
   const now = list.chats?.find(c => bareRemoteId(c.id) === bareRemoteId(pane.remoteId))
   const title = now?.title ?? pane.title
   const place = now?.place ?? ''
@@ -843,6 +865,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
             </div>
           </div>
           <div className="split-pane-buttons">
+            {settings?.remoteChats === true && settings.remotePage === 'on' && <ClaudeBarButton className={`split-pane-btn${bar ? ' on' : ''}`} shown={bar} onToggle={() => setBar(b => !b)} />}
             <button type="button" className="split-pane-btn" title="Reload the page" aria-label="Reload the page" onClick={() => page.current?.reload()}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
@@ -850,7 +873,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
           </div>
         </header>
         {settings === null ? null : settings.remoteChats
-          ? <RemotePage ref={page} id={pane.remoteId} fit={settings.remotePage} onFit={onFit} takeFocus={focused} />
+          ? <RemotePage ref={page} id={pane.remoteId} fit={settings.remotePage} bar={bar} onFit={onFit} takeFocus={focused} />
           : (
             <div className="remote-failed">
               <div>

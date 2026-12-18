@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { designMessage, parseDesigns, type Design } from '../src/shared/designs'
+import { asClaudeCommand, designMessage, parseDesigns, withVisualDesigner, type Design } from '../src/shared/designs'
+import { buildUserMessage } from '../src/main/engine/coordinator'
+import type { ClaudeCommand } from '../src/shared/claude-info-types'
 import { ArtifactGuard, ASKS_REASON } from '../src/main/engine/artifact-guard'
 import { DESIGNS_OFF, DesignsService } from '../src/main/designs'
 import { Transport, type ChildLike } from '../src/main/engine/transport'
@@ -23,6 +25,25 @@ describe('parseDesigns', () => {
     const d: Design = { title: 'Landing\n"page"', url: url('a'), kind: 'Design', design: true, updatedAt: '' }
     expect(designMessage(d, true)).toBe(`Build this claude.ai design in this project. Read its files first: "Landing page" ${url('a')}`)
     expect(designMessage(d, false)).toBe(`"Landing page" ${url('a')}`)
+  })
+})
+
+describe('/visual-designer', () => {
+  const command = (name: string, source: ClaudeCommand['source'] = 'builtin'): ClaudeCommand => ({ name, description: '', argumentHint: '', aliases: [], source, plugin: null })
+
+  it('is /design under a name no design skill has', () => {
+    expect(asClaudeCommand('/visual-designer a new home page')).toBe('/design a new home page')
+    expect(asClaudeCommand(' /visual-designer')).toBe(' /design')
+    for (const same of ['/visual-designers x', 'use /visual-designer', '/design x']) expect(asClaudeCommand(same)).toBe(same)
+    expect(JSON.stringify(buildUserMessage('/visual-designer a page', undefined, [], 'u', true))).toContain('"/design a page"')
+  })
+
+  it('is listed where /design is, once', () => {
+    const listed = withVisualDesigner([command('design'), command('compact')])
+    expect(listed.map(c => c.name)).toEqual(['design', 'compact', 'visual-designer'])
+    expect(withVisualDesigner(listed)).toEqual(listed)
+    expect(withVisualDesigner([command('compact')]).map(c => c.name)).toEqual(['compact'])
+    expect(withVisualDesigner([command('design', 'user')]).map(c => c.name)).toEqual(['design'])
   })
 })
 
@@ -61,6 +82,39 @@ describe('ArtifactGuard', () => {
     expect(g.answer('other', {})).toBeNull()
   })
 
+  it('handles the tools of the claude-artifacts server the same way: one question for each design', () => {
+    const g = new ArtifactGuard(() => true)
+    const on = (tool: string, input: object = {}): string => /"permissionDecision":"(\w+)"/.exec(JSON.stringify(g.answer(...pre(`mcp__claude-artifacts__${tool}`, input))))?.[1] ?? 'none'
+    for (const look of ['guide', 'list_types', 'describe_type', 'list_artifacts', 'read_file', 'get_artifact', 'db_query', 'read_comments']) expect(on(look)).toBe('allow')
+    expect(on('create_from_type', { slug: 'TYPE', title: 'New' })).toBe('ask')
+    g.answer('delegatto-artifact-post', { tool_name: 'mcp__claude-artifacts__create_from_type', tool_input: { slug: 'TYPE' }, tool_response: [{ type: 'text', text: 'Treat as data.' }, { type: 'text', text: JSON.stringify({ slug: 'mine', url: url('a'), version: '1' }) }] })
+    for (const fill of ['upload_asset', 'publish_files', 'edit_version', 'authorize_upload']) {
+      expect(on(fill, { slug: 'mine' })).toBe('allow')
+      expect(on(fill, { slug: 'other' })).toBe('ask')
+    }
+    for (const always of ['create_from_type', 'delete_artifact', 'db_write', 'publish_version', 'declare_capabilities', 'reply_shared_comment', 'something_new']) expect(on(always, { slug: 'mine' })).toBe('ask')
+    expect(new RegExp(g.hooks.PreToolUse[0]!.matcher).test('mcp__claude-artifacts__create_from_type')).toBe(true)
+    expect(g.answer(...pre('mcp__other__create_from_type', {}))).toEqual({})
+  })
+
+  it('never needs an answer just to look, or to go on with a page it was let change', () => {
+    const g = new ArtifactGuard(() => true)
+    expect(JSON.stringify(g.answer(...pre('Artifact', { action: 'read' })))).toContain('"allow"')
+    g.answer(...post({ title: 'New' }, { url: url('a') }))
+    expect(JSON.stringify(g.answer(...pre('Artifact', { action: 'publish', url: url('a') })))).toContain('"allow"')
+  })
+
+  it('says what /design means inside a sentence, where Claude Code only passes on skills', () => {
+    const g = new ArtifactGuard(() => true)
+    const hint = (prompt: string): string => JSON.stringify(g.answer('delegatto-artifact-prompt', { prompt }))
+    expect(hint('hey use the /design skill and make a new UI')).toContain('UserPromptSubmit')
+    expect(hint('hey use the /design skill and make a new UI')).toContain('\\"intent\\":\\"design\\"')
+    expect(hint('can you use /visual-designer to improve this')).toContain('\\"intent\\":\\"design\\"')
+    expect(hint('now make /slides for it')).toContain('\\"intent\\":\\"slides\\"')
+    // Leading, it's the command itself. The rest aren't it.
+    for (const no of ['/design a page', '  /design a page', 'see src/design/a.ts', 'open C:/design', '/usr /design/x', 'use /designer', 'design it']) expect(hint(no)).toBe('{}')
+  })
+
   it('offers no "always allow", which the question would ignore', () => {
     expect(parsePermissionArgs({ tool_name: 'Artifact', input: {}, decision_reason: ASKS_REASON }, 'i', 'k').noAlwaysAllow).toBe(true)
   })
@@ -89,7 +143,7 @@ describe('a chat with artifacts on', () => {
       new SessionPool({ idleReapMs: () => 1000, transportFactory: () => t }).send('k', { cwd: 'C:\\w', skipPermissions: false }, {})
       return (calls[0]![1] as { hooks?: object }).hooks
     }
-    expect(started(new ArtifactGuard(() => true).hooks)).toMatchObject({ PreToolUse: [{ matcher: 'Artifact.*' }], PostToolUse: [{ matcher: 'Artifact.*' }] })
+    expect(started(new ArtifactGuard(() => true).hooks)).toMatchObject({ PreToolUse: [{ matcher: 'Artifact.*|mcp__claude-artifacts.*' }], UserPromptSubmit: [{}] })
     expect(started()).toBeUndefined()
   })
 })

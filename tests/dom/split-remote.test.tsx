@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FIT_CSS, REMOTE_BAR_CSS } from '../../src/shared/claude-page-fit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { fake } from './fake-api'
@@ -13,7 +14,7 @@ import type { SavedPanel, SplitPane, SplitState } from '../../src/shared/split-v
 
 const plant = channel(1, 'PlantPal')
 const ledger = channel(2, 'LedgerLite')
-const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'orchard · dev', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
+const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'orchard · dev', detail: '', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
 const A = { remoteId: 'session_A', title: 'Remote A' }
 const B = { remoteId: 'session_B', title: 'Remote B' }
 const here = { sessionPk: 11, projectDir: plant.dirName }
@@ -119,6 +120,22 @@ describe('remote sessions in the split window', () => {
     expect(pane(2).classList.contains('focused')).toBe(true)
     fireEvent.keyDown(window, { key: '1', ctrlKey: true })
     expect(pane(0).classList.contains('focused')).toBe(true)
+  })
+
+  it("have one bar, with a button in each that gives claude.ai's back", async () => {
+    settings = { ...settings, remotePage: 'on' }
+    await mountSplit()
+    const webs = [0, 2].map(i => {
+      const insertCSS = vi.fn(() => Promise.resolve('k'))
+      Object.assign(page(i)!, { insertCSS, removeInsertedCSS: () => Promise.resolve(), executeJavaScript: () => Promise.resolve(false) })
+      return insertCSS
+    })
+    await act(async () => { for (const i of [0, 2]) page(i)!.dispatchEvent(new Event('dom-ready')) }); await flush()
+    for (const css of webs) expect(css).toHaveBeenLastCalledWith(FIT_CSS + REMOTE_BAR_CSS)
+    fireEvent.click(within(pane(0)).getByRole('button', { name: "claude.ai's bar" })); await flush()
+    expect(webs[0]).toHaveBeenLastCalledWith(FIT_CSS)
+    expect(webs[1]).toHaveBeenCalledTimes(1)
+    expect(within(pane(1)).queryByRole('button', { name: "claude.ai's bar" })).toBeNull()
   })
 
   it('say so when the session is offline, or the feature is off', async () => {

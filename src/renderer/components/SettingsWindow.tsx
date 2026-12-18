@@ -209,15 +209,15 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                 value={settings.groupChats} on={v => patch({ groupChats: v })} />
               <Toggle label="Remote Sessions" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto doesn't read what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
-              {settings.remoteChats && (
-                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides its sidebar and title, which Delegatto already shows, and tells you when claude.ai wants you to sign in again. To do that it checks the page for that one notice. Off, Delegatto doesn't touch or look at the page."
+              {(settings.remoteChats || settings.designs) && (
+                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. Also tells you when claude.ai wants you to sign in again. To do that it checks a remote session's page for that one notice. Off, Delegatto doesn't touch or look at the page."
                   value={settings.remotePage === 'on'} on={v => patch({ remotePage: v ? 'on' : 'off' })} />
               )}
               {settings.remoteChats && <RemoteChatsSettings />}
               <Toggle label="Claude designs" hint="Chats can read the designs on your claude.ai account and build from them: pick one with + next to the message box, or paste its link. Also adds /design and /slides, which make new ones. Each opens beside the chat. This uses a Claude Code option Anthropic hasn't documented, so an update could break it."
                 value={settings.designs} on={v => patch({ designs: v })} />
               {settings.designs && (
-                <Toggle label="Ask before changing anything on claude.ai" hint="Claude asks you before it publishes, changes or deletes something there, in every permission mode. Once you've allowed a page, the same chat can update it without asking again. What it publishes is private until you share it."
+                <Toggle label="Ask before changing anything on claude.ai" hint="Claude asks you before it makes, changes or deletes something there, in every permission mode. Looking never asks, and once you've allowed a page, the same chat can go on working on it. What it publishes is private until you share it."
                   value={settings.askBeforePublish} on={v => patch({ askBeforePublish: v })} />
               )}
               {settings.designs && !settings.remoteChats && <ClaudeWebSettings />}

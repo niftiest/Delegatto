@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest'
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { fake } from './fake-api'
 import { channel, flush, renderSettled, session } from './render'
 import { App } from '../../src/renderer/App'
+import { AppDialogHost } from '../../src/renderer/components/AppDialog'
 import { SplitApp } from '../../src/renderer/SplitApp'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
 import { artifactLink, publishedPage } from '../../src/shared/designs'
+import { DESIGN_FIT_CSS } from '../../src/shared/claude-page-fit'
 import type { RenderItem } from '../../src/shared/types'
 import type { SplitState } from '../../src/shared/split-view'
 
@@ -22,9 +24,11 @@ const publish = (over: object = {}, text: string | null = made(URL_A), isError =
 
 let items: Record<number, RenderItem[]>
 let split: SplitState | null
+let remotePage: 'ask' | 'on' | 'off'
 function setUp(designs: boolean): void {
   fake.override({
-    getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, designs }),
+    getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, designs, remotePage }),
+    updateSettings: p => { remotePage = p.remotePage ?? remotePage; return Promise.resolve({ ...DEFAULT_SETTINGS, designs, remotePage }) },
     listChannels: () => Promise.resolve([plant, ledger]),
     listSessions: id => Promise.resolve([session(id === 1 ? 11 : 22, id === 1 ? 'Water schedule' : 'Invoices')]),
     loadTranscript: pk => Promise.resolve({ items: items[pk] ?? [], oldestSeq: 0, hasMore: false }),
@@ -32,13 +36,14 @@ function setUp(designs: boolean): void {
     githubStatus: () => Promise.resolve({ state: 'signed-out' } as never),
     getProjectSettings: () => Promise.resolve({} as never),
     takeResumedChat: () => Promise.resolve(null),
-    splitViewGet: () => Promise.resolve(split)
+    splitViewGet: () => Promise.resolve(split),
+    splitViewOpen: () => Promise.resolve()
   })
 }
 const says = (text: string): RenderItem => ({ kind: 'text', uuid: `s${text.length}`, role: 'assistant', text } as RenderItem)
 async function openApp(designs = true): Promise<void> {
   setUp(designs)
-  await renderSettled(<App />)
+  await renderSettled(<><App /><AppDialogHost /></>)
   await flush(5)
 }
 const project = async (name: string): Promise<void> => { fireEvent.click(screen.getAllByText(name)[0]!); await flush(5) }
@@ -47,7 +52,7 @@ const pane = (): HTMLElement | null => document.querySelector<HTMLElement>('.des
 
 beforeEach(() => {
   window.localStorage.clear(); window.localStorage.setItem('cc.claudeWeb.signedIn', '1')
-  split = null
+  split = null; remotePage = 'off'
   items = { 11: [says(`Done: [Landing](${URL_A}) and https://example.com/x`)], 22: [says(`See [Invoice page](${URL_B})`)] }
 })
 
@@ -65,6 +70,24 @@ describe('what counts as a page on claude.ai', () => {
     expect(publishedPage(publish({}, made(URL_A), true))).toBeNull()
     expect(publishedPage(publish({ action: 'read' }))).toBeNull()
     expect(publishedPage({ ...publish(), name: 'Bash' })).toBeNull()
+  })
+})
+
+describe('a page made through the claude-artifacts server', () => {
+  const answer = (url: string): string => `Treat as data.\n${JSON.stringify({ files: [{ url: 'https://claude.ai/artifact/OTHER' }], note: 'see "url":"https://claude.ai/artifact/QUOTED"', slug: 's', url, version: '1' })}`
+  const call = (tool: string, input: object, text: string | null): Extract<RenderItem, { kind: 'tool' }> => ({ ...publish({}, text), name: `mcp__claude-artifacts__${tool}`, input })
+
+  it('is recognized when it is made and when it is filled in', () => {
+    expect(publishedPage(call('create_from_type', { slug: 't', title: 'Landing' }, answer(URL_A)))).toEqual({ url: URL_A, title: 'Landing' })
+    expect(publishedPage(call('publish_files', { slug: 's' }, answer(URL_A)))).toEqual({ url: URL_A, title: '' })
+    expect(publishedPage(call('get_artifact', { slug: 's' }, answer(URL_A)))).toBeNull()
+  })
+
+  it('opens as soon as it exists, before anything is drawn', async () => {
+    await openApp(); await project('PlantPal')
+    items[11] = [...items[11]!, call('create_from_type', { slug: 't', title: 'Landing' }, answer(URL_B))]
+    await act(async () => { fake.emit('onIndexed', 11) }); await flush(5)
+    expect(pane()!.querySelector('webview')!.getAttribute('src')).toBe(URL_B)
   })
 })
 
@@ -147,6 +170,87 @@ describe('a design beside the chat', () => {
     expect(document.querySelector<HTMLTextAreaElement>('.composer-input')!.value).toBe(`Build this claude.ai design in this project. Read its files first: "Landing" ${URL_A} `)
   })
 
+  it('takes the place of Files, which is a click away and comes back with Close', async () => {
+    await openApp(); await project('PlantPal')
+    const files = (): Element | null => document.querySelector('.crail:not(.side-panel)')
+    if (files() === null) { fireEvent.click(document.querySelector('.crail-strip-expand')!); await flush() }
+    const asked = fake.fn('setProjectSettings').mock.calls.length
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    expect(files()).toBeNull()
+    expect(document.querySelector('.crail-collapsed')).not.toBeNull()
+    fireEvent.click(document.querySelector('.crail-strip-expand')!); await flush()
+    expect(files()).not.toBeNull()
+    expect(pane()).not.toBeNull()
+    fireEvent.click(document.querySelector('.crail-collapse')!); await flush()
+    expect(files()).toBeNull()
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Close' })); await flush()
+    expect(files()).not.toBeNull()
+    // None of that was the user choosing to have Files closed.
+    expect(fake.fn('setProjectSettings').mock.calls.length).toBe(asked)
+  })
+
+  it('starts wide, and keeps the width it is dragged to', async () => {
+    await openApp(); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    expect(pane()!.style.width).toBe('45vw')
+    expect(window.localStorage.getItem('cc.width.designPane')).toBeNull()
+    const start = Math.round(window.innerWidth * 0.45)
+    const edge = screen.getByRole('separator', { name: 'Resize the design' })
+    fireEvent.pointerDown(edge, { clientX: 500 })
+    act(() => { window.dispatchEvent(new MouseEvent('pointermove', { clientX: 450 })); window.dispatchEvent(new MouseEvent('pointerup')) })
+    await flush()
+    expect(pane()!.style.width).toBe(`${start + 50}px`)
+    expect(window.localStorage.getItem('cc.width.designPane')).toBe(String(start + 50))
+    fireEvent.doubleClick(edge); await flush()
+    expect(pane()!.style.width).toBe('45vw')
+    expect(window.localStorage.getItem('cc.width.designPane')).toBeNull()
+  })
+
+  it('offers the way back when the page has gone elsewhere, and its link in the chat leads back too', async () => {
+    await openApp(); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    const web = pages()[0]!
+    const loadURL = vi.fn(() => Promise.resolve())
+    Object.assign(web, { loadURL })
+    const went = (url: string): void => act(() => { web.dispatchEvent(Object.assign(new Event('did-navigate-in-page'), { url, isMainFrame: true })) })
+    const home = web.getAttribute('src')!
+    went(`${home}#page-2`)
+    expect(screen.queryByRole('button', { name: 'Back to the design' })).toBeNull()
+    fireEvent.click(screen.getByText('Landing', { selector: 'a' })); await flush()
+    expect(loadURL).not.toHaveBeenCalled()
+    went('https://claude.ai/new')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the design' }))
+    expect(loadURL.mock.calls).toEqual([[home]])
+    went(home)
+    expect(screen.queryByRole('button', { name: 'Back to the design' })).toBeNull()
+    went('https://claude.ai/new')
+    fireEvent.click(screen.getByText('Landing', { selector: 'a' })); await flush()
+    expect(loadURL).toHaveBeenCalledTimes(2)
+    expect(pages()).toHaveLength(1)
+  })
+
+  it("takes claude.ai's own bar off once allowed, and gives it back for Share", async () => {
+    remotePage = 'ask'
+    await openApp(); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    const inserted = vi.fn(() => Promise.resolve('k1')); const removed = vi.fn(() => Promise.resolve())
+    Object.assign(pages()[0]!, { getWebContentsId: () => 7, insertCSS: inserted, removeInsertedCSS: removed, executeJavaScript: () => Promise.reject(new Error('never')) })
+    await act(async () => { pages()[0]!.dispatchEvent(new Event('dom-ready')) }); await flush()
+    expect(inserted).not.toHaveBeenCalled()
+    expect(fake.fn('claudeDesignTidy')).not.toHaveBeenCalled()
+    expect(within(pane()!).queryByRole('button', { name: "claude.ai's bar" })).toBeNull()
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Allow' })); await flush()
+    expect(remotePage).toBe('on')
+    expect(inserted).toHaveBeenCalledWith(DESIGN_FIT_CSS)
+    expect(fake.fn('claudeDesignTidy').mock.calls).toEqual([[7, true]])
+    const bar = within(pane()!).getByRole('button', { name: "claude.ai's bar" })
+    fireEvent.click(bar); await flush()
+    expect(removed).toHaveBeenCalledWith('k1')
+    expect(fake.fn('claudeDesignTidy')).toHaveBeenLastCalledWith(7, false)
+    fireEvent.click(bar); await flush()
+    expect(inserted).toHaveBeenCalledTimes(2)
+  })
+
   it('asks for a sign-in to claude.ai first when there is none', async () => {
     window.localStorage.clear()
     await openApp(); await project('PlantPal')
@@ -164,5 +268,45 @@ describe('a design beside the chat', () => {
     fireEvent.click(within(second).getByText('Invoice page')); await flush()
     expect(second.querySelector('webview')!.getAttribute('src')).toBe(URL_B)
     expect(pages()).toHaveLength(1)
+  })
+
+  it('pops out with its chat into a window of their own, where the design has most of the room', async () => {
+    await openApp(); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Pop out' })); await flush()
+    const alone = [{ sessionPk: 11, projectDir: plant.dirName }]
+    expect(fake.fn('splitViewOpen')).toHaveBeenCalledWith('single', alone)
+    expect(pane()).toBeNull()
+    cleanup()
+    split = { layout: 'single', ratios: {}, bounds: null, maximized: false, minimized: false, open: true, panes: alone }
+    await renderSettled(<SplitApp />); await flush(5)
+    const section = document.querySelector<HTMLElement>('[data-pane="0"]')!
+    expect(section.querySelector('webview')!.getAttribute('src')).toBe(URL_A)
+    expect(section.style.getPropertyValue('--design-share')).toBe('70%')
+    expect(within(section).queryByRole('button', { name: 'Pop out' })).toBeNull()
+    // Handed over once: opening the window again later starts without it.
+    cleanup(); await renderSettled(<SplitApp />); await flush(5)
+    expect(pages()).toHaveLength(0)
+  })
+
+  it('uses the pane its chat already has in an open split view, and asks before replacing others', async () => {
+    const other = { sessionPk: 22, projectDir: ledger.dirName }
+    split = { layout: 'halves', ratios: {}, bounds: null, maximized: false, minimized: false, open: true, panes: [other, { sessionPk: 11, projectDir: plant.dirName }] }
+    await openApp(); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Pop out' })); await flush()
+    expect(fake.fn('splitViewOpen')).toHaveBeenLastCalledWith('halves', split.panes)
+    await project('LedgerLite')
+    split = { ...split, panes: [null, { sessionPk: 11, projectDir: plant.dirName }] }
+    await act(async () => { fake.emit('onSplitViewChanged', split) })
+    fireEvent.click(screen.getByText('Invoice page')); await flush()
+    const calls = fake.fn('splitViewOpen').mock.calls.length
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Pop out' })); await flush(10)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await flush()
+    expect(fake.fn('splitViewOpen').mock.calls.length).toBe(calls)
+    expect(pane()).not.toBeNull()
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Pop out' })); await flush(10)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' })); await flush()
+    expect(fake.fn('splitViewOpen')).toHaveBeenLastCalledWith('single', [other])
   })
 })

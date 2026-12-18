@@ -1,4 +1,5 @@
 import { session, shell, webContents, type BrowserWindow, type WebContents } from 'electron'
+import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame } from '../shared/claude-page-fit'
 import { popupMayOpen, viewMayOpen, WEB_PARTITION } from '../shared/remote-chats'
 
 /** Only claude.ai, with its own storage, may be put in the window, and only while the feature is on. */
@@ -55,6 +56,24 @@ function keepTo(contents: WebContents, may: (url: string) => boolean): void {
 
 function openOutside(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+const tidied = new WeakMap<WebContents, boolean>()
+
+/** Hides the designer's own tools in a design's page, or gives them back. They're in a frame of
+ *  another site's, where the window's styles for the page don't reach. */
+export function tidyDesign(id: number, on: boolean): void {
+  const page = webContents.fromId(id)
+  if (page === undefined || page.getType() !== 'webview' || page.session !== session.fromPartition(WEB_PARTITION)) return
+  const apply = (): void => {
+    for (const frame of page.mainFrame.frames) {
+      if (isDesignFrame(frame.url)) void frame.executeJavaScript(tidied.get(page) === true ? DESIGN_TIDY : DESIGN_UNTIDY).catch(() => { /* It's gone, or loading again. */ })
+    }
+  }
+  // The frame comes after the page, and again when claude.ai reloads it.
+  if (!tidied.has(page)) page.on('did-frame-finish-load', (_e, isMainFrame) => { if (!isMainFrame) apply() })
+  tidied.set(page, on)
+  apply()
 }
 
 /** Forgets the sign-in and everything else the page kept. */

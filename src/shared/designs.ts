@@ -1,5 +1,6 @@
 /** Designs and other pages on the user's claude.ai account, as Claude Code's Artifact tool lists them. */
 
+import type { ClaudeCommand } from './claude-info-types'
 import type { RenderItem } from './types'
 
 export interface Design {
@@ -21,12 +22,22 @@ export function artifactLink(href: string): string | null {
   return LINK.test(page) ? page : null
 }
 
-/** The page a tool call published or updated. Null for any other call, or one that failed. */
+/** A tool of Claude Code's own claude-artifacts server by its bare name, else null. */
+export const serverTool = (name: string): string | null => /^mcp__claude-artifacts(?:-[0-9a-f]{8})*__(\w+)$/.exec(name)?.[1] ?? null
+const SERVER_WRITES = ['create_from_type', 'publish_files', 'edit_version']
+
+/** A call that can make or change a page. */
+export const isPageTool = (name: string): boolean => name === 'Artifact' || SERVER_WRITES.includes(serverTool(name) ?? '')
+
+/** The page a tool call made or updated. Null for any other call, or one that failed. */
 export function publishedPage(item: RenderItem): { url: string; title: string } | null {
-  if (item.kind !== 'tool' || item.name !== 'Artifact' || item.result === null || item.result.isError) return null
+  if (item.kind !== 'tool' || !isPageTool(item.name) || item.result === null || item.result.isError) return null
   const input = isObj(item.input) ? item.input : {}
-  if ((input.action ?? 'publish') !== 'publish') return null
-  const url = /\bArtifact at (https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]+)/.exec(item.result.text)?.[1]
+  if (item.name === 'Artifact' && (input.action ?? 'publish') !== 'publish') return null
+  // The server's answer is JSON with the page's own address right before its version.
+  const url = (item.name === 'Artifact'
+    ? /\bArtifact at (https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]+)/
+    : /[{,]\s*"url"\s*:\s*"(https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]+)"\s*,\s*"version"/).exec(item.result.text)?.[1]
   return url === undefined ? null : { url, title: typeof input.title === 'string' ? input.title : '' }
 }
 
@@ -38,6 +49,20 @@ export function parseDesigns(answer: unknown): Design[] | null {
     const kind = typeof a.listedKind === 'string' ? a.listedKind : ''
     return [{ title: (typeof a.title === 'string' ? a.title.trim() : '') || 'Untitled', url: a.url, kind, design: /^design\b/i.test(kind), updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt : '' }]
   }).sort((a, b) => Number(b.design) - Number(a.design) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+}
+
+/** Delegatto's own name for /design, which Claude can't take for one of the design skills. */
+const DESIGNER = 'visual-designer'
+
+/** The message as Claude Code knows it: it has no /visual-designer. Inside a sentence,
+ *  ArtifactGuard explains the name instead. */
+export const asClaudeCommand = (text: string): string => text.replace(/^(\s*)\/visual-designer(?=\s|$)/, '$1/design')
+
+/** The commands with /visual-designer, where Claude Code offers its own /design. */
+export function withVisualDesigner(commands: ClaudeCommand[]): ClaudeCommand[] {
+  const own = commands.find(c => c.name === 'design' && c.source === 'builtin')
+  if (own === undefined || commands.some(c => c.name === DESIGNER)) return commands
+  return [...commands, { ...own, name: DESIGNER, aliases: [], description: 'Design a UI on claude.ai beside this chat, new or from what the project has', argumentHint: '[what to design]' }]
 }
 
 /** What goes in the message box for a picked design: the whole request, or only the design

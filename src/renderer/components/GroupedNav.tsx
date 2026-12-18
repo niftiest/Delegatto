@@ -1,3 +1,5 @@
+import { StateRing } from './StateRing'
+import type { ActiveChat } from '../../shared/engine-types'
 import { RemoteBadge } from './RemoteBadge'
 import { useSectionCollapsed } from '../section-collapse'
 import type { ProjectSyncState } from '../../shared/sync-types'
@@ -33,12 +35,13 @@ function RepoIcon({ repo }: { repo: string }) {
   )
 }
 
-function ChannelItem({ channel, selected, unread, remote, synced, showRepo, onSelect, onContextMenu }: {
+function ChannelItem({ channel, selected, unread, remote, active, synced, showRepo, onSelect, onContextMenu }: {
   synced: boolean
   channel: ChannelRow
   selected: boolean
   unread: boolean
   remote: boolean
+  active: ActiveChat['state'] | undefined
   showRepo: boolean
   onSelect: (channel: ChannelRow) => void
   onContextMenu: (channel: ChannelRow, x: number, y: number) => void
@@ -53,6 +56,7 @@ function ChannelItem({ channel, selected, unread, remote, synced, showRepo, onSe
       onContextMenu={e => { e.preventDefault(); onContextMenu(channel, e.clientX, e.clientY) }}>
       <span className="ch-avatar-wrap">
         <ChannelAvatar icon={icon} />
+        <StateRing state={active} />
         {remote && <RemoteBadge className="rc-badge-nav" />}
       </span>
       <div className="ch-body">
@@ -75,7 +79,7 @@ function ChannelItem({ channel, selected, unread, remote, synced, showRepo, onSe
 /** One collapsible section (Starred / a named group / Ungrouped). Section
  *  collapse state is purely local UI state (not persisted) -- reopening the
  *  app always shows every section expanded. */
-function Section({ reveal, section, selectedId, unread, remote, syncStates, showRepos, onSelect, onContextMenu, defaultCollapsed = false }: {
+function Section({ reveal, section, selectedId, unread, remote, active, syncStates, showRepos, onSelect, onContextMenu, defaultCollapsed = false }: {
   syncStates: ReadonlyMap<number, ProjectSyncState>
   reveal: number | null
   showRepos: boolean
@@ -83,6 +87,7 @@ function Section({ reveal, section, selectedId, unread, remote, syncStates, show
   selectedId: number | null
   unread: Set<number>
   remote: Set<number>
+  active: ReadonlyMap<number, ActiveChat['state']>
   onSelect: (channel: ChannelRow) => void
   onContextMenu: (channel: ChannelRow, x: number, y: number) => void
   defaultCollapsed?: boolean
@@ -105,7 +110,7 @@ function Section({ reveal, section, selectedId, unread, remote, syncStates, show
         section.channels.length === 0
           ? <div className="nav-section-empty">No chats here yet.</div>
           : section.channels.map(c => (
-            <ChannelItem key={c.id} channel={c} selected={c.id === selectedId} unread={unread.has(c.id)} remote={remote.has(c.id)} synced={syncStates.get(c.id)?.kind === 'on'} showRepo={showRepos}
+            <ChannelItem key={c.id} channel={c} selected={c.id === selectedId} unread={unread.has(c.id)} remote={remote.has(c.id)} active={active.get(c.id)} synced={syncStates.get(c.id)?.kind === 'on'} showRepo={showRepos}
               onSelect={onSelect} onContextMenu={onContextMenu} />
           ))
       )}
@@ -118,7 +123,7 @@ function Section({ reveal, section, selectedId, unread, remote, syncStates, show
  *  and an Ungrouped section last -- exactly what `groupChannels`
  *  (src/renderer/lib.ts) computes. Right-clicking a row surfaces
  *  `onContextMenu`, which Nav.tsx wires to ChannelContextMenu. */
-export function GroupedNav({ reveal = null, sections, selectedId, unread, remote = new Set<number>(), syncStates, showRepos = false, onSelect, onContextMenu }: {
+export function GroupedNav({ reveal = null, sections, selectedId, unread, remote = new Set<number>(), active = new Map(), syncStates, showRepos = false, onSelect, onContextMenu }: {
   syncStates: ReadonlyMap<number, ProjectSyncState>
   reveal?: number | null
   /** Show which projects are linked to a GitHub repo: only when the GitHub CLI is ready. */
@@ -127,6 +132,8 @@ export function GroupedNav({ reveal = null, sections, selectedId, unread, remote
   selectedId: number | null
   unread: Set<number>
   remote?: Set<number>
+  /** Projects with a chat being worked in. */
+  active?: ReadonlyMap<number, ActiveChat['state']>
   onSelect: (channel: ChannelRow) => void
   onContextMenu: (channel: ChannelRow, x: number, y: number) => void
 }) {
@@ -134,7 +141,7 @@ export function GroupedNav({ reveal = null, sections, selectedId, unread, remote
     <>
       {sections.map(s => (
         <Section key={s.kind === 'group' ? `group:${s.groupId}` : s.kind === 'time' ? `time:${s.bucket}` : s.kind}
-          reveal={reveal} section={s} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect} onContextMenu={onContextMenu}
+          reveal={reveal} section={s} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect} onContextMenu={onContextMenu}
           defaultCollapsed={s.kind === 'hidden' || s.kind === 'archived'} />
       ))}
     </>
