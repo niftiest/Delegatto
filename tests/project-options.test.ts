@@ -84,6 +84,7 @@ describe('project settings', () => {
     expect(fromWindow).toEqual({ alwaysSendNow: true, promptSuggestions: false, toolDisplay: 'hidden', thinkingDisplay: 'hidden', filesExpanded: true, extraDirs: ['D:\\x'] })
     // Turning a choice back to "follow Settings" sends undefined, and that has to get through too.
     expect(optionsFromWindow({ alwaysSendNow: undefined })).toEqual({ alwaysSendNow: undefined })
+    expect(optionsFromWindow({ remoteKeep: false })).toEqual({ remoteKeep: false })
   })
 
   it('keep a project\'s own Send now choice', () => {

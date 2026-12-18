@@ -31,6 +31,8 @@ export type ProjectSettings = {
   extraDirs?: string[]
   /** Messages sent while Claude works go in right away. Unset: Settings decides. */
   alwaysSendNow?: boolean
+  /** Remote Control comes back on after a restart, for the chats that had it. Unset: not asked yet. */
+  remoteKeep?: boolean
   /** When the prompt audit was last put off or run, and how many tokens the project's
    *  instructions took then. Unset: never. */
   auditNudge?: { at: number; tokens: number }

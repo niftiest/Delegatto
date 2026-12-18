@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   EngineCoordinator,
   alwaysAllowChanges,
@@ -154,6 +154,7 @@ function makeCoordinator(opts: {
   isExternallyLive?: (sessionKey: string) => boolean
   contextForMessage?: (sessionPk: number) => ContentBlock[]
   answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
+  rememberRemote?: (sessionPk: number, on: boolean) => void
 } = {}): {
   coordinator: EngineCoordinator
   pool: FakePool
@@ -180,7 +181,8 @@ function makeCoordinator(opts: {
     defaults: opts.defaults ?? makeDefaults(),
     isExternallyLive: opts.isExternallyLive ?? (() => false),
     ...(opts.contextForMessage !== undefined ? { contextForMessage: opts.contextForMessage } : {}),
-    ...(opts.answerMcp !== undefined ? { answerMcp: opts.answerMcp } : {})
+    ...(opts.answerMcp !== undefined ? { answerMcp: opts.answerMcp } : {}),
+    ...(opts.rememberRemote !== undefined ? { rememberRemote: opts.rememberRemote } : {})
   })
 
   return { coordinator, pool, watchers, bridge, rulesStore }
@@ -989,6 +991,41 @@ describe('EngineCoordinator -- Remote Control for one chat', () => {
     pool.emit('session-1', { kind: 'exit', code: 0 })
     expect(coordinator.remoteControlUrl(1)).toBeNull()
     expect(seen.filter(e => e.kind === 'remoteControl').at(-1)).toEqual({ kind: 'remoteControl', url: null })
+  })
+
+  it('remembers each chat until it is turned off, or its process ends by itself', async () => {
+    vi.useFakeTimers()
+    try {
+      const pool = new RemotePool()
+      const on = new Map<number, boolean>()
+      const { coordinator } = makeCoordinator({ pool, rememberRemote: (pk, v) => { on.set(pk, v) } })
+      await coordinator.setRemoteControl(1, true)
+      expect(on.get(1)).toBe(true)
+      await coordinator.setRemoteControl(1, false)
+      expect(on.get(1)).toBe(false)
+      await coordinator.setRemoteControl(1, true)
+      pool.emit('session-1', { kind: 'exit', code: 0 })
+      // Windows closing ends the process first, then Delegatto.
+      expect(on.get(1)).toBe(true)
+      vi.advanceTimersByTime(120_000)
+      expect(on.get(1)).toBe(false)
+      await coordinator.setRemoteControl(1, true)
+      pool.emit('session-1', { kind: 'exit', code: 0 })
+      coordinator.disposeAll()
+      vi.advanceTimersByTime(120_000)
+      expect(on.get(1)).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('forgets one turned off after its process was gone, and not one that failed to come on', async () => {
+    const pool = new RemotePool()
+    const on = new Map<number, boolean>([[1, true]])
+    pool.request = () => Promise.reject(new Error('no network'))
+    const { coordinator } = makeCoordinator({ pool, rememberRemote: (pk, v) => { on.set(pk, v) } })
+    await coordinator.setRemoteControl(1, true)
+    expect(on.get(1)).toBe(true)
+    await coordinator.setRemoteControl(1, false)
+    expect(on.get(1)).toBe(false)
   })
 
   it('says why when Claude Code refuses', async () => {

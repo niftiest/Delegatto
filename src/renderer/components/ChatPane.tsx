@@ -6,6 +6,7 @@ import { FOLDER_MISSING, RESENT_AFTER_SIGN_IN, type BackgroundTask, type Externa
 import { currentWindow, planLabel, type PlanUsage } from '../../shared/plan-usage'
 import { costOfSession } from '../../shared/models'
 import { ContextRail, ContextRailStrip } from './ContextRail'
+import { askInApp } from './AppDialog'
 import { OpenDesignContext, type OpenDesign } from './DesignPane'
 import { isPageTool, publishedPage } from '../../shared/designs'
 import { SideChatPanel, SideChatStrip, useSideChat, useSideOpen } from './SideChatPanel'
@@ -873,7 +874,24 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   }, [session.id])
   /** `then`: run once it's on (to send `/rc <message>`'s message). */
   const setRemoteControl = (pk: number, enabled: boolean, then?: () => void): void => {
-    setRc(r => ({ ...r, busy: true }))
+    if (!enabled) { changeRemoteControl(pk, false, then); return }
+    // Read anew: another chat of the project may have answered since.
+    void api.getProjectSettings(pk).then(async kept => {
+      if (kept.remoteKeep === undefined) {
+        const answer = await askInApp({
+          title: 'Keep Remote Control on in this project?',
+          detail: ['It ends when Delegatto closes. Delegatto can turn it back on at the next start, for the chats here that had it on. You can change this in Project options.'],
+          buttons: [{ label: 'Cancel', kind: 'secondary' }, { label: 'Just this time', kind: 'secondary' }, { label: 'Keep it on', kind: 'primary' }], defaultIndex: 2, cancelIndex: 0
+        })
+        if (answer === 0) return
+        const saved = await api.setProjectSettings(pk, { remoteKeep: answer === 2 })
+        if (sessionPkRef.current === pk) setProjectSettings(saved)
+      }
+      changeRemoteControl(pk, true, then)
+    }).catch((err: unknown) => setTerminalNotice(String(err)))
+  }
+  const changeRemoteControl = (pk: number, enabled: boolean, then?: () => void): void => {
+    if (sessionPkRef.current === pk) setRc(r => ({ ...r, busy: true }))
     void api.setRemoteControl(pk, enabled).then(result => {
       if (sessionPkRef.current !== pk) return
       if (result.ok) then?.()

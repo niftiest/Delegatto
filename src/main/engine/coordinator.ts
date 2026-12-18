@@ -42,6 +42,9 @@ const SEND_NOW_WAIT_MS = 8_000
 
 /** Turning Remote Control on connects to claude.ai, which can take a few seconds. */
 const REMOTE_CONTROL_WAIT_MS = 30_000
+/** Windows shutting down ends Claude's processes before Delegatto, so one ending isn't taken
+ *  as Remote Control being off until Delegatto has outlived it for this long. */
+const REMOTE_FORGET_MS = 60_000
 
 /** The claude.ai link in Claude Code's answer to remote_control, if it has one. */
 function remoteSessionUrl(answer: unknown): string | null {
@@ -98,6 +101,8 @@ export type EngineCoordinatorDeps = {
   /** Answers a JSON-RPC message for the `delegatto` tool server hosted in this app (group chat
    *  tools); null for a notification. Without it, no server is hosted here. */
   answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
+  /** Keeps whether a chat has Remote Control on, for after a restart. */
+  rememberRemote?: (sessionPk: number, on: boolean) => void
   makeWatcher: () => WatcherLike
   bridge: BridgeLike
   lookupSession: (sessionPk: number) => SessionInfo | null
@@ -318,6 +323,21 @@ export class EngineCoordinator {
 
   /** Each chat under Remote Control, with its claude.ai link. */
   private readonly remoteUrls = new Map<number, string | null>()
+  private readonly remoteForgets = new Map<number, ReturnType<typeof setTimeout>>()
+
+  private forgetRemoteLater(sessionPk: number): void {
+    clearTimeout(this.remoteForgets.get(sessionPk))
+    const timer = setTimeout(() => {
+      this.remoteForgets.delete(sessionPk)
+      if (!this.remoteUrls.has(sessionPk)) this.deps.rememberRemote?.(sessionPk, false)
+    }, REMOTE_FORGET_MS)
+    timer.unref?.()
+    this.remoteForgets.set(sessionPk, timer)
+  }
+
+  isRemoteControlOn(sessionPk: number): boolean {
+    return this.remoteUrls.has(sessionPk)
+  }
 
   /** The chat's claude.ai link while it's under Remote Control, else null. */
   remoteControlUrl(sessionPk: number): string | null {
@@ -327,6 +347,7 @@ export class EngineCoordinator {
   /** Turns Remote Control on or off for one chat, starting its process first if it has none,
    *  as /remote-control does in the terminal. On, it hands back the chat's claude.ai link. */
   async setRemoteControl(sessionPk: number, enabled: boolean): Promise<{ ok: true; url: string | null } | { ok: false; error: string }> {
+    if (!enabled) this.deps.rememberRemote?.(sessionPk, false)
     const info = this.deps.lookupSession(sessionPk)
     if (info === null) return { ok: false, error: 'That chat is no longer in the list.' }
     if (this.deps.isExternallyLive(info.sessionKey)) return { ok: false, error: 'This chat is open in a terminal. Use /remote-control there.' }
@@ -339,7 +360,10 @@ export class EngineCoordinator {
     }
     const url = enabled ? remoteSessionUrl(answer) : null
     this.deps.pool.setRemote?.(info.sessionKey, enabled)
-    if (enabled) this.remoteUrls.set(sessionPk, url); else this.remoteUrls.delete(sessionPk)
+    if (enabled) {
+      this.remoteUrls.set(sessionPk, url)
+      this.deps.rememberRemote?.(sessionPk, true)
+    } else this.remoteUrls.delete(sessionPk)
     this.emitEvent(sessionPk, { kind: 'remoteControl', url })
     return { ok: true, url }
   }
@@ -626,6 +650,8 @@ export class EngineCoordinator {
    *  app-quit either way. Idempotent: a second call finds every map already
    *  empty and is a no-op. */
   disposeAll(): void {
+    for (const timer of this.remoteForgets.values()) clearTimeout(timer)
+    this.remoteForgets.clear()
     for (const watcher of this.watchers.values()) watcher.stop()
     this.watchers.clear()
     this.sessionInfoByPk.clear()
@@ -765,7 +791,10 @@ export class EngineCoordinator {
       this.noteSignInFailure(sessionPk, e)
       if (e.kind === 'commandLifecycle') this.noteLifecycle(e.uuid, e.state)
       // Remote Control lives in the process: when it ends, so does that.
-      if (e.kind === 'exit' && this.remoteUrls.delete(sessionPk)) this.emitEvent(sessionPk, { kind: 'remoteControl', url: null })
+      if (e.kind === 'exit' && this.remoteUrls.delete(sessionPk)) {
+        this.forgetRemoteLater(sessionPk)
+        this.emitEvent(sessionPk, { kind: 'remoteControl', url: null })
+      }
       this.emitEvent(sessionPk, e)
       if (e.kind === 'result' && this.shellOutputWaiting.has(sessionPk)) this.deliverShellOutput(sessionPk)
     })

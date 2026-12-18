@@ -16,6 +16,8 @@ import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-serve
 import { recapFor } from '../rooms/format'
 import type { AppSettings } from '../../shared/shell-types'
 import { noteRemoteChats } from '../catalog/remote-meta'
+import { rememberedRemotes, rememberRemote } from '../catalog/remote-memory'
+import { restoreRemotes } from './remote-restore'
 import { getSettings, keepGroupChatsOn, updateSettings } from '../catalog/settings'
 import { claudeHome, claudeJsonPath } from '../indexer/discover'
 import { ENGINE_IPC, type RewindMode, type ClearChatOutcome, type EngineImageInput, type NewProjectOptions, type NewChatOutcome } from '../../shared/engine-ipc-contract'
@@ -321,6 +323,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   // What MCP servers are asking, kept for a window that opens after they asked.
   const questions = new PendingQuestions()
   const coordinator = new EngineCoordinator({
+    rememberRemote: (sessionPk, on) => { rememberRemote(db, sessionPk, on) },
     folderExists: existsSync,
     contextForMessage: sessionPk => shellRunBlocks(shellRunner.takeFinished(sessionPk)),
     wantsSuggestions: sessionPk => suggestionsWanted(getSettings(db).promptSuggestions, getProjectSettings(db, sessionPk), claudeAllowsSuggestions()),
@@ -1327,6 +1330,13 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   // (both of those are themselves idempotent, but there is no reason to rely
   // on that here too).
   let disposed = false
+  void restoreRemotes({
+    remembered: () => rememberedRemotes(db),
+    isOn: pk => coordinator.isRemoteControlOn(pk),
+    turnOn: pk => coordinator.setRemoteControl(pk, true),
+    stopped: () => disposed,
+    wait: ms => new Promise(done => { setTimeout(done, ms).unref() })
+  }).catch((err: unknown) => { console.error('[remote control] turning it back on failed', err) })
 
   const sessionIdOf = (sessionKey: string): string => basename(sessionKey).replace(/\.jsonl$/i, '')
 

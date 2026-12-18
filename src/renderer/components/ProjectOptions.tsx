@@ -91,6 +91,9 @@ export function ProjectOptions({ settings, chat, onChange, onOpenSettings, sessi
                 </div>
               )}
               {!remote.busy && !remote.on && <div className="project-remote-note">Continue this chat from claude.ai or the Claude app.</div>}
+              {(remote.on || chat.remoteKeep !== undefined) && (
+                <Switch label="Turn it back on when Delegatto restarts" on={chat.remoteKeep === true} onChange={on => onChange({ remoteKeep: on })} />
+              )}
             </div>
           )}
           <Switch label="Messages interrupt Claude" on={chat.alwaysSendNow ?? settings.alwaysSendNow}
