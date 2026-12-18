@@ -10,6 +10,7 @@ import type { ProjectSettings, ContextUsage } from './project-options'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from './claude-info-types'
 import type { SessionSummary } from './types'
 import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
+import type { RemoteChat } from './remote-chats'
 import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, TurnInfo, BackgroundTask } from './engine-types'
 export type { EngineSnapshot, ExternalLock, RemoteSession } from './engine-types'
 // Type-only import: StreamedRow's home module reads real files (node:fs), but
@@ -138,6 +139,9 @@ export const ENGINE_IPC = {
   /** invoke: /plugin -- installed and available plugins, and running `claude plugin ...`. */
   pluginsList: 'engine:pluginsList',
   pluginAction: 'engine:pluginAction',
+  /** invoke: the account's Remote Control chats on other PCs; and forgetting claude.ai's sign-in. */
+  remoteChats: 'engine:remoteChats',
+  claudeWebSignOut: 'engine:claudeWebSignOut',
   /** invoke: start a folder's MCP servers in a brief process and report on them. */
   mcpCheck: 'engine:mcpCheck',
   /** invoke: open `claude mcp login` in a terminal. */
@@ -244,6 +248,10 @@ export type EngineApi = {
    *  'text' just returns it, for the clipboard. */
   exportChat(sessionPk: number, mode: 'file' | 'text', fileName?: string): Promise<ExportChatResult>
   pluginsList(cwd: string | null): Promise<PanelResult<PluginsState>>
+  /** Remote Control chats running on other PCs. Uses no tokens. */
+  remoteChats(): Promise<PanelResult<RemoteChat[]>>
+  /** Signs the claude.ai page inside Delegatto out, and clears what it stored. */
+  claudeWebSignOut(): Promise<void>
   /** Runs `claude plugin <args>` in the folder, then has running chats reload their plugins. */
   pluginAction(cwd: string | null, args: string[]): Promise<PluginActionResult>
   /** Starts the folder's MCP servers briefly, as a chat would. Uses no tokens. */

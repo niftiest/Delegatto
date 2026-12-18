@@ -1845,6 +1845,21 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .nav-rooms-new:hover { background:var(--accent); }
 .room-row-hash { background:var(--s3); color:var(--txt); font-weight:700; }
 .room-row-paused { font-size:9px; color:var(--mu); }
+
+/* Remote Control chats on other PCs: their rows, and claude.ai's page in the chat's place. */
+.remote-row-mark { background:var(--s3); }
+.remote-row-mark > span { width:10px; height:10px; border-radius:50%; background:var(--mu); }
+.remote-row-mark[data-state="working"] > span { background:var(--good); animation:live-pulse 1.1s ease-in-out infinite; }
+.remote-row-mark[data-state="waiting"] > span { background:var(--amber); }
+.remote-row-mark[data-state="offline"] > span { background:none; box-shadow:inset 0 0 0 2px var(--mu); }
+.remote-offline { font-size:10.5px; }
+.remote-view { flex:1; min-height:0; display:flex; flex-direction:column; }
+.remote-btn { padding:6px 12px; font-size:12.5px; }
+.remote-page { flex:1; min-height:0; border:0; }
+.remote-page[hidden] { display:none; }
+/* Or a quick pull on the list's edge is lost to the page under it. */
+.shell:has(.resizer.dragging) .remote-page { pointer-events:none; }
+.remote-failed { flex:1; display:flex; align-items:center; justify-content:center; padding:24px; color:var(--mu); text-align:center; }
 .room { flex:1; min-height:0; display:flex; flex-direction:column; }
 .room-missing { align-items:center; justify-content:center; }
 .room-members { display:flex; flex-wrap:wrap; gap:6px; }

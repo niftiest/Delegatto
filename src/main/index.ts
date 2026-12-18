@@ -13,6 +13,7 @@ import { registerSyncIpc, type SyncIpcHandle } from './sync-ipc'
 import { installFileLog } from './file-log'
 import { registerUpdater } from './updater'
 import { registerTextMenu } from './text-menu'
+import { guardClaudeWeb } from './claude-web'
 import { saveResume, takeResume, usableBounds } from './update-resume'
 import { getSettings, setLocalThemeCheck, updateSettings } from './catalog/settings'
 import { projectIdsOfSessions, repairProjectCwds } from './catalog/repos'
@@ -113,9 +114,12 @@ function createWindow(): void {
     webPreferences: {
       preload: preloadPath(),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // For claude.ai's page only (see guardClaudeWeb).
+      webviewTag: true
     }
   })
+  guardClaudeWeb(win, () => getSettings(db).remoteChats)
 
   // Created on a monitor whose scaling differs from the main one, a window comes out scaled
   // by the difference. It's on the right monitor by now, so the same size sticks.

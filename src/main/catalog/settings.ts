@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   extraDirInstructions: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
   mcpWarnIgnore: [], trustedFolders: [],
-  groupChats: false, keyWarning: true
+  groupChats: false, remoteChats: false, keyWarning: true
 }
 
 // Pre-theme builds stored 'dark' | 'light' | 'system' (never applied); those

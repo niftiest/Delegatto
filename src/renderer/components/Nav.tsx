@@ -12,6 +12,8 @@ import { UsageFooter } from './UsageFooter'
 import { useFollowSelected, useRevealChannel } from './useRevealChannel'
 import { ChannelContextMenu } from './ChannelContextMenu'
 import { SavedPanels } from './SavedPanels'
+import { RemoteChatsSection, type RemoteList } from './RemoteChats'
+import type { RemoteChat } from '../../shared/remote-chats'
 import type { RoomSummary } from '../../shared/rooms'
 
 /** The group chats, above the projects. */
@@ -81,8 +83,13 @@ export function Nav({
   reveal = null, onRevealed, channels, groups, selectedId, width, unread, remote, showRepos, totalCost, elevated, activeChats, planUsage, session, onSelect, onShowInExplorer, onManageMemory, onNewChat, onOpenSearch, onOpenManage, onOpenSettings, onCollapse, onOpenPool,
   onRename, onToggleStar, onMoveToGroup, onCreateGroup, onDeleteGroup, onRenameGroup, onSetGroupIcon, onSetIcon,
   onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject,
-  rooms = [], selectedRoomId = null, onSelectRoom = () => {}, onNewRoom = () => {}
+  rooms = [], selectedRoomId = null, onSelectRoom = () => {}, onNewRoom = () => {},
+  remoteList = null, selectedRemoteId = null, onSelectRemote = () => {}
 }: {
+  /** Remote Control chats on other PCs. Null while they're turned off. */
+  remoteList?: RemoteList | null
+  selectedRemoteId?: string | null
+  onSelectRemote?: (chat: RemoteChat) => void
   /** Group chats, listed above the projects. Null while they're turned off. */
   rooms?: RoomSummary[] | null
   selectedRoomId?: number | null
@@ -179,6 +186,7 @@ export function Nav({
       {channels.length === 0 && <EmptyProjects />}
       <div className="nav-list" ref={listRef}>
         <SavedPanels channels={channels} />
+        {remoteList !== null && <RemoteChatsSection list={remoteList} selectedId={selectedRemoteId} onSelect={onSelectRemote} />}
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
         <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />

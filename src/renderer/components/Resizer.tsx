@@ -22,6 +22,8 @@ export function Resizer({ onResize, label, orientation = 'vertical', className, 
     e.preventDefault()
     last.current = horizontal ? e.clientY : e.clientX
     setDragging(true)
+    // Over claude.ai's page, the window hears nothing unless the handle holds the pointer.
+    e.currentTarget.setPointerCapture?.(e.pointerId)
     // Listen on window, not the handle: a drag can move faster than the
     // pointer stays over a 6px strip, and window listeners never lose it.
     const move = (ev: PointerEvent) => {

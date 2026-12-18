@@ -17,6 +17,8 @@ import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
+import type { RemoteChat } from '../shared/remote-chats'
+import { RemoteChatView, useRemoteChats } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
 import { BlockedBanner } from './components/BlockedBanner'
@@ -91,7 +93,7 @@ export function App() {
   const [roomId, setRoomId] = useState<number | null>(null)
   /** A post to show in the open room, picked in search. */
   const [roomPost, setRoomPost] = useState<number | null>(null)
-  const openRoom = (id: number, postId: number | null = null): void => { setRoomPost(postId); setRoomId(id) }
+  const openRoom = (id: number, postId: number | null = null): void => { setRemoteChat(null); setRoomPost(postId); setRoomId(id) }
   const [newRoomOpen, setNewRoomOpen] = useState(false)
   useEffect(() => {
     const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
@@ -101,6 +103,15 @@ export function App() {
   // Turned off in Settings: nothing of theirs stays open.
   const groupChatsOff = settings !== null && !settings.groupChats
   useEffect(() => { if (groupChatsOff) { setRoomId(null); setNewRoomOpen(false) } }, [groupChatsOff])
+  // Remote Control chats on other PCs, and the one shown in place of a chat, if any.
+  const remoteOn = settings?.remoteChats === true
+  const remoteList = useRemoteChats(remoteOn)
+  const [remoteChat, setRemoteChat] = useState<RemoteChat | null>(null)
+  useEffect(() => { if (!remoteOn) setRemoteChat(null) }, [remoteOn])
+  // As last listed, or as it was when it dropped off the list, which an offline chat
+  // with a copy on this PC does.
+  const remoteNow = remoteChat === null ? null : remoteList.chats?.find(c => c.id === remoteChat.id) ?? null
+  const remoteGone = remoteChat !== null && remoteList.chats !== null && remoteNow?.connected !== true
   // A folder to start in: only from an empty project's own New chat button.
   const [newChatCwd, setNewChatCwd] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -352,6 +363,7 @@ export function App() {
   function openSession(next: SessionSummary): Promise<void> {
     ++navReqId.current
     setRoomId(null)
+    setRemoteChat(null)
     setSession(next)
     const pane = paneRef.current
     if (pane !== null) return pane.openSession(next)
@@ -367,6 +379,7 @@ export function App() {
   async function openProject(next: ChannelRow) {
     const reqId = ++navReqId.current
     setRoomId(null)
+    setRemoteChat(null)
     paneRef.current?.supersede()
     setProject(next)
     // Opening a channel reads it: clear any unread glow it carried.
@@ -746,7 +759,9 @@ export function App() {
     rail.setExpanded(open)
     window.localStorage.setItem('cc.ui.rail', open ? '1' : '0')
   }
-  const chatOpen = session !== null && project !== null && roomId === null
+  /** Something other than the project's chat has the main pane. */
+  const elsewhere = roomId !== null || remoteChat !== null
+  const chatOpen = session !== null && project !== null && !elsewhere
 
   return (
     <div className="shell" data-density={settings?.density ?? 'comfortable'} data-nav-density={settings?.navDensity ?? 'comfortable'}>
@@ -771,8 +786,9 @@ export function App() {
           <Nav onShowInExplorer={c => { void api.showProjectFolder(c.id).then(r => { if (!r.ok) noticeOpenChat(r.error) }) }}
             onManageMemory={setMemoryChannel}
             onOpenManage={() => setManageOpen(true)} onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
-            onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={roomId !== null ? null : project?.id ?? null} width={navWidth}
+            onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={elsewhere ? null : project?.id ?? null} width={navWidth}
             rooms={settings?.groupChats === true ? rooms : null} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
+            remoteList={remoteOn ? remoteList : null} selectedRemoteId={remoteChat?.id ?? null} onSelectRemote={c => { setRoomId(null); setRemoteChat(c) }}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
             unread={unread} remote={remoteProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
             onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
@@ -790,7 +806,7 @@ export function App() {
       )}
       {/* Session Blade: on unless turned off in Settings → Appearance, and only
           when a project actually has more than one session to pick between. */}
-      {!manageOpen && roomId === null && (settings?.showBlade ?? true) && sessions.length > 1 && (
+      {!manageOpen && !elsewhere && (settings?.showBlade ?? true) && sessions.length > 1 && (
         <>
           <Blade sessions={sessions} selectedId={session?.id ?? null} remote={remoteSessions} collapsed={collapsed} width={bladeWidth}
             onToggle={() => setCollapsed(c => !c)} onSelect={s => void openSession(s).then(focusComposer)} onDelete={s => setDeleteTarget({ scope: 'chat', sessionPk: s.id })}
@@ -836,7 +852,11 @@ export function App() {
               if (c !== undefined) void openSearchResult(pk, c.dirName).then(focusComposer)
             }} />
         )}
-        {roomId !== null ? null : chatOpen
+        {remoteChat !== null && (
+          <RemoteChatView key={remoteChat.id} chat={remoteNow ?? remoteChat} copy={remoteGone ? remoteChat.local : null}
+            onOpenCopy={c => void openSearchResult(c.pk, c.dirName).then(focusComposer)} onClose={() => setRemoteChat(null)} />
+        )}
+        {elsewhere ? null : chatOpen
           ? <ChatPane ref={paneRef} session={session} project={project} sessions={sessions}
               data={data} rail={rail} sync={paneSync} railSlot={railSlot} hidden={manageOpen}
               variant="main" focused={true} onFocus={() => {}}
@@ -866,7 +886,7 @@ export function App() {
       {/* The main pane's context rail goes here (see ChatPane's railSlot). Its box takes no
           part in the layout, so the rail sits in the window's row as before. */}
       <div ref={setRailSlot} style={{ display: 'contents' }} />
-      {!chatOpen && !manageOpen && roomId === null && (settings?.showContextRail ?? true) && (
+      {!chatOpen && !manageOpen && !elsewhere && (settings?.showContextRail ?? true) && (
         rail.expanded
           ? <ContextRail session={null} fsEntries={rail.fsEntries}
               hasKey={(settings?.openRouterKey ?? '').trim().length > 0}

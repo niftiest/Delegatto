@@ -1,0 +1,73 @@
+/** Remote Control chats running on other PCs: Claude Code lists them, and claude.ai's own page shows them. */
+
+export interface RemoteChat {
+  /** As claude.ai's addresses have it, `session_…`. */
+  id: string
+  title: string
+  /** Its repository and branch, when it has them. */
+  place: string
+  state: 'working' | 'waiting' | 'idle'
+  /** The PC it's on is reachable now. */
+  connected: boolean
+  lastEventAt: string
+  /** The same chat on this PC, such as a synced copy. */
+  local: LocalCopy | null
+}
+export interface LocalCopy { pk: number; dirName: string }
+
+/** Where the page keeps its sign-in, apart from everything of Delegatto's. */
+export const WEB_PARTITION = 'persist:claude-web'
+export const CLAUDE_WEB = 'https://claude.ai/code'
+
+/** An id without its prefix: the same chat is `session_x` in the list and `cse_x` in a transcript. */
+export const bareRemoteId = (id: string): string => id.replace(/^(?:session|cse)_/, '')
+
+export function remoteChatUrl(id: string): string {
+  const bare = bareRemoteId(id)
+  return /^[A-Za-z0-9]+$/.test(bare) ? `${CLAUDE_WEB}/session_${bare}` : CLAUDE_WEB
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** Claude Code's list_cloud_sessions answer. Left out: cloud and archived chats, ones running on
+ *  this PC (`live`), and offline ones this PC has (`local`), since both are in the project list. */
+export function parseRemoteChats(answer: unknown, here: { live: ReadonlySet<string>; local: ReadonlyMap<string, LocalCopy> }): RemoteChat[] {
+  const rows = isObj(answer) && Array.isArray(answer.sessions) ? answer.sessions : []
+  return rows.flatMap((r: unknown): RemoteChat[] => {
+    if (!isObj(r) || typeof r.id !== 'string' || r.environment_kind !== 'bridge') return []
+    if (r.status === 'archived' || r.lifecycle_status === 'archived') return []
+    const connected = r.connection_status === 'connected'
+    const local = here.local.get(bareRemoteId(r.id)) ?? null
+    if (here.live.has(bareRemoteId(r.id)) || (!connected && local !== null)) return []
+    return [{
+      id: r.id,
+      title: str(r.title) || 'Untitled chat',
+      place: [isObj(r.repository) ? str(r.repository.name) : '', str(r.current_branch) || str(r.branch)].filter(s => s !== '').join(' · '),
+      state: !connected ? 'idle' : r.worker_status === 'requires_action' ? 'waiting' : r.worker_status === 'running' ? 'working' : 'idle',
+      connected,
+      lastEventAt: str(r.last_event_at) || str(r.updated_at),
+      local
+    }]
+  }).sort((a, b) => (a.lastEventAt < b.lastEventAt ? 1 : a.lastEventAt > b.lastEventAt ? -1 : 0))
+}
+
+function hostOf(url: string): string | null {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && u.username === '' ? u.hostname : null
+  } catch { return null }
+}
+const within = (host: string, domain: string): boolean => host === domain || host.endsWith(`.${domain}`)
+
+/** A sign-in window the page may open. */
+export function popupMayOpen(url: string): boolean {
+  const host = hostOf(url)
+  return host !== null && (host === 'accounts.google.com' || within(host, 'apple.com'))
+}
+
+/** Where the view itself may go; anything else opens in the normal browser. */
+export function viewMayOpen(url: string): boolean {
+  const host = hostOf(url)
+  return host !== null && (host === 'claude.ai' || popupMayOpen(url))
+}

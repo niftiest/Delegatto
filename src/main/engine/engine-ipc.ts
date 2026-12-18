@@ -25,7 +25,10 @@ import { findClaude, LIVE_DETAIL_FLAGS, supportsLiveDetail } from './find-claude
 import { execFile } from 'node:child_process'
 import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
-import { ClaudeInfoService, parseContextUsage, parseSkillStates } from './claude-info'
+import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates, PLAN_USAGE_ARGS } from './claude-info'
+import { RemoteChatsService } from '../remote-chats'
+import { signOutOfClaudeWeb } from '../claude-web'
+import type { RemoteChat } from '../../shared/remote-chats'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
@@ -39,13 +42,13 @@ import type { FolderTrust } from '../../shared/shell-run-types'
 import { homedir } from 'node:os'
 import { parseMcpServers } from './mcp-status'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from '../../shared/claude-info-types'
-import { controlErrorCode, setExtraDirInstructions, Transport } from './transport'
+import { controlErrorCode, defaultSpawn, setExtraDirInstructions, Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
 import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
 import { availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
 import type { GithubRepoList } from '../../shared/github-types'
 import { createIndexDebouncer, syncSessionToCatalog } from './catalog-sync'
-import { isExternallyLiveSession, sweepStaleSdkLocks, type OwnedProcess } from './live-sessions'
+import { isExternallyLiveSession, isPidAlive, readLiveSessions, sweepStaleSdkLocks, type OwnedProcess } from './live-sessions'
 import { LockMonitor } from './lock-monitor'
 import { chromeEnabledFor, claudeChromeDefault, findWindowsTerminal, mcpLoginCommand, openTerminal, terminalCommand } from './terminal'
 import { createPeriodicSweep, sweepExternalChanges } from './external-sync'
@@ -957,6 +960,14 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       else done(String(stdout))
     })
   })
+  const remoteChats = new RemoteChatsService({
+    open: () => new ControlSession(defaultSpawn, claudeBin(), PLAN_USAGE_ARGS, homedir()),
+    liveIds: () => readLiveSessions(sessionsDir).flatMap(s => s.bridgeSessionId !== undefined && isPidAlive(s.pid) ? [s.bridgeSessionId] : []),
+    chats: () => db.prepare("SELECT s.id AS pk, p.dir_name AS dirName, s.file_path AS filePath FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.kind = 'main'").all() as { pk: number; dirName: string; filePath: string }[]
+  })
+  ipcMain.handle(ENGINE_IPC.remoteChats, (): PanelResult<RemoteChat[]> | Promise<PanelResult<RemoteChat[]>> =>
+    getSettings(db).remoteChats ? remoteChats.list() : { ok: true, value: [] })
+  ipcMain.handle(ENGINE_IPC.claudeWebSignOut, () => signOutOfClaudeWeb())
   ipcMain.handle(ENGINE_IPC.pluginsList, async (_e, cwd: string | null): Promise<PanelResult<PluginsState>> => {
     try {
       const [list, markets] = await Promise.all([runPluginCli(cwd, ['list', '--json', '--available']), runPluginCli(cwd, ['marketplace', 'list', '--json'])])
@@ -1341,6 +1352,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envNameOf, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.claudeWebSignOut]) ipcMain.removeHandler(channel)
+      remoteChats.dispose()
       audits.dispose()
       userEnv.dispose()
       shellRunner.dispose()
