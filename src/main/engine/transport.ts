@@ -136,8 +136,17 @@ let extraDirInstructions = false
  *  instructions too, which Claude Code only does with this variable set. */
 export function setExtraDirInstructions(on: boolean): void { extraDirInstructions = on }
 
+let envOverlay: Readonly<Record<string, string | null>> = {}
+/** User variables changed since Delegatto started (see user-env.ts). Null is deleted. */
+export function setEnvOverlay(vars: Readonly<Record<string, string | null>>): void { envOverlay = { ...vars } }
+
 export function childEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const clean = { ...env }
+  for (const [name, value] of Object.entries(envOverlay)) {
+    // Windows ignores case in names, and a process given two spellings keeps either.
+    for (const had of Object.keys(clean)) if (had.toLowerCase() === name.toLowerCase()) delete clean[had]
+    if (value !== null) clean[name] = value
+  }
   for (const name of Object.keys(clean)) {
     if (INHERITED_SESSION_VARS.includes(name.toUpperCase())) delete clean[name]
   }

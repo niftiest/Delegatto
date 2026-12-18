@@ -1493,7 +1493,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               draftsRef.current.set(session.id, text)
               refreshUpdateHold()
             }}
-            onSend={onSend} onSubmit={() => setTerminalNotice(null)} onInterrupt={onInterrupt} onRewind={() => setRewindOpen(true)} onCancelSending={onCancelSending} onQueueLengthChange={setQueuedCount} onRunHint={setRunHint} />
+            onSend={onSend} onSubmit={() => setTerminalNotice(null)} onInterrupt={onInterrupt} onRewind={() => setRewindOpen(true)} onCancelSending={onCancelSending} onQueueLengthChange={setQueuedCount} onRunHint={setRunHint}
+            onOpenVariables={() => app.openSettings('variables')} />
         )}
         {railNode !== false && railSlot !== null && createPortal(railNode, railSlot)}
     </OpenSubagentContext.Provider>

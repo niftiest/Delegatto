@@ -82,6 +82,7 @@ export const APP_COMMANDS: ReadonlyArray<Pick<ClaudeCommand, 'name' | 'descripti
   { name: 'rewind', description: 'Go back to an earlier message, and optionally undo file changes', argumentHint: '', aliases: ['checkpoint', 'undo'] },
   { name: 'fork', description: 'Fork this chat to try something else from here', argumentHint: '', aliases: ['branch'] },
   { name: 'memory', description: 'Edit this project’s CLAUDE.md files', argumentHint: '', aliases: [] },
+  { name: 'variables', description: 'Use or add a Windows variable, such as an API key, without pasting its value', argumentHint: '', aliases: ['vars'] },
   { name: 'skills', description: 'See the skills Claude can use', argumentHint: '', aliases: [] },
   { name: 'permissions', description: 'Edit the allow, ask and deny rules for tools', argumentHint: '', aliases: ['allowed-tools'] },
   { name: 'theme', description: 'Change Delegatto’s theme and colors', argumentHint: '', aliases: [] },

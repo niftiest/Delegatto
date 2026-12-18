@@ -1,4 +1,5 @@
 import type { PlanUsage } from './plan-usage'
+import type { EnvResult } from './env-types'
 import type { AuditReport, AuditRow, AuditRuns } from './audit-types'
 import type { RoomMemberView, RoomPost, RoomPostHit, RoomSummary } from './rooms'
 import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-types'
@@ -66,6 +67,11 @@ export const ENGINE_IPC = {
   auditFix: 'engine:auditFix',
   auditUndo: 'engine:auditUndo',
   auditsChanged: 'engine:auditsChanged',
+  /** Settings > Environment variables, and the + beside the message box. */
+  envList: 'engine:envList',
+  envReveal: 'engine:envReveal',
+  envSet: 'engine:envSet',
+  envRemove: 'engine:envRemove',
   killEngine: 'engine:kill',
   pickDirectory: 'dialog:pickDirectory',
   event: 'engine:event',
@@ -328,6 +334,15 @@ export type EngineApi = {
   /** Puts back what the last fix changed. Answers the files left alone, changed since. */
   auditUndo(key: string): Promise<string[]>
   onAuditsChanged(cb: (runs: AuditRuns) => void): () => void
+  /** The user's Windows variables, by name. */
+  envList(): Promise<EnvResult>
+  /** One variable's value, or null when there's none. */
+  envReveal(name: string): Promise<string | null>
+  /** Adds or replaces one. Chats have it from their next message. */
+  envSet(name: string, value: string): Promise<EnvResult>
+  envRemove(name: string): Promise<EnvResult>
+  /** Where a picked, dropped or pasted file is on disk, or '' for one that isn't. */
+  pathForFile(file: File): Promise<string>
   /** Claude takes this message (sent mid-turn) in right away, stopping what it's doing if it must. */
   sendNow(sessionPk: number, uuid: string): Promise<{ ok: boolean; outcome: string }>
   /** After an interrupt: Claude carries on where it stopped, with nothing typed. */

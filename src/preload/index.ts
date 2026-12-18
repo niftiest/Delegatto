@@ -3,7 +3,7 @@ import type { TextMenuRequest } from '../shared/text-menu'
 import type { PlanUsage } from '../shared/plan-usage'
 import type { AppDialogRequest } from '../shared/app-dialog'
 import type { ShellRun } from '../shared/shell-run-types'
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent, webUtils } from 'electron'
 import { IPC, type DelegattoApi, type IndexProgress, type MainAction, type VisibleChats } from '../shared/ipc'
 import type { SplitState } from '../shared/split-view'
 import { ENGINE_IPC, type EngineApi, type NewProjectOptions, type NewChatOutcome } from '../shared/engine-ipc-contract'
@@ -156,6 +156,11 @@ const api: DelegattoApi & EngineApi = {
     ipcRenderer.on(ENGINE_IPC.planUsageChanged, listener)
     return () => { ipcRenderer.off(ENGINE_IPC.planUsageChanged, listener) }
   },
+  envList: () => ipcRenderer.invoke(ENGINE_IPC.envList),
+  envReveal: (name: string) => ipcRenderer.invoke(ENGINE_IPC.envReveal, name),
+  envSet: (name: string, value: string) => ipcRenderer.invoke(ENGINE_IPC.envSet, name, value),
+  envRemove: (name: string) => ipcRenderer.invoke(ENGINE_IPC.envRemove, name),
+  pathForFile: async (file: File) => webUtils.getPathForFile(file),
   auditRows: (projects: Array<{ cwd: string; dirName: string }>) => ipcRenderer.invoke(ENGINE_IPC.auditRows, projects),
   auditRuns: () => ipcRenderer.invoke(ENGINE_IPC.auditRuns),
   auditStart: (keys: string[]) => ipcRenderer.invoke(ENGINE_IPC.auditStart, keys),

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { api } from '../api'
 import {
   collapsePastedText, queueReducer, imageFromDataUrl, buildOutgoingText, isRewindCommand,
-  agentMention, agentOptions, applyCompletion, commandTokenRanges, completionAt, fileMention, filterCommands, keywordRanges, matchesCommandName,
+  agentMention, agentOptions, applyCompletion, commandTokenRanges, completionAt, fileMention, filterCommands, keywordRanges, isVariablesCommand, matchesCommandName,
   midMessageCommands, rankMentions, sendsAsTyped,
   type ComposerImage, type PastedTextChip, type QueueAction, type QueuedMessage
 } from '../lib'
@@ -14,8 +14,14 @@ import { HIJACK_WORKING_TEXT, hijackBlock } from '../../shared/hijack'
 import type { ClaudeAgent, ClaudeCommand, CommandSource } from '../../shared/claude-info-types'
 import { CompletionMenu, useClaudeInfo, useProjectFiles, type MenuItem } from './ComposerMenu'
 import { ComposerThumbnail } from './ChatImage'
+import { AddMenu } from './VariablesSettings'
+
+/** The pictures Claude takes as pictures. Any other file goes in as its path. */
+const PICTURE = /^image\/(?:png|jpeg|gif|webp)$/
 
 const MAX_TEXTAREA_PX = 200
+/** Delegatto can only change environment variables on Windows. */
+const hasVariables = (): boolean => navigator.userAgent.includes('Windows')
 /** How long after one Esc a second one clears the box. */
 const CLEAR_WINDOW_MS = 1000
 /** How long Shift+Tab's new mode stays on show. */
@@ -92,7 +98,9 @@ export function runningHint(queued: number): string {
     : 'Enter queues for Claude\'s next step · Esc stops'
 }
 
-export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint }: {
+export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables }: {
+  /** Opens Settings > Environment variables. */
+  onOpenVariables?: () => void
   /** True while a turn is in flight for this session. Enter queues instead
    *  of sending, and Esc interrupts, only while this is true. */
   running: boolean
@@ -468,23 +476,46 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   }
 
   async function filesToImageChips(files: FileList | File[]): Promise<ComposerImage[]> {
-    const imageFiles = Array.from(files).filter(f => f.type.startsWith('image/'))
+    const imageFiles = Array.from(files).filter(f => PICTURE.test(f.type))
     if (imageFiles.length === 0) return []
     const results = await Promise.all(imageFiles.map(readImageFile))
     return results.filter((img): img is ComposerImage => img !== null)
   }
 
+  // Read when the files are, since the box can change while they load.
+  const boxNow = useRef({ text, caret })
+  boxNow.current = { text, caret }
+  /** Puts this where the cursor is, with a space on each side. */
+  function insertAtCaret(value: string): void {
+    const now = boxNow.current
+    const at = Math.min(now.caret, now.text.length)
+    const lead = at > 0 && !/\s/.test(now.text[at - 1]!) ? ' ' : ''
+    const next = applyCompletion(now.text, { kind: 'file', query: '', start: at, end: at }, lead + value)
+    pendingCaret.current = next.caret
+    setCaret(next.caret)
+    updateText(next.text)
+    textareaRef.current?.focus()
+  }
+  /** Pictures go along as pictures. Claude opens anything else from its path. */
+  async function attach(files: File[]): Promise<void> {
+    const rest = files.filter(f => !PICTURE.test(f.type))
+    const [images, paths] = await Promise.all([filesToImageChips(files), Promise.all(rest.map(f => api.pathForFile(f).catch(() => '')))])
+    addImages(images)
+    const mentions = paths.filter(p => p !== '').map(fileMention)
+    if (mentions.length > 0) insertAtCaret(mentions.join(' '))
+    else textareaRef.current?.focus()
+  }
+  const [adding, setAdding] = useState<'menu' | 'variables' | null>(null)
+
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const files = e.clipboardData.files
-    if (files.length > 0) {
-      const hasImage = Array.from(files).some(f => f.type.startsWith('image/'))
-      if (hasImage) {
-        e.preventDefault()
-        void filesToImageChips(files).then(addImages)
-        return
-      }
-    }
+    const files = Array.from(e.clipboardData.files)
     const pasted = e.clipboardData.getData('text/plain')
+    // Files copied in Explorer come with no text. Some apps add a picture of the text they copy.
+    if (files.some(f => PICTURE.test(f.type)) || (files.length > 0 && pasted === '')) {
+      e.preventDefault()
+      void attach(files)
+      return
+    }
     const { isLarge, lineCount } = collapsePastedText(pasted)
     if (isLarge) {
       e.preventDefault()
@@ -500,7 +531,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     if (e.dataTransfer.files.length === 0) return
     e.preventDefault()
-    void filesToImageChips(e.dataTransfer.files).then(addImages)
+    if (!blocked) void attach(Array.from(e.dataTransfer.files))
   }
 
   function attemptSend(now = false) {
@@ -511,6 +542,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     const wouldSend = buildOutgoingText(text, pastedChips)
     if (wouldSend.trim().length === 0 && imageChips.length === 0) return
     if (blocked) return
+    if (hasVariables() && isVariablesCommand(wouldSend)) { updateText(''); setAdding('variables'); return }
     onSubmit?.()
     if (onShellCommand !== undefined && wouldSend.trimStart().startsWith('!')) {
       const command = wouldSend.trimStart().slice(1).trim()
@@ -751,6 +783,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
         </button>
       )}
       <div className={`composer-box${blocked ? ' composer-box-locked' : ''}`} onDragOver={handleDragOver} onDrop={handleDrop}>
+        <AddMenu open={adding} onOpen={setAdding} disabled={blocked} variables={hasVariables()} onFiles={files => { void attach(files) }} onPick={insertAtCaret} onOpenSettings={onOpenVariables} />
         <div className="composer-field">
           {highlights.length > 0 && (
             <div ref={highlightRef} className="composer-highlight" aria-hidden="true">

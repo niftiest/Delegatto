@@ -6,6 +6,7 @@ import { McpSettings } from './McpSettings'
 import { SkillsSettings } from './SkillsSettings'
 import { PluginsSettings } from './PluginsSettings'
 import { AuditsSettings } from './AuditsSettings'
+import { VariablesSettings } from './VariablesSettings'
 import { EFFORTS } from '../../shared/models'
 import { modelOption, useClaudeModels } from './useClaudeModels'
 import { IconPicker } from './IconPicker'
@@ -30,6 +31,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'skills', label: 'Skills & commands' },
   { id: 'plugins', label: 'Plugins' },
   { id: 'audits', label: 'Audits' },
+  { id: 'variables', label: 'Environment variables' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'engine', label: 'Engine' },
   { id: 'updates', label: 'Updates' }
@@ -201,6 +203,11 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
           {section === 'audits' && (
             <Group title="Audits">
               <AuditsSettings projects={projects} />
+            </Group>
+          )}
+          {section === 'variables' && (
+            <Group title="Environment variables">
+              {IS_WINDOWS ? <VariablesSettings /> : <p className="settings-note">Delegatto can only change these on Windows.</p>}
             </Group>
           )}
           {section === 'skills' && (

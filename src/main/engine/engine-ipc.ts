@@ -58,6 +58,7 @@ import { hookEdit, runCliEdit } from '../claude-settings/cli-edit'
 import { loadTranscript } from '../ipc'
 import { exportFileName, exportText } from '../export-chat'
 import { AuditService } from '../audits'
+import { UserEnv } from '../user-env'
 import { USER_AUDIT } from '../../shared/audit-types'
 import {
   parseHooksListing, parsePlugins, parseWorkspaceDiff, pluginArgsAllowed,
@@ -735,6 +736,12 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     // Running chats loaded the old instructions; they pick up the new ones on their next message.
     onFilesChanged: key => { reloadChatsIn(key === USER_AUDIT ? null : key) }
   })
+  // A running chat keeps the variables it started with, so each gets a new process on its next message.
+  const userEnv = new UserEnv({ onChanged: () => { reloadChatsIn(null) } })
+  ipcMain.handle(ENGINE_IPC.envList, () => userEnv.list())
+  ipcMain.handle(ENGINE_IPC.envReveal, (_e, name: unknown) => userEnv.reveal(String(name)))
+  ipcMain.handle(ENGINE_IPC.envSet, (_e, name: unknown, value: unknown) => userEnv.set(String(name), String(value)))
+  ipcMain.handle(ENGINE_IPC.envRemove, (_e, name: unknown) => userEnv.remove(String(name)))
   audits.onChange(runs => { hub.send(ENGINE_IPC.auditsChanged, runs) })
   ipcMain.handle(ENGINE_IPC.auditRows, (_e, projects: Array<{ cwd: string; dirName: string }>) => audits.rows(projects))
   ipcMain.handle(ENGINE_IPC.auditRuns, () => audits.runs())
@@ -1289,7 +1296,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.showProjectFolder, ENGINE_IPC.memoryList, ENGINE_IPC.memoryRead, ENGINE_IPC.memorySave]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
-      for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
       audits.dispose()
       shellRunner.dispose()
       ipcMain.removeHandler(ENGINE_IPC.killEngine)

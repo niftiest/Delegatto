@@ -1544,6 +1544,9 @@ export type AppCommand =
   | { kind: 'model'; value: string }
   | { kind: 'effort'; value: string }
 
+/** `/variables`, which the message box answers itself, at once. */
+export function isVariablesCommand(text: string): boolean { return /^\s*\/(?:variables|vars)\s*$/i.test(text) }
+
 export function appCommandOf(text: string): AppCommand | null {
   const m = /^\s*\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/i.exec(text)
   if (m === null) return null
