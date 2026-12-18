@@ -19,6 +19,9 @@ export interface LocalCopy { pk: number; dirName: string }
 export const WEB_PARTITION = 'persist:claude-web'
 export const CLAUDE_WEB = 'https://claude.ai/code'
 
+/** Stands for claude.ai's own list of chats, for signing in or when there's no list here. */
+export const CLAUDE_WEB_HOME: RemoteChat = { id: '', title: 'claude.ai', place: '', state: 'idle', connected: true, lastEventAt: '', local: null }
+
 /** An id without its prefix: the same chat is `session_x` in the list and `cse_x` in a transcript. */
 export const bareRemoteId = (id: string): string => id.replace(/^(?:session|cse)_/, '')
 

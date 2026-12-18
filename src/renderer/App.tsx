@@ -17,7 +17,7 @@ import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
-import type { RemoteChat } from '../shared/remote-chats'
+import { CLAUDE_WEB_HOME, type RemoteChat } from '../shared/remote-chats'
 import { RemoteChatView, useRemoteChats } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
@@ -94,6 +94,7 @@ export function App() {
   /** A post to show in the open room, picked in search. */
   const [roomPost, setRoomPost] = useState<number | null>(null)
   const openRoom = (id: number, postId: number | null = null): void => { setRemoteChat(null); setRoomPost(postId); setRoomId(id) }
+  const openRemote = (c: RemoteChat): void => { setRoomId(null); setRemoteChat(c) }
   const [newRoomOpen, setNewRoomOpen] = useState(false)
   useEffect(() => {
     const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
@@ -788,7 +789,7 @@ export function App() {
             onOpenManage={() => setManageOpen(true)} onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
             onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={elsewhere ? null : project?.id ?? null} width={navWidth}
             rooms={settings?.groupChats === true ? rooms : null} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
-            remoteList={remoteOn ? remoteList : null} selectedRemoteId={remoteChat?.id ?? null} onSelectRemote={c => { setRoomId(null); setRemoteChat(c) }}
+            remoteList={remoteOn ? remoteList : null} selectedRemoteId={remoteChat?.id ?? null} onSelectRemote={openRemote}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
             unread={unread} remote={remoteProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
             onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
@@ -966,6 +967,7 @@ export function App() {
           onOpenChat={(pk, dir) => openChatRef.current(pk, dir)} />
       )}
       {settingsOpen && <SettingsWindow onClose={() => setSettingsOpen(false)} onSettingsChanged={setSettings}
+        onClaudeWeb={() => { setSettingsOpen(false); setManageOpen(false); openRemote(CLAUDE_WEB_HOME) }}
         projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection}
         projects={channels.map(c => ({ dirName: c.dirName, cwd: c.cwd, name: resolveChannelName(c.meta, c.cwd, c.dirName) }))} />}
       {poolOpen && <EnginePool onClose={() => setPoolOpen(false)}

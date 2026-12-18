@@ -135,14 +135,33 @@ describe('Remote Control chats', () => {
     front.mockRestore()
   })
 
-  it('is a switch in Settings, with a way to sign out', async () => {
+  it('opens claude.ai itself when there is no list to pick from', async () => {
+    answer = { ok: false, error: 'Too old.' }
+    await openApp()
+    fireEvent.click(screen.getByRole('button', { name: 'Open claude.ai' })); await flush()
+    expect(view()!.getAttribute('src')).toBe('https://claude.ai/code')
+  })
+
+  it('signs in from Settings, which makes way for the page', async () => {
+    await openApp()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Experimental' })); await flush()
+    expect(screen.getByText('Found 1 online and 1 offline.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' })); await flush()
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
+    expect(view()!.getAttribute('src')).toBe('https://claude.ai/code')
+  })
+
+  it('is a switch in Settings, with a way to sign out, and says there why nothing is listed', async () => {
+    fake.override({ remoteChats: () => Promise.resolve({ ok: false, error: 'Too old.' }) })
     let settings = { ...DEFAULT_SETTINGS }
     fake.override({ getSettings: () => Promise.resolve(settings), updateSettings: p => { settings = { ...settings, ...p }; return Promise.resolve(settings) } })
     await renderSettled(<SettingsWindow onClose={() => {}} initialSection="experimental" />)
-    expect(screen.queryByRole('button', { name: /Sign out of claude.ai/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
     fireEvent.click(screen.getByRole('checkbox', { name: /^Remote Control chats/ })); await flush()
     expect(settings.remoteChats).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: /Sign out of claude.ai/ })); await flush()
+    expect(screen.getByText('Too old.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' })); await flush()
     expect(fake.fn('claudeWebSignOut')).toHaveBeenCalled()
     expect(screen.getByText('Signed out.')).toBeTruthy()
   })

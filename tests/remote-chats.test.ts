@@ -114,6 +114,12 @@ describe('RemoteChatsService', () => {
     expect(await service.list()).toEqual({ ok: false, error: 'Start it outside the session.' })
   })
 
+  it('says to update a Claude Code too old to know the request', async () => {
+    const { service } = make(s => { if (s !== 'initialize') throw new Error('Unsupported control request subtype: list_cloud_sessions'); return {} })
+    const r = await service.list()
+    expect(!r.ok && r.error).toContain('claude update')
+  })
+
   it('starts afresh after a process that failed', async () => {
     const { service, log } = make((s, _b, n) => { if (n === 1 && s !== 'initialize') throw new Error('gone'); return { status: 'ok', sessions: [] } })
     expect(await service.list()).toEqual({ ok: false, error: 'gone' })

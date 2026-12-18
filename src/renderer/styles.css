@@ -1852,6 +1852,7 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .remote-row-mark[data-state="working"] > span { background:var(--good); animation:live-pulse 1.1s ease-in-out infinite; }
 .remote-row-mark[data-state="waiting"] > span { background:var(--amber); }
 .remote-row-mark[data-state="offline"] > span { background:none; box-shadow:inset 0 0 0 2px var(--mu); }
+.remote-home { display:block; margin:2px 16px 8px; font-size:12px; }
 .remote-offline { font-size:10.5px; }
 .remote-view { flex:1; min-height:0; display:flex; flex-direction:column; }
 .remote-btn { padding:6px 12px; font-size:12.5px; }

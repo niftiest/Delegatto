@@ -6,7 +6,7 @@ import { flush, renderSettled } from './render'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
 import { SettingsWindow } from '../../src/renderer/components/SettingsWindow'
 
-describe('Settings > Experimental features', () => {
+describe('Settings > Experimental', () => {
   it('turns group chats on and off', async () => {
     let settings = { ...DEFAULT_SETTINGS }
     fake.override({
@@ -14,7 +14,7 @@ describe('Settings > Experimental features', () => {
       updateSettings: p => { settings = { ...settings, ...p }; return Promise.resolve(settings) }
     })
     await renderSettled(<SettingsWindow onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Experimental features' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Experimental' }))
     const box = screen.getByRole('checkbox', { name: /^Group chats/ }) as HTMLInputElement
     expect(box.checked).toBe(false)
     fireEvent.click(box)

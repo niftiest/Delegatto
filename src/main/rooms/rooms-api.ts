@@ -10,7 +10,7 @@ export type RoomsResult<T extends object = object> = ({ ok: true } & T) | { ok: 
 export type RoomsApiDeps = {
   db: Catalog
   service: RoomService
-  /** Group chats are turned on in Settings > Experimental features. */
+  /** Group chats are turned on in Settings > Experimental. */
   enabled(): boolean
   /** Starts a new chat in a project, for one member: its own chat in its own folder. */
   startChat(projectId: number): { ok: true; sessionPk: number } | { ok: false; error: string }

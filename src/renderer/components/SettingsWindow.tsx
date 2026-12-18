@@ -1,6 +1,7 @@
 import { FONT_SCALE_DEFAULT, FONT_SCALE_MAX, FONT_SCALE_MIN, stepFontScale } from '../../shared/font-settings'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { RemoteChatsSettings } from './RemoteChats'
 import type { AppSettings, SettingsSection } from '../../shared/shell-types'
 import { McpSettings } from './McpSettings'
 import { SkillsSettings } from './SkillsSettings'
@@ -34,7 +35,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'variables', label: 'Environment variables' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'engine', label: 'Engine' },
-  { id: 'experimental', label: 'Experimental features' },
+  { id: 'experimental', label: 'Experimental' },
   { id: 'updates', label: 'Updates' }
 ]
 
@@ -47,8 +48,10 @@ const IS_WINDOWS = navigator.userAgent.includes('Windows')
  *  new settings (so an invalid value is silently reverted to what stuck).
  *  The "MCP & Skills" section is read-only (lists configured servers/skills for
  *  the user + the open project). */
-export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [] }: {
+export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [], onClaudeWeb }: {
   onClose: () => void
+  /** Shows claude.ai in the chat area, to sign in. */
+  onClaudeWeb?: () => void
   /** The open chat, so MCP servers can show what it sees and act on them. */
   sessionPk?: number | null
   onSettingsChanged?: (s: AppSettings) => void
@@ -202,13 +205,13 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
             </Group>
           )}
           {section === 'experimental' && (
-            <Group title="Experimental features">
+            <Group title="Experimental">
               <p className="settings-note">Features still being worked out. They may change a lot, or go away.</p>
               <Toggle label="Group chats" hint="Agents in different projects share one chat and hand work to each other when tagged. Turning this off pauses and hides your group chats; they're kept for when you turn it back on."
                 value={settings.groupChats} on={v => patch({ groupChats: v })} />
-              <Toggle label="Remote Control chats" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. You sign in to claude.ai once. Delegatto can't see what you type in that page, so it can't warn you about keys or passwords there."
+              <Toggle label="Remote Control chats" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto can't see what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
-              {settings.remoteChats && <ClaudeWebSignOut />}
+              {settings.remoteChats && <RemoteChatsSettings onSignIn={onClaudeWeb} />}
             </Group>
           )}
           {section === 'audits' && (
@@ -304,20 +307,6 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return <section className="settings-group"><h2>{title}</h2>{children}</section>
 }
 
-function ClaudeWebSignOut() {
-  const [note, setNote] = useState<string | null>(null)
-  const signOut = (): void => {
-    setNote(null)
-    void api.claudeWebSignOut().then(() => setNote('Signed out.')).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
-  }
-  return (
-    <div className="settings-row">
-      <div className="settings-row-label">claude.ai sign-in<span className="settings-hint">Only the page inside Delegatto. Your browser and Claude Code stay signed in.</span></div>
-      <button type="button" className="btn-secondary" onClick={signOut}>Sign out of claude.ai in Delegatto</button>
-      {note !== null && <span className="settings-hint" role="status">{note}</span>}
-    </div>
-  )
-}
 function Toggle({ label, hint, value, on }: { label: string; hint?: string; value: boolean; on: (v: boolean) => void }) {
   return (
     <label className="settings-row">

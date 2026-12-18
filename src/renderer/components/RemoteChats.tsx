@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { remoteChatUrl, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { CLAUDE_WEB_HOME, remoteChatUrl, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -84,6 +84,9 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
           {list.error === null && list.chats !== null && online.length === 0 && (
             <div className="nav-section-empty">No chats under Remote Control on your other PCs. Type /rc in a chat there to add it.</div>
           )}
+          {list.chats?.length !== 0 && list.error === null ? null : (
+            <button type="button" className="btn-link remote-home" onClick={() => onSelect(CLAUDE_WEB_HOME)}>Open claude.ai</button>
+          )}
           {online.map(row)}
           {offline.length > 0 && (
             <button type="button" className="nav-section-head remote-offline" aria-expanded={!offlineCollapsed} onClick={() => setOfflineCollapsed(c => !c)}>
@@ -96,6 +99,34 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
         </>
       )}
     </div>
+  )
+}
+
+/** Settings: what was found or why not, and the page's own sign-in. Delegatto doesn't look
+ *  at whether it's signed in, so both buttons are always there. */
+export function RemoteChatsSettings({ onSignIn }: { onSignIn?: () => void }) {
+  const list = useRemoteChats(true)
+  const [note, setNote] = useState<string | null>(null)
+  const signOut = (): void => {
+    setNote(null)
+    void api.claudeWebSignOut().then(() => setNote('Signed out.')).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
+  }
+  const online = list.chats?.filter(c => c.connected).length ?? 0
+  const found = list.chats === null ? 'Looking for chats…' : `Found ${online} online and ${list.chats.length - online} offline.`
+  return (
+    <>
+      <div className="settings-row">
+        <div className="settings-row-label">Chats on your other PCs<span className="settings-hint" role="status">{list.error ?? found}</span>
+          <span className="settings-hint">This list uses Claude Code's sign-in on this PC, which has to be the same account as your other PCs.</span></div>
+        <button type="button" className="btn-secondary" onClick={list.refresh}>Refresh</button>
+      </div>
+      <div className="settings-row">
+        <div className="settings-row-label">claude.ai page<span className="settings-hint">Opening a chat needs a separate sign-in to claude.ai, once. Signing out here leaves your browser and Claude Code signed in.</span>
+          {note !== null && <span className="settings-hint" role="status">{note}</span>}</div>
+        {onSignIn !== undefined && <button type="button" className="btn-primary" onClick={onSignIn}>Sign in</button>}
+        <button type="button" className="btn-secondary" onClick={signOut}>Sign out</button>
+      </div>
+    </>
   )
 }
 
