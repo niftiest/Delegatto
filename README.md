@@ -25,7 +25,7 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 - Pin messages, rewind a chat, fork it, or ask side questions with `/btw` in a panel beside the chat
 - Desktop notifications, quiet hours and a system tray mode
 - Works alongside Claude in the terminal, and shows its messages as they arrive
-- Edit `CLAUDE.md`, memory, MCP servers, hooks, plugins and Claude Code settings from the app
+- Edit `CLAUDE.md`, memory, MCP servers, hooks, plugins (with a short list of recommended ones) and Claude Code settings from the app
 
 ## Screenshots
 

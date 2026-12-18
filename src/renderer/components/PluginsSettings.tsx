@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import type { InstalledPlugin, PluginsState } from '../../shared/command-panels-types'
+import { installedHere, installSteps, RECOMMENDED } from '../../shared/recommended-plugins'
 
-type Tab = 'installed' | 'discover' | 'marketplaces'
+type Tab = 'installed' | 'recommended' | 'discover' | 'marketplaces'
 type Scope = 'user' | 'project' | 'local'
 
 const SCOPE_LABEL: Record<string, string> = { user: 'all projects', project: 'this project (shared)', local: 'this project (just you)', managed: 'managed' }
+const GROUPS = [...new Set(RECOMMENDED.map(r => r.group))]
 
 /** Settings → Plugins: what Claude Code's /plugin screen does, through `claude plugin`.
- *  Installed plugins can be turned off, on, updated or removed; Discover installs from
+ *  Installed plugins can be turned off, on, updated or removed; Recommended is a short list
+ *  picked for Delegatto, each with its maker and what it costs; Discover installs from
  *  your marketplaces; Marketplaces adds, updates and removes them. Running chats reload
  *  their plugins after each change, as /reload-plugins does. */
 export function PluginsSettings({ projectCwd }: { projectCwd: string | null }) {
@@ -27,13 +30,19 @@ export function PluginsSettings({ projectCwd }: { projectCwd: string | null }) {
   }, [projectCwd])
   useEffect(load, [load])
 
-  async function run(key: string, args: string[], done: string): Promise<void> {
+  const run = (key: string, args: string[], done: string): Promise<void> => runAll(key, [args], done)
+  /** Runs the commands in order, stopping at the first that fails. */
+  async function runAll(key: string, steps: string[][], done: string): Promise<void> {
     setBusy(key)
     setNote(null)
-    const r = await api.pluginAction(projectCwd, args)
+    let reloaded = 0
+    for (const args of steps) {
+      const r = await api.pluginAction(projectCwd, args)
+      if (!r.ok) { setBusy(null); setNote({ text: r.error, bad: true }); load(); return }
+      reloaded = r.reloaded
+    }
     setBusy(null)
-    if (!r.ok) { setNote({ text: r.error, bad: true }); return }
-    const reload = r.reloaded > 0 ? ` ${r.reloaded} running chat${r.reloaded === 1 ? '' : 's'} reloaded ${r.reloaded === 1 ? 'its' : 'their'} plugins.` : ''
+    const reload = reloaded > 0 ? ` ${reloaded} running chat${reloaded === 1 ? '' : 's'} reloaded ${reloaded === 1 ? 'its' : 'their'} plugins.` : ''
     setNote({ text: `${done}.${reload}`, bad: false })
     load()
   }
@@ -54,12 +63,19 @@ export function PluginsSettings({ projectCwd }: { projectCwd: string | null }) {
 
   const scopeArgs = (p: InstalledPlugin): string[] => p.scope === 'user' || p.scope === 'project' || p.scope === 'local' ? ['--scope', p.scope] : []
   const projectOnly = projectCwd === null
+  const scopePicker = <label className="plugin-scope">Install for
+    <select value={scope} onChange={e => setScope(e.target.value as Scope)}>
+      <option value="user">all projects</option>
+      <option value="project" disabled={projectOnly}>this project (shared)</option>
+      <option value="local" disabled={projectOnly}>this project (just you)</option>
+    </select>
+  </label>
 
   return <>
     <div className="plugin-tabs" role="tablist">
-      {(['installed', 'discover', 'marketplaces'] as const).map(t => (
+      {(['installed', 'recommended', 'discover', 'marketplaces'] as const).map(t => (
         <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'plugin-tab active' : 'plugin-tab'} onClick={() => { setTab(t); setNote(null) }}>
-          {t === 'installed' ? `Installed (${state.installed.length})` : t === 'discover' ? 'Discover' : `Marketplaces (${state.marketplaces.length})`}
+          {t === 'installed' ? `Installed (${state.installed.length})` : t === 'recommended' ? 'Recommended' : t === 'discover' ? 'Discover' : `Marketplaces (${state.marketplaces.length})`}
         </button>
       ))}
       <button type="button" className="btn-secondary plugin-refresh" onClick={() => { setState(null); load() }}>Refresh</button>
@@ -67,7 +83,7 @@ export function PluginsSettings({ projectCwd }: { projectCwd: string | null }) {
     {note !== null && <div className={note.bad ? 'cc-err' : 'settings-note plugin-note'} role="status">{note.text}</div>}
 
     {tab === 'installed' && <div className="ms-list">
-      {state.installed.length === 0 && <p className="settings-note">No plugins installed. Find some under Discover.</p>}
+      {state.installed.length === 0 && <p className="settings-note">No plugins installed. Find some under Recommended or Discover.</p>}
       {state.installed.map(p => (
         <div key={`${p.id}:${p.scope}:${p.projectPath ?? ''}`} className="ms-item">
           <div className="ms-item-head">
@@ -94,16 +110,41 @@ export function PluginsSettings({ projectCwd }: { projectCwd: string | null }) {
       ))}
     </div>}
 
+    {tab === 'recommended' && <>
+      <div className="cc-actions plugin-search">
+        <p className="settings-note plugin-intro">Each one installs from its maker’s own repository. The token count is what it adds to every message, whether or not it’s used.</p>
+        {scopePicker}
+      </div>
+      {GROUPS.map(g => <section key={g} aria-label={g}>
+        <h4 className="plugin-group">{g}</h4>
+        <div className="ms-list">
+          {RECOMMENDED.filter(r => r.group === g).map(r => (
+            <div key={r.id} className="ms-item">
+              <div className="ms-item-head">
+                <span className="ms-name">{r.title}</span>
+                <span className="ms-detail" style={{ margin: 0 }}>by <a href={r.sourceUrl} title={r.sourceUrl} onClick={e => { e.preventDefault(); void api.openLink(r.sourceUrl) }}>{r.source}</a></span>
+                <span className="ms-detail" style={{ margin: 0 }}>{r.tokens.toLocaleString('en-US')} tokens</span>
+                <span className="mcp-item-actions">
+                  {installedHere(r.id, state.installed, projectCwd)
+                    ? <span className="mcp-status mcp-status-connected">Installed</span>
+                    : <button type="button" className="btn-secondary" disabled={busy !== null}
+                        onClick={() => void runAll(r.id, installSteps(r.id, state, scope), `Installed ${r.title}`)}>
+                        {busy === r.id ? 'Installing…' : 'Install'}</button>}
+                </span>
+              </div>
+              <div className="ms-detail">{r.what}</div>
+              {r.note !== undefined && <div className="ms-detail">{r.note}</div>}
+            </div>
+          ))}
+        </div>
+      </section>)}
+      <p className="settings-note">Plugins run code on your PC. Install only ones you trust.</p>
+    </>}
+
     {tab === 'discover' && <>
       <div className="cc-actions plugin-search">
         <input type="search" placeholder={`Search ${state.available.length} plugins`} aria-label="Search plugins" value={query} onChange={e => setQuery(e.target.value)} />
-        <label className="plugin-scope">Install for
-          <select value={scope} onChange={e => setScope(e.target.value as Scope)}>
-            <option value="user">all projects</option>
-            <option value="project" disabled={projectOnly}>this project (shared)</option>
-            <option value="local" disabled={projectOnly}>this project (just you)</option>
-          </select>
-        </label>
+        {scopePicker}
       </div>
       <div className="ms-list">
         {found.length === 0 && <p className="settings-note">{query.trim() === '' ? 'Nothing new in your marketplaces. Add one under Marketplaces.' : 'No plugins match.'}</p>}
