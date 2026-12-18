@@ -18,7 +18,8 @@ import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
 import type { RemoteChat } from '../shared/remote-chats'
-import { RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
+import { SplitLauncher } from './components/SplitLauncher'
+import { forgetAsking, RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
 import { BlockedBanner } from './components/BlockedBanner'
@@ -110,6 +111,8 @@ export function App() {
   const [remoteChat, setRemoteChat] = useState<RemoteChat | null>(null)
   const remotePages = useRemotePages(remoteOn)
   useEffect(() => { if (!remoteOn) setRemoteChat(null) }, [remoteOn])
+  const mayLook = settings === null || settings.remotePage === 'on'
+  useEffect(() => { if (!mayLook) forgetAsking() }, [mayLook])
   // A folder to start in: only from an empty project's own New chat button.
   const [newChatCwd, setNewChatCwd] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -855,7 +858,10 @@ export function App() {
           // with a copy on this PC does.
           const now = remoteList.chats?.find(c => c.id === opened.id)
           const gone = remoteList.chats !== null && now?.connected !== true
-          return <RemoteChatView key={opened.id} chat={now ?? opened} away={remoteChat?.id !== opened.id} copy={gone ? opened.local : null}
+          const away = remoteChat?.id !== opened.id
+          return <RemoteChatView key={opened.id} chat={now ?? opened} away={away}
+            tools={!away && opened.id !== '' && <SplitLauncher first={{ remoteId: opened.id, title: (now ?? opened).title }} channels={channels} settings={settings} />}
+            copy={gone ? opened.local : null}
             fit={settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
             onOpenCopy={c => { remotePages.close(opened.id); void openSearchResult(c.pk, c.dirName).then(focusComposer) }} onClose={() => { setRemoteChat(null); remotePages.close(opened.id) }} />
         })}

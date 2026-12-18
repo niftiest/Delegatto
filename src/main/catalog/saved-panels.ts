@@ -1,6 +1,6 @@
 import type { Catalog } from './db'
 import { chatsToShow } from './archive'
-import { coerceSavedPanels, type SavedPanel, type SplitPane } from '../../shared/split-view'
+import { coerceSavedPanels, isRemotePane, type SavedPanel, type SplitPane } from '../../shared/split-view'
 
 const STORE_KEY = 'savedPanels'
 
@@ -21,6 +21,7 @@ export function panesToOpen(db: Catalog, panel: SavedPanel): SplitPane[] {
   const exists = db.prepare('SELECT 1 FROM sessions WHERE id = ?')
   const project = db.prepare('SELECT id FROM projects WHERE dir_name = ?')
   return panel.panes.map(pane => {
+    if (isRemotePane(pane)) return pane
     if (exists.get(pane.sessionPk) !== undefined) return pane
     const row = project.get(pane.projectDir) as { id: number } | undefined
     const latest = row === undefined ? undefined : chatsToShow(db, row.id)[0]

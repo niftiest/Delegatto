@@ -71,7 +71,7 @@ import { upsertProject, setProjectCwd, upsertSession } from '../src/main/catalog
 import { loadSplitState } from '../src/main/catalog/split-view-store'
 import { registerSplitWindow, splitMinSize } from '../src/main/split-window'
 import { IPC } from '../src/shared/ipc'
-import type { SavedPanel, SplitState } from '../src/shared/split-view'
+import { isLocalPane, type SavedPanel, type SplitPane, type SplitState } from '../src/shared/split-view'
 import type { WindowHub } from '../src/main/window-hub'
 
 type Win = {
@@ -97,6 +97,8 @@ async function openSplit(a: number, b: number): Promise<void> {
   await fake.handlers.get(IPC.splitViewOpen)!({}, 'halves', [{ sessionPk: a, projectDir: 'C--GIT-PlantPal' }, { sessionPk: b, projectDir: 'C--GIT-ledger' }])
 }
 
+const pk = (p: SplitPane | undefined): number | undefined => (isLocalPane(p) ? p.sessionPk : undefined)
+
 describe('split window across restarts', () => {
   beforeEach(() => {
     fake.handlers.clear(); fake.listeners.clear(); fake.windows.length = 0
@@ -118,7 +120,7 @@ describe('split window across restarts', () => {
     const second = start(db)
     second.restore()
     expect(fake.windows).toHaveLength(2)
-    expect(loadSplitState(db)?.panes.map(p => p?.sessionPk)).toEqual([a, b])
+    expect(loadSplitState(db)?.panes.map(p => pk(p))).toEqual([a, b])
   })
 
   it('stays closed after the user closes it', async () => {
@@ -133,7 +135,7 @@ describe('split window across restarts', () => {
     second.restore()
     expect(fake.windows).toHaveLength(1)
     // The panes are kept, so opening again starts from them.
-    expect(loadSplitState(db)?.panes.map(p => p?.sessionPk)).toEqual([a, b])
+    expect(loadSplitState(db)?.panes.map(p => pk(p))).toEqual([a, b])
   })
 
   it('stays closed when its own page closes it, which skips the close event', async () => {
@@ -295,7 +297,7 @@ describe('split window across restarts', () => {
     const second = start(db)
     second.restore()
     expect(fake.windows).toHaveLength(2)
-    expect(loadSplitState(db)?.panes.map(p => p?.sessionPk ?? null)).toEqual([a, null])
+    expect(loadSplitState(db)?.panes.map(p => pk(p) ?? null)).toEqual([a, null])
   })
 })
 
@@ -306,7 +308,7 @@ describe('saved panels', () => {
   })
   const call = <T>(ch: string, ...args: unknown[]): T => fake.handlers.get(ch)!({}, ...args) as T
   const list = (): SavedPanel[] => call(IPC.savedPanels)
-  const shown = (): (number | undefined)[] => call<SplitState>(IPC.splitViewGet).panes.map(p => p?.sessionPk)
+  const shown = (): (number | undefined)[] => call<SplitState>(IPC.splitViewGet).panes.map(p => pk(p))
   const another = (db: ReturnType<typeof seed>['db'], id: string, when: string): number =>
     upsertSession(db, { projectId: upsertProject(db, 'C--GIT-ledger'), sessionId: id, kind: 'main', filePath: `/f/${id}.jsonl`, fileSize: 1, fileMtimeMs: 1, lastTs: when } as never)
 
@@ -319,7 +321,7 @@ describe('saved panels', () => {
     expect(list()).toMatchObject([{ name: 'Morning', layout: 'halves', ratios: { col: 0.4, row: 0.5 } }])
     first.dispose()
     start(db)
-    expect(list().map(p => p.panes.map(x => x.sessionPk))).toEqual([[a, b]])
+    expect(list().map(p => p.panes.map(pk))).toEqual([[a, b]])
   })
 
   it('saves nothing without a name, with an empty slot, or a second time', async () => {

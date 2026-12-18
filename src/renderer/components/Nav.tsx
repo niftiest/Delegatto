@@ -185,7 +185,7 @@ export function Nav({
       )}
       {channels.length === 0 && <EmptyProjects />}
       <div className="nav-list" ref={listRef}>
-        <SavedPanels channels={channels} />
+        <SavedPanels channels={channels} remote={remoteList} />
         {remoteList !== null && <RemoteChatsSection list={remoteList} selectedId={selectedRemoteId} onSelect={onSelectRemote} />}
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
         <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}

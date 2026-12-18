@@ -2,9 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { api } from './api'
 import type { ChannelRow, SessionSummary } from '../shared/types'
 import type { MainAction } from '../shared/ipc'
+import type { AppSettings } from '../shared/shell-types'
+import { bareRemoteId } from '../shared/remote-chats'
 import {
-  clampRatios, defaultRatios, focusShortcut, gridTemplate, layoutRows, nudgeRatios, paneCount, paneShowing, savedPanelFor, shownProjects, shrinkLayout, splitTitle, withoutSlot,
-  type SplitLayout, type SplitPane, type SplitRatios, type SplitState
+  clampRatios, defaultRatios, focusShortcut, gridTemplate, isLocalPane, isRemotePane, layoutRows, nudgeRatios, paneCount, paneKey, paneShowing, remoteKey, savedPanelFor, shownProjects, shrinkLayout, splitTitle, withoutSlot,
+  type LocalPane, type RemotePane, type SplitLayout, type SplitPane, type SplitRatios, type SplitState
 } from '../shared/split-view'
 import { useAppData } from './app-data'
 import { useAppearance } from './appearance'
@@ -18,6 +20,7 @@ import { Resizer } from './components/Resizer'
 import { TextMenuHost } from './components/TextMenu'
 import { LayoutMenu } from './components/LayoutMenu'
 import { SavePanel, useSavedPanels } from './components/SavedPanels'
+import { RemotePage, remoteIcon, remoteProject, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
 import { askChoiceInApp } from './components/AppDialog'
@@ -28,6 +31,9 @@ import { findCreated, startChatIn } from './start-chat'
 /** How long after the last divider move its position is saved. */
 const RATIOS_SAVE_MS = 300
 const NEW_CHAT_VALUE = '__new__'
+
+/** Tells what a pane shows from anything else it could: its chat, where paneKey says its project. */
+const showing = (pane: SplitPane | undefined): string | null => isLocalPane(pane) ? String(pane.sessionPk) : isRemotePane(pane) ? paneKey(pane) : null
 
 const chatLabel = (s: SessionSummary): string => s.title ?? `Untitled · ${s.sessionId.slice(0, 8)}`
 
@@ -71,7 +77,7 @@ export function SplitApp() {
   }, [split, count])
 
   const projectOf = useCallback((pane: SplitPane): ChannelRow | undefined =>
-    pane === null ? undefined : channels.find(c => c.dirName === pane.projectDir), [channels])
+    !isLocalPane(pane) ? undefined : channels.find(c => c.dirName === pane.projectDir), [channels])
 
   // The projects the panes show, each loaded once however many panes show it.
   const paneProjectIds = useMemo(() => {
@@ -100,7 +106,7 @@ export function SplitApp() {
   // Summaries handed over with a chat to show (a fork), until the chat list has it.
   const handedOver = useRef(new Map<number, SessionSummary>())
   const sessionOf = (pane: SplitPane, project: ChannelRow | undefined): SessionSummary | undefined => {
-    if (pane === null) return undefined
+    if (!isLocalPane(pane)) return undefined
     const listed = project === undefined ? undefined : sessionsByProject.get(project.id)?.find(s => s.id === pane.sessionPk)
     return listed ?? handedOver.current.get(pane.sessionPk)
   }
@@ -111,7 +117,7 @@ export function SplitApp() {
   useEffect(() => {
     if (channels.length === 0) return
     panes.forEach((pane, i) => {
-      if (pane === null || clearing.current.has(pane.sessionPk)) return
+      if (!isLocalPane(pane) || clearing.current.has(pane.sessionPk)) return
       const project = projectOf(pane)
       const list = project === undefined ? undefined : sessionsByProject.get(project.id)
       if (list?.some(s => s.id === pane.sessionPk) === true) { handedOver.current.delete(pane.sessionPk); return }
@@ -124,7 +130,7 @@ export function SplitApp() {
           const p = fresh.find(c => c.dirName === pane.projectDir)
           const chats = p === undefined ? [] : await api.listSessions(p.id)
           // The slot may show something else by now; only the gone chat is cleared.
-          if (!chats.some(s => s.id === pane.sessionPk) && panesRef.current[i]?.sessionPk === pane.sessionPk) await api.splitViewSetPane(i, null)
+          if (!chats.some(s => s.id === pane.sessionPk) && showing(panesRef.current[i]) === showing(pane)) await api.splitViewSetPane(i, null)
         } catch { /* keep the pane; the next sync checks again */ }
         finally { clearing.current.delete(pane.sessionPk) }
       })()
@@ -135,11 +141,11 @@ export function SplitApp() {
   const [focusedIndex, setFocusedIndex] = useState(0)
   useEffect(() => { if (focusedIndex >= count) setFocusedIndex(0) }, [count, focusedIndex])
   const gridRef = useRef<HTMLDivElement>(null)
-  /** Focuses a pane and puts the cursor in its message box. */
+  /** Focuses a pane and puts the cursor in its message box, or in claude.ai's page. */
   const focusPane = useCallback((index: number): void => {
     setFocusedIndex(index)
     const pane = gridRef.current?.querySelector<HTMLElement>(`[data-pane="${index}"]`)
-    const box = pane?.querySelector<HTMLElement>('.composer textarea')
+    const box = pane?.querySelector<HTMLElement>('.composer textarea, webview')
     box?.focus()
     // A pane with no message box: keys mustn't still go to another pane's chat.
     const at = document.activeElement
@@ -165,14 +171,14 @@ export function SplitApp() {
   const panesRef = useRef(panes)
   panesRef.current = panes
   useEffect(() => api.onOpenChat(pk => {
-    const index = panesRef.current.findIndex(p => p !== null && p.sessionPk === pk)
+    const index = panesRef.current.findIndex(p => isLocalPane(p) && p.sessionPk === pk)
     if (index !== -1) focusPane(index)
   }), [focusPane])
 
   // Main keeps which chats each window shows: notifications, unread and sync presence.
-  const visibleKey = panes.map(p => (p === null ? '' : String(p.sessionPk))).join(',')
+  const visibleKey = panes.map(p => (isLocalPane(p) ? String(p.sessionPk) : '')).join(',')
   useEffect(() => {
-    api.setVisibleChats(panes.flatMap(p => (p === null ? [] : [p.sessionPk])))
+    api.setVisibleChats(panes.flatMap(p => (isLocalPane(p) ? [p.sessionPk] : [])))
   }, [visibleKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Dividers ───────────────────────────────────────────────────────────────
@@ -246,8 +252,8 @@ export function SplitApp() {
   /** A chat this pane navigates to (the chat picker, a fork, a find or pin jump, a new chat).
    *  A project fills one pane at most, so when another pane already shows this project, that
    *  pane is focused and shows the chat instead, and this pane stays as it is. */
-  const showIn = (index: number, pane: NonNullable<SplitPane>): void => {
-    const other = paneShowing(panesRef.current, pane.projectDir, index)
+  const showIn = (index: number, pane: LocalPane): void => {
+    const other = paneShowing(panesRef.current, paneKey(pane), index)
     if (other === -1) { setPane(index, pane); return }
     setPane(other, pane)
     focusPane(other)
@@ -372,27 +378,27 @@ export function SplitApp() {
   const endDrag = useRef<((drop: boolean) => void) | null>(null)
   // The pane being dragged. If main empties, replaces or moves it mid-drag (or the layout
   // changes), the drag is over: its grip may be gone, and with it the grip's listeners.
-  const dragSource = useRef<{ from: number; pk: number } | null>(null)
+  const dragSource = useRef<{ from: number; shows: string | null } | null>(null)
   useEffect(() => () => endDrag.current?.(false), [])
   useEffect(() => {
     const src = dragSource.current
-    if (src !== null && panes[src.from]?.sessionPk !== src.pk) endDrag.current?.(false)
+    if (src !== null && showing(panes[src.from]) !== src.shows) endDrag.current?.(false)
   }, [panes])
   // The moved pane keeps the focus, ring and message box, once main's state has it in its new
   // slot. Before paint, so the old slot doesn't show the ring for a frame. Only the first
   // change after a swap is looked at: a swap that changed nothing leaves nothing behind.
-  const follow = useRef<{ pk: number; at: number } | null>(null)
+  const follow = useRef<{ shows: string | null; at: number } | null>(null)
   useLayoutEffect(() => {
     const f = follow.current
     if (f === null) return
     follow.current = null
-    if (panes[f.at]?.sessionPk === f.pk) focusPane(f.at)
+    if (showing(panes[f.at]) === f.shows) focusPane(f.at)
   }, [panes, focusPane])
   /** One write in main for both slots: two setPane calls would show one project in two panes
    *  for a moment, and main would empty one of them. */
   const swapSlots = (from: number, to: number): void => {
     const moved = panesRef.current[from]
-    follow.current = moved === null || moved === undefined ? null : { pk: moved.sessionPk, at: to }
+    follow.current = moved === null || moved === undefined ? null : { shows: showing(moved), at: to }
     void api.splitViewSwap(from, to).catch(err => { follow.current = null; console.error('Moving the pane failed', err) })
   }
   const paneAt = (x: number, y: number): number | null => {
@@ -448,7 +454,7 @@ export function SplitApp() {
       else if (over !== null && over !== from) swapSlots(from, over)
     }
     endDrag.current = end
-    dragSource.current = { from, pk: source.sessionPk }
+    dragSource.current = { from, shows: showing(source) }
     grip.setPointerCapture(id)
     document.addEventListener('pointermove', onMove)
     document.addEventListener('pointerup', onUp)
@@ -475,7 +481,7 @@ export function SplitApp() {
   const focusedRail = rails.get(focusedIndex)
   const NO_PINS = useMemo(() => new Set<string>(), [])
   const onPin = (uuid: string): void => {
-    if (focusedPane === null) return
+    if (!isLocalPane(focusedPane)) return
     const pk = focusedPane.sessionPk
     void api.pinMessage(pk, uuid).then(ok => {
       if (ok) focusedRail?.refreshPins()
@@ -483,11 +489,26 @@ export function SplitApp() {
     })
   }
   const onUnpin = (uuid: string): void => {
-    if (focusedPane === null) return
+    if (!isLocalPane(focusedPane)) return
     void api.unpinMessage(focusedPane.sessionPk, uuid).then(() => focusedRail?.refreshPins())
   }
 
+  // ── Remote sessions ────────────────────────────────────────────────────────
+  const remoteOn = settings?.remoteChats === true
+  const remote = useRemoteChats(remoteOn)
+  // The order each was first seen in. Their places among the grid's children follow it and never
+  // change: claude.ai's page loads again when it's moved in the document.
+  const remoteOrder = useRef(new Map<string, number>())
+  const orderOf = (pane: RemotePane): number => {
+    const key = paneKey(pane)
+    const known = remoteOrder.current.get(key)
+    if (known !== undefined) return known
+    remoteOrder.current.set(key, remoteOrder.current.size)
+    return remoteOrder.current.size - 1
+  }
+
   const names = panes.map(p => {
+    if (isRemotePane(p)) return remote.chats?.find(c => remoteKey(c.id) === paneKey(p))?.title ?? p.title
     const c = projectOf(p)
     return c === undefined ? null : resolveChannelName(c.meta, c.cwd, c.dirName)
   })
@@ -539,6 +560,20 @@ export function SplitApp() {
                   </button>
                   <DropOverlay label={drop} />
                 </section>
+              )
+            }
+          }
+          if (isRemotePane(pane)) {
+            return {
+              order: [0.5, orderOf(pane)],
+              node: (
+                <RemotePaneView key={paneKey(pane)} index={i} pane={pane} list={remote} settings={settings}
+                  others={shownProjects(panes, i)} dragging={paneDrag?.from === i} dropLabel={drop} focused={i === focusedIndex}
+                  onGripPointerDown={e => startPaneDrag(i, e)} onFocus={() => setFocusedIndex(i)}
+                  onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
+                  onOpenSettings={() => focusMain({ kind: 'settings', section: 'experimental' })}
+                  onShow={next => setPane(i, next)} onReplace={() => onPickSlot(i)}
+                  onClose={button => { rememberClose(i, button); setPane(i, null) }} />
               )
             }
           }
@@ -712,12 +747,7 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" /><path d="M10 2.5v11" stroke="currentColor" /></svg>
         </button>
       )}
-      <button type="button" className="split-pane-btn" title="Replace this pane" aria-label="Replace this pane" onClick={onReplace}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6h9l-2.5-2.5M13 10H4l2.5 2.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      </button>
-      <button type="button" className="split-pane-btn" title="Close pane" aria-label="Close pane" onClick={e => onClose(e.currentTarget)}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeLinecap="round" /></svg>
-      </button>
+      <ReplaceAndClose onReplace={onReplace} onClose={onClose} />
     </div>
   )
 
@@ -739,6 +769,92 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
       <div ref={setRailSlot} className="split-rail-overlay" style={{ top: headHeight }} hidden={!railOpen || !showRail} />
       <div ref={setSideSlot} className="split-side-overlay" style={{ top: headHeight }} />
       <div ref={setDialogSlot} className="split-dialog-host" />
+      <DropOverlay label={dropLabel} />
+    </section>
+  )
+}
+
+/** The last two buttons of every filled pane. */
+function ReplaceAndClose({ onReplace, onClose }: { onReplace: () => void; onClose: (button: HTMLElement) => void }) {
+  return (
+    <>
+      <button type="button" className="split-pane-btn" title="Replace this pane" aria-label="Replace this pane" onClick={onReplace}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6h9l-2.5-2.5M13 10H4l2.5 2.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      <button type="button" className="split-pane-btn" title="Close pane" aria-label="Close pane" onClick={e => onClose(e.currentTarget)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeLinecap="round" /></svg>
+      </button>
+    </>
+  )
+}
+
+/** One slot with a session on another PC: a project pane's header around claude.ai's page. */
+function RemotePaneView({ index, pane, list, settings, others, dragging, dropLabel, focused, onGripPointerDown, onFocus, onFit, onOpenSettings, onShow, onReplace, onClose }: {
+  index: number
+  pane: RemotePane
+  list: RemoteList
+  /** Null until they're known. */
+  settings: AppSettings | null
+  /** What the other panes show (see paneKey). */
+  others: string[]
+  dragging: boolean
+  dropLabel: string | null
+  focused: boolean
+  onGripPointerDown: (e: ReactPointerEvent<HTMLElement>) => void
+  onFocus: () => void
+  onFit: (choice: 'on' | 'off') => void
+  onOpenSettings: () => void
+  onShow: (pane: RemotePane) => void
+  onReplace: () => void
+  onClose: (button: HTMLElement) => void
+}) {
+  const page = useRef<PageHandle | null>(null)
+  const now = list.chats?.find(c => bareRemoteId(c.id) === bareRemoteId(pane.remoteId))
+  const title = now?.title ?? pane.title
+  const place = now?.place ?? ''
+  const name = remoteProject(place)
+  const options = (list.chats ?? []).filter(c => c !== now && c.connected && !others.includes(remoteKey(c.id)))
+  return (
+    <section data-pane={index} style={{ gridArea: `p${index + 1}` }} aria-label={title}
+      className={`split-pane${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}${dropLabel !== null ? ' drop-target' : ''}`}
+      onPointerDownCapture={onFocus} onMouseDownCapture={onFocus}>
+      <main className="main split-pane-main">
+        <header className="chead chead-compact">
+          <div className="chead-compact-start">
+            <div className="split-pane-title">
+              <span className="split-pane-grip" title={`${title}\nOn claude.ai${place !== '' ? ` · ${place}` : ''}\nDrag to move this pane`} onPointerDown={onGripPointerDown}>
+                <ProjectIcon icon={remoteIcon({ title, place })} />
+                <span className="split-pane-name">{name}</span>
+              </span>
+              <select className="chead-select split-chat-select" aria-label="Chat in this pane" value={pane.remoteId}
+                onChange={e => {
+                  const next = options.find(c => c.id === e.target.value)
+                  if (next !== undefined) onShow({ remoteId: next.id, title: next.title })
+                }}>
+                <option value={pane.remoteId}>{title}</option>
+                {options.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+              {list.chats !== null && now?.connected !== true && <span className="nav-sub">Offline</span>}
+            </div>
+          </div>
+          <div className="split-pane-buttons">
+            <button type="button" className="split-pane-btn" title="Reload the page" aria-label="Reload the page" onClick={() => page.current?.reload()}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <ReplaceAndClose onReplace={onReplace} onClose={onClose} />
+          </div>
+        </header>
+        {settings === null ? null : settings.remoteChats
+          ? <RemotePage ref={page} id={pane.remoteId} fit={settings.remotePage} onFit={onFit} takeFocus={focused} />
+          : (
+            <div className="remote-failed">
+              <div>
+                <p>Remote Sessions are turned off.</p>
+                <button type="button" className="btn-primary remote-btn" onClick={onOpenSettings}>Open Settings</button>
+              </div>
+            </div>
+          )}
+      </main>
       <DropOverlay label={dropLabel} />
     </section>
   )

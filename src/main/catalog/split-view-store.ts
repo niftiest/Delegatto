@@ -1,5 +1,5 @@
 import type { Catalog } from './db'
-import { coerceSplitState, type SplitPane, type SplitState } from '../../shared/split-view'
+import { coerceRemotePane, coerceSplitState, isRemotePane, type SplitPane, type SplitState } from '../../shared/split-view'
 
 const STORE_KEY = 'splitView'
 
@@ -26,7 +26,7 @@ export function withPaneProjects(db: Catalog, panes: readonly unknown[]): SplitP
   return panes.map(pane => {
     if (typeof pane !== 'object' || pane === null) return null
     const pk = (pane as { sessionPk?: unknown }).sessionPk
-    if (typeof pk !== 'number') return null
+    if (typeof pk !== 'number') return coerceRemotePane(pane)
     const row = q.get(pk) as { dirName: string } | undefined
     return row === undefined ? null : { sessionPk: pk, projectDir: row.dirName }
   })
@@ -41,6 +41,7 @@ export function splitPaneNames(db: Catalog, panes: SplitPane[]): (string | null)
     WHERE s.id = ?`)
   return panes.map(pane => {
     if (pane === null) return null
+    if (isRemotePane(pane)) return pane.title
     const row = q.get(pane.sessionPk) as { dirName: string; cwd: string | null; friendly: string | null } | undefined
     if (row === undefined) return null
     return row.friendly ?? (row.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? row.dirName)

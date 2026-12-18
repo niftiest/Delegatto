@@ -163,6 +163,7 @@ function createWindow(): void {
     load: loadRenderer,
     ...(icon !== undefined ? { icon } : {}),
     onCreated: split => {
+      guardClaudeWeb(split, () => getSettings(db).remoteChats)
       const stopTextMenu = registerTextMenu(split)
       split.on('closed', stopTextMenu)
       // It may load after the last change, so it starts from what every window shows now.

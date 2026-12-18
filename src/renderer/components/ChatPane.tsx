@@ -1269,7 +1269,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const headerTools = (
     <>
       <ProjectSearchBox ref={findInputRef} value={findQuery} onChange={setFindQuery} />
-      {!split && <SplitLauncher session={session} project={project} channels={channels} settings={settings} />}
+      {!split && <SplitLauncher first={{ sessionPk: session.id, projectDir: project.dirName }} channels={channels} settings={settings} />}
       {!archived && (
         <OpenInTerminalButton running={running} onOpen={() => openChatInTerminal()} />
       )}

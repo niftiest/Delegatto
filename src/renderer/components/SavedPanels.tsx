@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../api'
 import type { ChannelRow } from '../../shared/types'
-import { savedPanelFor, type SavedPanel } from '../../shared/split-view'
+import { isRemotePane, panelUsable, savedPanelFor, type SavedPanel } from '../../shared/split-view'
+import { bareRemoteId } from '../../shared/remote-chats'
 import { clampMenuPosition, resolveChannelName } from '../lib'
 import { useSectionCollapsed } from '../section-collapse'
 import { askInApp } from './AppDialog'
 import { LayoutGlyph } from './LayoutMenu'
+import { useRemoteOnline, type RemoteList } from './RemoteChats'
 import { useSplitState } from './SplitLauncher'
 
 const failed = (err: unknown): void => console.error('Changing the saved panels failed', err)
@@ -109,15 +111,18 @@ function PanelMenu({ panel, x, y, onClose }: { panel: SavedPanel; x: number; y: 
   )
 }
 
-/** The saved panels, at the top of the chat list once there are any. */
-export function SavedPanels({ channels }: { channels: ChannelRow[] }) {
-  const panels = useSavedPanels() ?? []
+/** The saved panels, at the top of the chat list once there are any. One with a remote session
+ *  that can't be reached now is left out until it can. */
+export function SavedPanels({ channels, remote = null }: { channels: ChannelRow[]; remote?: RemoteList | null }) {
+  const online = useRemoteOnline(remote)
+  const panels = (useSavedPanels() ?? []).filter(p => panelUsable(p, online))
   const split = useSplitState()
   const [collapsed, setCollapsed] = useSectionCollapsed('panels')
   const [menu, setMenu] = useState<{ panel: SavedPanel; x: number; y: number } | null>(null)
   if (panels.length === 0) return null
   const open = split !== null && split.open ? savedPanelFor(panels, split) : null
   const names = (panel: SavedPanel): string => panel.panes.map(p => {
+    if (isRemotePane(p)) return remote?.chats?.find(c => bareRemoteId(c.id) === bareRemoteId(p.remoteId))?.title ?? p.title
     const c = channels.find(x => x.dirName === p.projectDir)
     return c === undefined ? 'Deleted project' : resolveChannelName(c.meta, c.cwd, c.dirName)
   }).join(', ')

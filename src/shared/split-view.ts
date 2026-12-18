@@ -2,6 +2,8 @@
 // placed, how divider positions are kept within sane limits, and how the
 // saved state is read back. Pure, so the main process and the renderer share it.
 
+import { bareRemoteId } from './remote-chats'
+
 export type SplitLayout = 'single' | 'halves' | 'wide-narrow' | 'thirds' | 'one-two' | 'grid'
 
 /** In the order the layout menu shows them. */
@@ -19,7 +21,14 @@ export const MIN_SINGLE_WIDTH = 300
  *  the right of `col`. States saved before thirds existed have no `col2`, which is fine. */
 export type SplitRatios = { col: number; row: number; col2?: number }
 
-export type SplitPane = { sessionPk: number; projectDir: string } | null
+/** A project's chat on this PC. */
+export type LocalPane = { sessionPk: number; projectDir: string }
+/** A chat on another PC, shown as claude.ai's page. Its title is as last seen. */
+export type RemotePane = { remoteId: string; title: string }
+export type SplitPane = LocalPane | RemotePane | null
+
+export const isRemotePane = (p: SplitPane | undefined): p is RemotePane => p !== null && p !== undefined && 'remoteId' in p
+export const isLocalPane = (p: SplitPane | undefined): p is LocalPane => p !== null && p !== undefined && 'sessionPk' in p
 
 export type SplitBounds = { x: number; y: number; width: number; height: number }
 
@@ -118,6 +127,26 @@ export function sameProjectDir(a: string, b: string): boolean {
   return clean(a) === clean(b)
 }
 
+/** What a pane shows, for telling panes apart: one pane at most has each. A project's folder,
+ *  or a remote session, which no folder's name can look like. */
+export function paneKey(pane: NonNullable<SplitPane>): string {
+  return isRemotePane(pane) ? remoteKey(pane.remoteId) : pane.projectDir
+}
+export const remoteKey = (id: string): string => `remote:${bareRemoteId(id)}`
+const sameKey = (a: string, b: string): boolean => (a.startsWith('remote:') || b.startsWith('remote:') ? a === b : sameProjectDir(a, b))
+
+/** Reads a pane for a session on another PC; null when it isn't one. */
+export function coerceRemotePane(x: unknown): RemotePane | null {
+  if (!isObj(x) || typeof x.remoteId !== 'string' || !/^(?:(?:session|cse)_)?[A-Za-z0-9]+$/.test(x.remoteId)) return null
+  return { remoteId: x.remoteId, title: (typeof x.title === 'string' ? x.title.trim().slice(0, 200) : '') || 'Untitled chat' }
+}
+
+/** Whether a saved panel can be opened as it was: every remote session in it is in `online`
+ *  (ids without their prefix), which is null while none can be reached. */
+export function panelUsable(panel: SavedPanel, online: ReadonlySet<string> | null): boolean {
+  return panel.panes.every(p => !isRemotePane(p) || online?.has(bareRemoteId(p.remoteId)) === true)
+}
+
 /** How many filled panes a change to `to` has no room for. Empty slots go first, so this is
  *  above zero only when the filled panes alone are more than the layout holds. */
 export function panesToClose(panes: SplitPane[], to: SplitLayout): number {
@@ -156,14 +185,14 @@ export function swapPanes(panes: readonly SplitPane[], a: number, b: number): Sp
   return next
 }
 
-/** The project folders the filled panes show, leaving out pane `except` (one being replaced). */
+/** What the filled panes show (see paneKey), leaving out pane `except` (one being replaced). */
 export function shownProjects(panes: SplitPane[], except?: number): string[] {
-  return panes.flatMap((p, i) => (p === null || i === except ? [] : [p.projectDir]))
+  return panes.flatMap((p, i) => (p === null || i === except ? [] : [paneKey(p)]))
 }
 
-/** Which pane other than `except` shows this project, or -1. */
-export function paneShowing(panes: SplitPane[], projectDir: string, except: number): number {
-  return panes.findIndex((p, i) => i !== except && p !== null && sameProjectDir(p.projectDir, projectDir))
+/** Which pane other than `except` shows this, or -1. */
+export function paneShowing(panes: SplitPane[], key: string, except: number): number {
+  return panes.findIndex((p, i) => i !== except && p !== null && sameKey(paneKey(p), key))
 }
 
 export function gridTemplate(layout: SplitLayout, ratios: SplitRatios): { columns: string; rows: string; areas: string[] } {
@@ -182,7 +211,7 @@ export function gridTemplate(layout: SplitLayout, ratios: SplitRatios): { column
 /** The saved panel with this layout and these projects in this order, or null. */
 export function savedPanelFor(panels: readonly SavedPanel[], shown: { layout: SplitLayout; panes: readonly SplitPane[] }): SavedPanel | null {
   return panels.find(p => p.layout === shown.layout && p.panes.length === shown.panes.length
-    && p.panes.every((pane, i) => { const s = shown.panes[i]; return s !== null && s !== undefined && sameProjectDir(pane.projectDir, s.projectDir) })) ?? null
+    && p.panes.every((pane, i) => { const s = shown.panes[i]; return s !== null && s !== undefined && sameKey(paneKey(pane), paneKey(s)) })) ?? null
 }
 
 const isRatio = (x: unknown): x is number => typeof x === 'number' && x > 0 && x < 1
@@ -202,7 +231,7 @@ export function coerceSavedPanels(raw: unknown): SavedPanel[] {
   return raw.flatMap((p: unknown): SavedPanel[] => {
     if (!isObj(p) || typeof p.id !== 'number' || typeof p.name !== 'string' || !Array.isArray(p.panes)) return []
     const layout = SPLIT_LAYOUTS.find(l => l === p.layout)
-    const panes = p.panes.flatMap((x: unknown) => isObj(x) && typeof x.sessionPk === 'number' && typeof x.projectDir === 'string' ? [{ sessionPk: x.sessionPk, projectDir: x.projectDir }] : [])
+    const panes = p.panes.flatMap((x: unknown): NonNullable<SplitPane>[] => isObj(x) && typeof x.sessionPk === 'number' && typeof x.projectDir === 'string' ? [{ sessionPk: x.sessionPk, projectDir: x.projectDir }] : [coerceRemotePane(x)].filter(r => r !== null))
     if (layout === undefined || panes.length !== paneCount(layout)) return []
     const ratios = coerceRatios(layout, p.ratios)
     return [{ id: p.id, name: p.name, layout, panes, ...(ratios === null ? {} : { ratios }) }]
@@ -228,9 +257,9 @@ export function coerceSplitState(raw: unknown, chatExists: (pk: number) => boole
   const panes: SplitPane[] = []
   for (let i = 0; i < paneCount(layout); i++) {
     const p = given[i]
-    const ok = isObj(p) && typeof p.sessionPk === 'number' && typeof p.projectDir === 'string' && chatExists(p.sessionPk)
-      && !panes.some(q => q !== null && sameProjectDir(q.projectDir, p.projectDir as string))
-    panes.push(ok ? { sessionPk: p.sessionPk as number, projectDir: p.projectDir as string } : null)
+    const pane: SplitPane = isObj(p) && typeof p.sessionPk === 'number' && typeof p.projectDir === 'string' && chatExists(p.sessionPk)
+      ? { sessionPk: p.sessionPk, projectDir: p.projectDir } : coerceRemotePane(p)
+    panes.push(pane !== null && paneShowing(panes, paneKey(pane), -1) === -1 ? pane : null)
   }
 
   const b = raw.bounds

@@ -159,7 +159,9 @@ export function registerSplitWindow(db: Catalog, hub: WindowHub, opts: SplitWind
       webPreferences: {
         preload: opts.preload,
         contextIsolation: true,
-        nodeIntegration: false
+        nodeIntegration: false,
+        // For claude.ai's page only (see guardClaudeWeb).
+        webviewTag: true
       }
     })
     // Made on a monitor whose scaling differs from the main one, a window comes out scaled

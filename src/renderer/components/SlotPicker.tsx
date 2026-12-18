@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom'
 import { api } from '../api'
 import type { ChannelRow } from '../../shared/types'
 import type { ChannelGroup, AppSettings } from '../../shared/shell-types'
-import { paneCount, type SplitLayout, type SplitPane } from '../../shared/split-view'
+import { bareRemoteId, type RemoteChat } from '../../shared/remote-chats'
+import { paneCount, paneKey, remoteKey, type SplitLayout, type SplitPane } from '../../shared/split-view'
 import { resolveChannelIcon, resolveChannelName, type ResolvedIcon } from '../lib'
 import { pickerEmptyText, pickerSections } from '../project-picker'
 import { findCreated, startChatIn } from '../start-chat'
 import { LayoutGlyph } from './LayoutMenu'
+import { remoteIcon, useRemoteChats } from './RemoteChats'
 
 export function ProjectIcon({ icon }: { icon: ResolvedIcon }) {
   const style: React.CSSProperties = icon.kind === 'initials' || icon.kind === 'color' ? { background: icon.color } : {}
@@ -18,7 +20,7 @@ export function ProjectIcon({ icon }: { icon: ResolvedIcon }) {
   )
 }
 
-/** Asks for a project for each slot from `startIndex`, `count` slots in all. Each project
+/** Asks for a project or a remote session for each slot from `startIndex`, `count` slots in all. Each project
  *  opens its most recent chat; one with no chats gets a new chat. Projects in `exclude`
  *  (shown in other panes) and those picked earlier in this run aren't offered. */
 const NO_DIRS: string[] = []
@@ -28,7 +30,7 @@ export function SlotPicker({ layout, startIndex, count, channels, exclude = NO_D
   startIndex: number
   count: number
   channels: ChannelRow[]
-  /** Project folders (dirName) already shown in another pane. */
+  /** What the other panes already show (see paneKey). */
   exclude?: string[]
   /** The New chat defaults, for a project with no chats. */
   settings: AppSettings | null
@@ -77,9 +79,16 @@ export function SlotPicker({ layout, startIndex, count, channels, exclude = NO_D
 
   useEffect(() => { void api.listGroups().then(setGroups).catch(() => {}) }, [])
 
-  const taken = useMemo(() => [...exclude, ...deferredDirs, ...picked.flatMap(p => (p === null ? [] : [p.projectDir]))], [exclude, deferredDirs, picked])
+  const taken = useMemo(() => [...exclude, ...deferredDirs, ...picked.flatMap(p => (p === null ? [] : [paneKey(p)]))], [exclude, deferredDirs, picked])
   const sections = useMemo(() => pickerSections(channels, groups, query, taken), [channels, groups, query, taken])
-  const rows = useMemo(() => sections.flatMap(s => s.channels), [sections])
+  const remoteOn = settings?.remoteChats === true
+  const remote = useRemoteChats(remoteOn, true)
+  const remoteRows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return (remote.error === null ? remote.chats ?? [] : []).filter(c => c.connected && !taken.includes(remoteKey(c.id))
+      && (c.title.toLowerCase().includes(q) || c.place.toLowerCase().includes(q)))
+  }, [remote.chats, remote.error, query, taken])
+  const rows = useMemo<Array<ChannelRow | RemoteChat>>(() => [...remoteRows, ...sections.flatMap(s => s.channels)], [remoteRows, sections])
 
   useEffect(() => { setActive(0) }, [query, step])
   useEffect(() => { inputRef.current?.focus() }, [step])
@@ -109,8 +118,9 @@ export function SlotPicker({ layout, startIndex, count, channels, exclude = NO_D
 
   // Each await is checked: after Cancel, Esc or closing, nothing more happens. A chat
   // already created by then stays, in the chat list.
-  const choose = async (project: ChannelRow): Promise<void> => {
+  const choose = async (project: ChannelRow | RemoteChat): Promise<void> => {
     if (busy || stopped.current) return
+    if ('connected' in project) { advance({ remoteId: project.id, title: project.title }); return }
     setBusy(true)
     setError(null)
     try {
@@ -173,35 +183,45 @@ export function SlotPicker({ layout, startIndex, count, channels, exclude = NO_D
   }
 
   let index = 0
+  const row = (target: ChannelRow | RemoteChat, key: string, icon: ResolvedIcon, name: string, path: string | null) => {
+    const i = index++
+    return (
+      <button key={key} type="button" role="option" aria-selected={i === active} tabIndex={-1}
+        className={`slot-picker-row${i === active ? ' active' : ''}`} disabled={busy}
+        onMouseMove={e => hover(i, e)} onClick={() => void choose(target)}>
+        <ProjectIcon icon={icon} />
+        <span className="slot-picker-name">{name}</span>
+        {path !== null && path !== '' && <span className="slot-picker-path">{path}</span>}
+      </button>
+    )
+  }
+  const what = remoteOn ? 'a project or remote session' : 'a project'
   return createPortal(
     <div className="modal-overlay slot-picker-overlay" role="presentation">
-      <div className="modal slot-picker" role="dialog" aria-modal="true" aria-label={`Pick a project for pane ${slot + 1}`}>
+      <div className="modal slot-picker" role="dialog" aria-modal="true" aria-label={`Pick ${what} for pane ${slot + 1}`}>
         <div className="slot-picker-head">
           <LayoutGlyph layout={layout} highlight={slot} className="slot-picker-thumb" />
           <div className="slot-picker-heading">
-            <h2 className="modal-title">Pick a project</h2>
+            <h2 className="modal-title">Pick {what}</h2>
             <div className="slot-picker-step">Pane {slot + 1} of {paneCount(layout)}</div>
           </div>
         </div>
-        <input ref={inputRef} type="search" className="field-input slot-picker-search" placeholder="Search projects" aria-label="Search projects"
+        <input ref={inputRef} type="search" className="field-input slot-picker-search" placeholder={remoteOn ? 'Search projects and remote sessions' : 'Search projects'} aria-label={remoteOn ? 'Search projects and remote sessions' : 'Search projects'}
           value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown} />
-        <div className="slot-picker-list" ref={listRef} role="listbox" aria-label="Projects" aria-busy={busy}>
+        <div className="slot-picker-list" ref={listRef} role="listbox" aria-label={remoteOn ? 'Projects and remote sessions' : 'Projects'} aria-busy={busy}>
           {rows.length === 0 && <div className="slot-picker-empty">{pickerEmptyText(channels.length, query)}</div>}
+          {remoteRows.length > 0 && (
+            <div className="slot-picker-section">
+              <div className="slot-picker-section-title">Remote Sessions</div>
+              {remoteRows.map(c => row(c, bareRemoteId(c.id), remoteIcon(c), c.title, c.place))}
+            </div>
+          )}
           {sections.map(section => (
             <div key={section.title} className="slot-picker-section">
               <div className="slot-picker-section-title">{section.title}</div>
               {section.channels.map(c => {
-                const i = index++
                 const name = resolveChannelName(c.meta, c.cwd, c.dirName)
-                return (
-                  <button key={c.id} type="button" role="option" aria-selected={i === active} tabIndex={-1}
-                    className={`slot-picker-row${i === active ? ' active' : ''}`} disabled={busy}
-                    onMouseMove={e => hover(i, e)} onClick={() => void choose(c)}>
-                    <ProjectIcon icon={resolveChannelIcon(c.meta, name)} />
-                    <span className="slot-picker-name">{name}</span>
-                    {c.cwd !== null && <span className="slot-picker-path">{c.cwd}</span>}
-                  </button>
-                )
+                return row(c, String(c.id), resolveChannelIcon(c.meta, name), name, c.cwd)
               })}
             </div>
           ))}

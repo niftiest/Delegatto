@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, useMemo, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { api } from '../api'
-import { CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { bareRemoteId, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
 import { FIT_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../shared/claude-page-fit'
 import type { AppSettings } from '../../shared/shell-types'
+import { resolveIconValue, type ResolvedIcon } from '../lib'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -78,10 +79,13 @@ export interface RemoteList {
   refresh: () => void
 }
 
+/** The last answer any list in this window had, so a list opened later can start with it. */
+let lastSeen: RemoteChat[] | null = null
+
 /** Remote Control chats on other PCs, asked for again when the window comes to the front and
- *  every 30 seconds while it's there. */
-export function useRemoteChats(enabled: boolean): RemoteList {
-  const [chats, setChats] = useState<RemoteChat[] | null>(null)
+ *  every 30 seconds while it's there. `fromLast` starts with what another list here last saw. */
+export function useRemoteChats(enabled: boolean, fromLast = false): RemoteList {
+  const [chats, setChats] = useState<RemoteChat[] | null>(() => (enabled && fromLast ? lastSeen : null))
   const [error, setError] = useState<string | null>(null)
   const [looking, setLooking] = useState(false)
   const asked = useRef(0)
@@ -92,6 +96,7 @@ export function useRemoteChats(enabled: boolean): RemoteList {
     void api.remoteChats().then(r => {
       if (!r.ok) { failed(r.error); return }
       if (turn !== asked.current) return
+      lastSeen = r.value
       setChats(r.value); setError(null)
     }).catch((err: unknown) => failed(err instanceof Error ? err.message : String(err)))
       .finally(() => {
@@ -178,17 +183,51 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
 
 /** Whether claude.ai's page was signed in when last seen. */
 const SIGNED_IN = 'cc.claudeWeb.signedIn'
-const rememberSignedIn = (yes: boolean): void => window.localStorage.setItem(SIGNED_IN, yes ? '1' : '0')
+/** Its pages that were asking to sign in again when last looked at, by address. */
+const ASKING = 'cc.claudeWeb.asking'
+const WEB_STATE = 'delegatto:claude-web'
+function remember(key: string, value: string): void {
+  if (window.localStorage.getItem(key) === value) return
+  window.localStorage.setItem(key, value)
+  window.dispatchEvent(new Event(WEB_STATE))
+}
+const rememberSignedIn = (yes: boolean): void => {
+  if (yes && !signedInNow()) forgetAsking()
+  remember(SIGNED_IN, yes ? '1' : '0')
+}
+const askingPages = (): string[] => (window.localStorage.getItem(ASKING) ?? '').split(' ').filter(u => u !== '')
+const rememberAsking = (url: string, yes: boolean): void => remember(ASKING, [...askingPages().filter(u => u !== url), ...(yes ? [url] : [])].join(' '))
+/** After a sign-in, and once Delegatto may no longer look. */
+export const forgetAsking = (): void => { if (askingPages().length > 0) remember(ASKING, '') }
+// The other window's changes come as storage events.
+const watchWeb = (w: () => void): (() => void) => {
+  window.addEventListener(WEB_STATE, w); window.addEventListener('storage', w)
+  return () => { window.removeEventListener(WEB_STATE, w); window.removeEventListener('storage', w) }
+}
+const signedInNow = (): boolean => window.localStorage.getItem(SIGNED_IN) === '1'
+const webReady = (): boolean => signedInNow() && askingPages().length === 0
+
+/** The sessions that can be opened now, by id without its prefix. Null when none can be known
+ *  to: the feature is off, the list couldn't be read, or claude.ai needs a sign-in. */
+export function useRemoteOnline(list: RemoteList | null): ReadonlySet<string> | null {
+  const ready = useSyncExternalStore(watchWeb, webReady)
+  const chats = list !== null && list.error === null && ready ? list.chats : null
+  return useMemo(() => (chats === null ? null : new Set(chats.filter(c => c.connected).map(c => bareRemoteId(c.id)))), [chats])
+}
+
+/** The project it's in, or claude.ai. */
+export const remoteProject = (place: string): string => place.split(' · ')[0] || 'claude.ai'
+export const remoteIcon = (chat: { title: string; place: string }): ResolvedIcon => resolveIconValue({ kind: 'initials' }, chat.place === '' ? chat.title : remoteProject(chat.place))
 
 /** Settings: what was found or why not, and the page's own sign-in. */
 export function RemoteChatsSettings() {
   const list = useRemoteChats(true)
   const [note, setNote] = useState<string | null>(null)
-  const [signedIn, setSignedIn] = useState(() => window.localStorage.getItem(SIGNED_IN) === '1')
+  const signedIn = useSyncExternalStore(watchWeb, signedInNow)
   const [signingIn, setSigningIn] = useState(false)
   const signOut = (): void => {
     setNote(null)
-    void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
+    void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
   }
   const online = list.chats?.filter(c => c.connected).length ?? 0
   const found = list.looking || list.chats === null ? 'Looking for chats…' : online === 0 ? 'Found none online. Type /rc in a chat on another PC to add it.' : `Found ${online} online. They're under Remote Sessions in the project list.`
@@ -208,7 +247,7 @@ export function RemoteChatsSettings() {
       </div>
       {signingIn && (
         <SignInDialog onClose={() => setSigningIn(false)}
-          onDone={() => { setSigningIn(false); setSignedIn(true); setNote('Signed in.'); lookAgain() }} />
+          onDone={() => { setSigningIn(false); rememberSignedIn(true); setNote('Signed in.'); lookAgain() }} />
       )}
     </>
   )
@@ -266,15 +305,17 @@ interface WebView extends HTMLElement {
   removeInsertedCSS: (key: string) => Promise<void>
   executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>
 }
-interface PageHandle { reload: () => void; loading: () => boolean }
+export interface PageHandle { reload: () => void; loading: () => boolean }
 const NOTICE_EVERY_MS = 2000
 
 /** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address unless the
  *  user allowed more: `hideParts` and `watchNotice`. */
-function ClaudePage({ url, hideParts = false, watchNotice = false, onSignedIn, ref }: {
+function ClaudePage({ url, hideParts = false, watchNotice = false, takeFocus = true, onSignedIn, ref }: {
   url: string
   hideParts?: boolean
   watchNotice?: boolean
+  /** The reminder may take the cursor. Not from another pane being typed in. */
+  takeFocus?: boolean
   /** Each time it moves: signed in, signed out, or null for a page that doesn't say. */
   onSignedIn?: (yes: boolean | null) => void
   ref?: Ref<PageHandle>
@@ -294,10 +335,10 @@ function ClaudePage({ url, hideParts = false, watchNotice = false, onSignedIn, r
     const el = view.current
     if (el === null || !watchNotice || loads === 0) { setNotice('none'); return }
     const timer = setInterval(() => {
-      void el.executeJavaScript(NOTICE_SHOWN).then(yes => setNotice(was => (yes !== true ? 'none' : was === 'answered' ? was : 'shown'))).catch(() => { /* Between pages. */ })
+      void el.executeJavaScript(NOTICE_SHOWN).then(yes => { rememberAsking(url, yes === true); setNotice(was => (yes !== true ? 'none' : was === 'answered' ? was : 'shown')) }).catch(() => { /* Between pages. */ })
     }, NOTICE_EVERY_MS)
     return () => clearInterval(timer)
-  }, [watchNotice, loads])
+  }, [watchNotice, loads, url])
   const told = useRef(onSignedIn)
   told.current = onSignedIn
   useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true }), [])
@@ -340,7 +381,7 @@ function ClaudePage({ url, hideParts = false, watchNotice = false, onSignedIn, r
             <p className="settings-hint">Until you do, Claude may not get the messages you send from this PC.</p>
             <div className="modal-actions">
               <button type="button" className="btn-secondary" onClick={() => setNotice('answered')}>Not now</button>
-              <button type="button" className="btn-primary" autoFocus onClick={() => { setNotice('answered'); void view.current?.executeJavaScript(PRESS_NOTICE, true).catch(() => { /* Its own button is still there. */ }) }}>Sign in</button>
+              <button type="button" className="btn-primary" autoFocus={takeFocus} onClick={() => { setNotice('answered'); void view.current?.executeJavaScript(PRESS_NOTICE, true).catch(() => { /* Its own button is still there. */ }) }}>Sign in</button>
             </div>
           </div>
         </div>
@@ -370,32 +411,18 @@ export function useRemotePages(enabled: boolean): { pages: RemoteChat[]; open: (
   return { pages, open, close }
 }
 
-/** Claude.ai's page for a chat, in the chat area. */
-export function RemoteChatView({ chat, away, copy, fit, onFit, onOpenCopy, onClose }: {
-  chat: RemoteChat
-  /** Loaded, but something else is in the chat area. */
-  away: boolean
+/** The question about adjusting the page while it's unanswered, then the page. */
+export function RemotePage({ id, fit, onFit, shown = true, takeFocus, ref }: {
+  id: string
   /** Whether Delegatto may adjust the page. */
   fit: AppSettings['remotePage']
   onFit: (choice: 'on' | 'off') => void
-  /** This PC's copy, once the chat has gone offline. */
-  copy: LocalCopy | null
-  onOpenCopy: (copy: LocalCopy) => void
-  onClose: () => void
+  shown?: boolean
+  takeFocus?: boolean
+  ref?: Ref<PageHandle>
 }) {
-  const page = useRef<PageHandle | null>(null)
-  const url = remoteChatUrl(chat.id)
   return (
-    <section className={`remote-view${away ? ' away' : ''}`} aria-label={chat.title} aria-hidden={away}>
-      <header className="chead">
-        <div className="chead-main">
-          <div className="chead-title-row"><h1>{chat.title}</h1></div>
-          <div className="path">On claude.ai{chat.place !== '' ? ` · ${chat.place}` : ''}</div>
-        </div>
-        {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
-        <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
-        <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
-      </header>
+    <>
       {fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
           <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and title, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
@@ -404,7 +431,39 @@ export function RemoteChatView({ chat, away, copy, fit, onFit, onOpenCopy, onClo
         </div>
       )}
       {/* Claude.ai's home page keeps its sidebar: there, it's the only list of chats. */}
-      <ClaudePage ref={page} url={url} hideParts={fit === 'on' && chat.id !== ''} watchNotice={fit === 'on' && !away} />
+      <ClaudePage ref={ref} url={remoteChatUrl(id)} hideParts={fit === 'on' && id !== ''} watchNotice={fit === 'on' && shown} takeFocus={takeFocus} />
+    </>
+  )
+}
+
+/** Claude.ai's page for a chat, in the chat area. */
+export function RemoteChatView({ chat, away, copy, tools, fit, onFit, onOpenCopy, onClose }: {
+  chat: RemoteChat
+  /** Loaded, but something else is in the chat area. */
+  away: boolean
+  /** More for its header. */
+  tools?: ReactNode
+  fit: AppSettings['remotePage']
+  onFit: (choice: 'on' | 'off') => void
+  /** This PC's copy, once the chat has gone offline. */
+  copy: LocalCopy | null
+  onOpenCopy: (copy: LocalCopy) => void
+  onClose: () => void
+}) {
+  const page = useRef<PageHandle | null>(null)
+  return (
+    <section className={`remote-view${away ? ' away' : ''}`} aria-label={chat.title} aria-hidden={away}>
+      <header className="chead">
+        <div className="chead-main">
+          <div className="chead-title-row"><h1>{chat.title}</h1></div>
+          <div className="path">On claude.ai{chat.place !== '' ? ` · ${chat.place}` : ''}</div>
+        </div>
+        {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
+        {tools}
+        <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
+        <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
+      </header>
+      <RemotePage ref={page} id={chat.id} fit={fit} onFit={onFit} shown={!away} />
     </section>
   )
 }

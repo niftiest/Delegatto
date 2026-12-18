@@ -2,7 +2,7 @@
 // them and tests can run them. The windows do the asking and the saving.
 import type { ChannelRow } from '../shared/types'
 import type { AppDialogRequest } from '../shared/app-dialog'
-import { paneShowing, panesToClose, rearrange, shownProjects, type SplitLayout, type SplitPane, type SplitState } from '../shared/split-view'
+import { isRemotePane, paneKey, paneShowing, panesToClose, rearrange, shownProjects, type SplitLayout, type SplitPane, type SplitState } from '../shared/split-view'
 import { resolveChannelName } from './lib'
 
 /** Asks a question with options to pick, and resolves to the button pressed and the picks. */
@@ -12,6 +12,7 @@ export type AskChoice = (request: Omit<AppDialogRequest, 'id'>) => Promise<{ but
 export type PickRun = { layout: SplitLayout; startIndex: number; count: number; exclude: string[]; done(picked: SplitPane[]): void }
 
 const paneName = (p: NonNullable<SplitPane>, channels: ChannelRow[]): string => {
+  if (isRemotePane(p)) return p.title
   const c = channels.find(ch => ch.dirName === p.projectDir)
   return c === undefined ? p.projectDir : resolveChannelName(c.meta, c.cwd, c.dirName)
 }
@@ -59,13 +60,13 @@ export function newSlotsRun(before: number, panes: SplitPane[], layout: SplitLay
 
 /** The latest panes in the new layout, with the picks in the added slots from `before`. A
  *  pick goes only into a slot still empty, and not when another pane has since come to show
- *  its project. */
+ *  the same thing. */
 export function applyPicks(latest: SplitPane[], to: SplitLayout, before: number, picked: SplitPane[]): SplitPane[] {
   const panes = rearrange(latest, to).panes
   picked.forEach((pick, k) => {
     const i = before + k
     if (pick === null || i >= panes.length || panes[i] !== null) return
-    if (paneShowing(panes, pick.projectDir, i) !== -1) return
+    if (paneShowing(panes, paneKey(pick), i) !== -1) return
     panes[i] = pick
   })
   return panes
