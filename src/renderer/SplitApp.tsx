@@ -3,7 +3,7 @@ import { api } from './api'
 import type { ChannelRow, SessionSummary } from '../shared/types'
 import type { MainAction } from '../shared/ipc'
 import {
-  clampRatios, defaultRatios, focusShortcut, gridTemplate, layoutRows, nudgeRatios, paneCount, paneShowing, shownProjects, shrinkLayout, splitTitle, withoutSlot,
+  clampRatios, defaultRatios, focusShortcut, gridTemplate, layoutRows, nudgeRatios, paneCount, paneShowing, savedPanelFor, shownProjects, shrinkLayout, splitTitle, withoutSlot,
   type SplitLayout, type SplitPane, type SplitRatios, type SplitState
 } from '../shared/split-view'
 import { useAppData } from './app-data'
@@ -17,6 +17,7 @@ import { useSyncChat } from './components/SyncChat'
 import { Resizer } from './components/Resizer'
 import { TextMenuHost } from './components/TextMenu'
 import { LayoutMenu } from './components/LayoutMenu'
+import { SavePanel, useSavedPanels } from './components/SavedPanels'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
 import { askChoiceInApp } from './components/AppDialog'
@@ -490,6 +491,10 @@ export function SplitApp() {
     const c = projectOf(p)
     return c === undefined ? null : resolveChannelName(c.meta, c.cwd, c.dirName)
   })
+  // Until the saved panels are known, and while a slot is empty, there's nothing to say.
+  const savedPanels = useSavedPanels()
+  const savedPanel = savedPanels === null ? null : savedPanelFor(savedPanels, { layout, panes })
+  const canSave = split !== null && savedPanels !== null && savedPanel === null && names.every(n => n !== null)
   const twoRows = layoutRows(layout) > 1
 
   return (
@@ -498,6 +503,8 @@ export function SplitApp() {
       {chatScaleNote !== null && <div className="chat-scale-note" role="status">{chatScaleNote}%</div>}
       <div className="split-strip">
         <LayoutMenu look="strip" current={split === null ? null : layout} onPick={to => void onLayoutPick(to).catch(pickFailed)} />
+        {canSave && <SavePanel suggested={names.join(', ')} />}
+        {savedPanel !== null && <div className="split-strip-panel" title="This panel is saved">{savedPanel.name}</div>}
         <div className="split-strip-title">{splitTitle(names)}</div>
         <StripUsage usage={data.planUsage} />
       </div>

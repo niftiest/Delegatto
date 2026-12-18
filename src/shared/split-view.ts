@@ -33,6 +33,10 @@ export type SplitState = {
   open: boolean
 }
 
+/** A split window setup kept under a name. The projects and layout make it that panel; the
+ *  chats and dividers follow what was last used in it. */
+export type SavedPanel = { id: number; name: string; layout: SplitLayout; panes: NonNullable<SplitPane>[]; ratios?: SplitRatios }
+
 const PANES: Record<SplitLayout, 1 | 2 | 3 | 4> = { single: 1, halves: 2, 'wide-narrow': 2, thirds: 3, 'one-two': 3, grid: 4 }
 
 export function paneCount(layout: SplitLayout): 1 | 2 | 3 | 4 {
@@ -175,8 +179,35 @@ export function gridTemplate(layout: SplitLayout, ratios: SplitRatios): { column
   return { columns, rows, areas: layout === 'one-two' ? ['"p1 p2"', '"p1 p3"'] : ['"p1 p2"', '"p3 p4"'] }
 }
 
+/** The saved panel with this layout and these projects in this order, or null. */
+export function savedPanelFor(panels: readonly SavedPanel[], shown: { layout: SplitLayout; panes: readonly SplitPane[] }): SavedPanel | null {
+  return panels.find(p => p.layout === shown.layout && p.panes.length === shown.panes.length
+    && p.panes.every((pane, i) => { const s = shown.panes[i]; return s !== null && s !== undefined && sameProjectDir(pane.projectDir, s.projectDir) })) ?? null
+}
+
 const isRatio = (x: unknown): x is number => typeof x === 'number' && x > 0 && x < 1
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null
+
+function coerceRatios(layout: SplitLayout, r: unknown): SplitRatios | null {
+  if (!isObj(r) || !isRatio(r.col) || !isRatio(r.row)) return null
+  if (layout !== 'thirds') return { col: r.col, row: r.row }
+  // Thirds needs its second divider, to the right of the first; the others have none.
+  return isRatio(r.col2) && r.col2 > r.col ? { col: r.col, row: r.row, col2: r.col2 } : null
+}
+
+/** Reads the saved panels, dropping any that can't be used. Chats that have gone are kept:
+ *  opening the panel finds another in the same project. */
+export function coerceSavedPanels(raw: unknown): SavedPanel[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((p: unknown): SavedPanel[] => {
+    if (!isObj(p) || typeof p.id !== 'number' || typeof p.name !== 'string' || !Array.isArray(p.panes)) return []
+    const layout = SPLIT_LAYOUTS.find(l => l === p.layout)
+    const panes = p.panes.flatMap((x: unknown) => isObj(x) && typeof x.sessionPk === 'number' && typeof x.projectDir === 'string' ? [{ sessionPk: x.sessionPk, projectDir: x.projectDir }] : [])
+    if (layout === undefined || panes.length !== paneCount(layout)) return []
+    const ratios = coerceRatios(layout, p.ratios)
+    return [{ id: p.id, name: p.name, layout, panes, ...(ratios === null ? {} : { ratios }) }]
+  })
+}
 
 /** Reads a saved split state, dropping anything malformed or pointing at a chat that no longer exists. */
 export function coerceSplitState(raw: unknown, chatExists: (pk: number) => boolean): SplitState | null {
@@ -187,11 +218,8 @@ export function coerceSplitState(raw: unknown, chatExists: (pk: number) => boole
   const ratios: SplitState['ratios'] = {}
   if (isObj(raw.ratios)) {
     for (const l of SPLIT_LAYOUTS) {
-      const r = raw.ratios[l]
-      if (!isObj(r) || !isRatio(r.col) || !isRatio(r.row)) continue
-      // Thirds needs its second divider, to the right of the first; the others have none.
-      if (l !== 'thirds') ratios[l] = { col: r.col, row: r.row }
-      else if (isRatio(r.col2) && r.col2 > r.col) ratios[l] = { col: r.col, row: r.row, col2: r.col2 }
+      const r = coerceRatios(l, raw.ratios[l])
+      if (r !== null) ratios[l] = r
     }
   }
 

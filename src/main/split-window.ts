@@ -1,12 +1,13 @@
 import { BrowserWindow, ipcMain, screen, type WebContents } from 'electron'
 import type { Catalog } from './catalog/db'
 import { loadSplitState, saveSplitState, splitPaneNames, withPaneProjects } from './catalog/split-view-store'
+import { loadSavedPanels, panesToOpen, saveSavedPanels } from './catalog/saved-panels'
 import { usableBounds } from './update-resume'
 import type { WindowHub } from './window-hub'
 import { IPC, type MainAction } from '../shared/ipc'
 import {
-  MIN_PANE, MIN_SINGLE_WIDTH, SPLIT_LAYOUTS, coerceSplitState, layoutColumns, layoutRows, rearrange, splitTitle, swapPanes,
-  type SplitLayout, type SplitRatios, type SplitState
+  MIN_PANE, MIN_SINGLE_WIDTH, SPLIT_LAYOUTS, coerceSplitState, layoutColumns, layoutRows, rearrange, savedPanelFor, splitTitle, swapPanes,
+  type SavedPanel, type SplitLayout, type SplitRatios, type SplitState
 } from '../shared/split-view'
 
 /** How long window moves and resizes settle before they are saved. */
@@ -109,7 +110,26 @@ export function registerSplitWindow(db: Catalog, hub: WindowHub, opts: SplitWind
     state = next
     refreshWindow()
     saveNow()
+    followPanel(next)
     announce()
+  }
+
+  // The setups kept under a name.
+  const setPanels = (panels: SavedPanel[]): void => {
+    saveSavedPanels(db, panels)
+    hub.send(IPC.savedPanelsChanged, panels)
+  }
+  const asPanel = (s: SplitState): Pick<SavedPanel, 'layout' | 'panes' | 'ratios'> => {
+    const ratios = s.ratios[s.layout]
+    return { layout: s.layout, panes: s.panes.filter(p => p !== null), ...(ratios === undefined ? {} : { ratios }) }
+  }
+  /** A saved panel opens next time with the chats and dividers last used in it. */
+  const followPanel = (s: SplitState): void => {
+    const panels = loadSavedPanels(db)
+    const panel = savedPanelFor(panels, s)
+    if (panel === null) return
+    const next: SavedPanel = { id: panel.id, name: panel.name, ...asPanel(s) }
+    if (JSON.stringify(next) !== JSON.stringify(panel)) setPanels(panels.map(p => (p === panel ? next : p)))
   }
 
   const bringToFront = (w: BrowserWindow): void => {
@@ -252,6 +272,33 @@ export function registerSplitWindow(db: Catalog, hub: WindowHub, opts: SplitWind
     if (next === null || next.ratios[layout as SplitLayout] === undefined) return
     apply(next)
   })
+  ipcMain.handle(IPC.savedPanels, () => loadSavedPanels(db))
+  ipcMain.handle(IPC.savedPanelSave, (_e, name: unknown) => {
+    if (state === null || typeof name !== 'string' || name.trim() === '' || state.panes.some(p => p === null)) return
+    const panels = loadSavedPanels(db)
+    if (savedPanelFor(panels, state) !== null) return
+    setPanels([...panels, { id: Math.max(0, ...panels.map(p => p.id)) + 1, name: name.trim(), ...asPanel(state) }])
+  })
+  ipcMain.handle(IPC.savedPanelOpen, (_e, id: unknown) => {
+    const panel = loadSavedPanels(db).find(p => p.id === id)
+    if (panel === undefined) return
+    const open = live()
+    // Checked again, so a pane whose chat was just deleted doesn't count as showing it.
+    const shown = state === null ? null : changed({})
+    if (open !== null && shown !== null && savedPanelFor([panel], shown) !== null) { bringToFront(open); return }
+    const ratios = panel.ratios === undefined ? {} : { ratios: { ...state?.ratios, [panel.layout]: panel.ratios } }
+    const next = changed({ layout: panel.layout, panes: panesToOpen(db, panel), ...ratios, maximized: true, open: true })
+    if (next === null) return
+    apply(next)
+    if (open === null) { create('focus'); return }
+    bringToFront(open)
+    if (!open.isMaximized()) open.maximize()
+  })
+  ipcMain.handle(IPC.savedPanelRename, (_e, id: unknown, name: unknown) => {
+    if (typeof name !== 'string' || name.trim() === '') return
+    setPanels(loadSavedPanels(db).map(p => (p.id === id ? { ...p, name: name.trim() } : p)))
+  })
+  ipcMain.handle(IPC.savedPanelDelete, (_e, id: unknown) => setPanels(loadSavedPanels(db).filter(p => p.id !== id)))
   const onFocusMain = (_e: Electron.IpcMainEvent, action: unknown): void => {
     if (!isMainAction(action)) return
     const main = hub.main()
@@ -273,7 +320,8 @@ export function registerSplitWindow(db: Catalog, hub: WindowHub, opts: SplitWind
       takeWindow()
       saveNow()
       disposed = true
-      for (const ch of [IPC.splitViewOpen, IPC.splitViewGet, IPC.splitViewSetLayout, IPC.splitViewSetPane, IPC.splitViewSetRatios, IPC.splitViewSwap]) ipcMain.removeHandler(ch)
+      for (const ch of [IPC.splitViewOpen, IPC.splitViewGet, IPC.splitViewSetLayout, IPC.splitViewSetPane, IPC.splitViewSetRatios, IPC.splitViewSwap,
+        IPC.savedPanels, IPC.savedPanelSave, IPC.savedPanelOpen, IPC.savedPanelRename, IPC.savedPanelDelete]) ipcMain.removeHandler(ch)
       ipcMain.removeListener(IPC.focusMain, onFocusMain)
     }
   }

@@ -71,6 +71,7 @@ import { upsertProject, setProjectCwd, upsertSession } from '../src/main/catalog
 import { loadSplitState } from '../src/main/catalog/split-view-store'
 import { registerSplitWindow, splitMinSize } from '../src/main/split-window'
 import { IPC } from '../src/shared/ipc'
+import type { SavedPanel, SplitState } from '../src/shared/split-view'
 import type { WindowHub } from '../src/main/window-hub'
 
 type Win = {
@@ -282,5 +283,135 @@ describe('split window across restarts', () => {
     second.restore()
     expect(fake.windows).toHaveLength(2)
     expect(loadSplitState(db)?.panes.map(p => p?.sessionPk ?? null)).toEqual([a, null])
+  })
+})
+
+describe('saved panels', () => {
+  beforeEach(() => {
+    fake.handlers.clear(); fake.listeners.clear(); fake.windows.length = 0
+    Object.assign(fake.area, { x: 0, y: 0, width: 1920, height: 1040 })
+  })
+  const call = <T>(ch: string, ...args: unknown[]): T => fake.handlers.get(ch)!({}, ...args) as T
+  const list = (): SavedPanel[] => call(IPC.savedPanels)
+  const shown = (): (number | undefined)[] => call<SplitState>(IPC.splitViewGet).panes.map(p => p?.sessionPk)
+  const another = (db: ReturnType<typeof seed>['db'], id: string, when: string): number =>
+    upsertSession(db, { projectId: upsertProject(db, 'C--GIT-ledger'), sessionId: id, kind: 'main', filePath: `/f/${id}.jsonl`, fileSize: 1, fileMtimeMs: 1, lastTs: when } as never)
+
+  it('keeps the setup under a name, across restarts', async () => {
+    const { db, a, b } = seed()
+    const first = start(db)
+    await openSplit(a, b)
+    call(IPC.splitViewSetRatios, 'halves', { col: 0.4, row: 0.5 })
+    call(IPC.savedPanelSave, '  Morning  ')
+    expect(list()).toMatchObject([{ name: 'Morning', layout: 'halves', ratios: { col: 0.4, row: 0.5 } }])
+    first.dispose()
+    start(db)
+    expect(list().map(p => p.panes.map(x => x.sessionPk))).toEqual([[a, b]])
+  })
+
+  it('saves nothing without a name, with an empty slot, or a second time', async () => {
+    const { db, a, b } = seed()
+    start(db)
+    await openSplit(a, b)
+    call(IPC.savedPanelSave, '  ')
+    expect(list()).toEqual([])
+    call(IPC.splitViewSetPane, 1, null)
+    call(IPC.savedPanelSave, 'Half empty')
+    expect(list()).toEqual([])
+    call(IPC.splitViewSetPane, 1, { sessionPk: b, projectDir: 'x' })
+    call(IPC.savedPanelSave, 'One')
+    call(IPC.savedPanelSave, 'Two')
+    expect(list().map(p => p.name)).toEqual(['One'])
+  })
+
+  it('opens in a closed window, maximized, and over another setup in an open one', async () => {
+    const { db, a, b } = seed()
+    start(db)
+    await openSplit(a, b)
+    call(IPC.savedPanelSave, 'Both')
+    const id = list()[0]!.id
+    ;(fake.windows[0] as Win).close()
+    call(IPC.savedPanelOpen, id)
+    expect(fake.windows).toHaveLength(2)
+    const win = fake.windows[1] as Win & { maximized: boolean; emit(e: string): void }
+    win.emit('ready-to-show')
+    expect(win.maximized).toBe(true)
+    expect(shown()).toEqual([a, b])
+
+    win.maximized = false
+    call(IPC.splitViewOpen, 'single', [{ sessionPk: a, projectDir: 'x' }])
+    call(IPC.savedPanelOpen, id)
+    expect(fake.windows).toHaveLength(2)
+    expect(shown()).toEqual([a, b])
+    expect(win.maximized).toBe(true)
+  })
+
+  it('only brings the window up when it already shows the panel', async () => {
+    const { db, a, b } = seed()
+    start(db)
+    await openSplit(a, b)
+    call(IPC.savedPanelSave, 'Both')
+    const win = fake.windows[0] as Win & { maximized: boolean }
+    win.maximized = false
+    call(IPC.savedPanelOpen, list()[0]!.id)
+    expect(win.maximized).toBe(false)
+    expect(fake.windows).toHaveLength(1)
+  })
+
+  it('follows the chat and dividers used in it', async () => {
+    const { db, a, b } = seed()
+    start(db)
+    await openSplit(a, b)
+    call(IPC.savedPanelSave, 'Both')
+    const c = another(db, 'c', '2026-01-02T00:00:00Z')
+    call(IPC.splitViewSetPane, 1, { sessionPk: c, projectDir: 'x' })
+    call(IPC.splitViewSetRatios, 'halves', { col: 0.3, row: 0.5 })
+    expect(list()).toMatchObject([{ panes: [{ sessionPk: a }, { sessionPk: c }], ratios: { col: 0.3 } }])
+    // A different set of projects isn't that panel any more.
+    call(IPC.splitViewSetPane, 1, null)
+    expect(list()[0]!.panes).toHaveLength(2)
+  })
+
+  it('opens a project\'s latest chat when the saved one has been deleted, and an empty slot when the project has gone', async () => {
+    const { db, a, b } = seed()
+    start(db)
+    await openSplit(a, b)
+    call(IPC.savedPanelSave, 'Both')
+    const id = list()[0]!.id
+    call(IPC.splitViewOpen, 'single', [{ sessionPk: a, projectDir: 'x' }])
+    const c = another(db, 'c', '2026-01-02T00:00:00Z')
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(b)
+    call(IPC.savedPanelOpen, id)
+    expect(shown()).toEqual([a, c])
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(c)
+    call(IPC.savedPanelOpen, id)
+    expect(shown()).toEqual([a, undefined])
+    expect(list()[0]!.panes).toHaveLength(2)
+  })
+
+  it('renames and deletes, and tells every window', async () => {
+    const { db, a, b } = seed()
+    const sent: unknown[][] = []
+    registerSplitWindow(db, { ...hub, send: (...args: unknown[]) => { sent.push(args) } } as unknown as WindowHub, { preload: 'p.js', load: () => {} })
+    await openSplit(a, b)
+    call(IPC.savedPanelSave, 'Both')
+    const id = list()[0]!.id
+    call(IPC.savedPanelRename, id, ' Work ')
+    expect(list()[0]!.name).toBe('Work')
+    call(IPC.savedPanelRename, id, ' ')
+    expect(list()[0]!.name).toBe('Work')
+    call(IPC.savedPanelDelete, id)
+    expect(list()).toEqual([])
+    expect(sent.filter(s => s[0] === IPC.savedPanelsChanged).map(s => (s[1] as SavedPanel[]).map(p => p.name))).toEqual([['Both'], ['Work'], []])
+    expect(fake.windows).toHaveLength(1)
+  })
+
+  it('reads a damaged list as whatever is still usable', () => {
+    const { db, a } = seed()
+    const put = (v: string): void => { db.prepare("INSERT INTO settings_kv (key, value) VALUES ('savedPanels', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v) }
+    put('{nope'); start(db)
+    expect(list()).toEqual([])
+    put(JSON.stringify([{ id: 1, name: 'Good', layout: 'single', panes: [{ sessionPk: a, projectDir: 'C--GIT-PlantPal' }], ratios: { col: 9 } }, { id: 2, name: 'No layout', panes: [] }, 7]))
+    expect(list()).toEqual([{ id: 1, name: 'Good', layout: 'single', panes: [{ sessionPk: a, projectDir: 'C--GIT-PlantPal' }] }])
   })
 })

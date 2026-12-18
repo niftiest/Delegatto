@@ -11,6 +11,7 @@ import { GroupedNav } from './GroupedNav'
 import { UsageFooter } from './UsageFooter'
 import { useFollowSelected, useRevealChannel } from './useRevealChannel'
 import { ChannelContextMenu } from './ChannelContextMenu'
+import { SavedPanels } from './SavedPanels'
 import type { RoomSummary } from '../../shared/rooms'
 
 /** The group chats, above the projects. */
@@ -177,6 +178,7 @@ export function Nav({
       )}
       {channels.length === 0 && <EmptyProjects />}
       <div className="nav-list" ref={listRef}>
+        <SavedPanels channels={channels} />
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
         <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />

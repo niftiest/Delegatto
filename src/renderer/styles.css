@@ -1949,3 +1949,14 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .diff-view-tab { padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--mu); font:inherit; font-size:12px; cursor:pointer; }
 .diff-view-tab.active { color:var(--txt); background:var(--s2); }
 .turn-edits { display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow:auto; }
+
+/* Saved panels: the list section, and Save panel in the split window's strip. */
+.panel-row-glyph { background:var(--s3); color:var(--txt); }
+.panel-row-glyph .layout-glyph { display:block; width:58%; height:auto; }
+.save-panel { position:relative; flex:none; }
+.save-panel-btn { height:24px; padding:0 10px; border:1px solid var(--line); border-radius:4px; background:var(--s2); color:var(--txt); font:inherit; font-size:12px; cursor:pointer; }
+.save-panel-btn:hover { border-color:var(--accent); }
+.save-panel-pop { position:absolute; left:0; top:calc(100% + 6px); z-index:30; width:280px; padding:10px; background:var(--s2);
+  border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px color-mix(in srgb, var(--shadow) 35%, transparent); }
+.panel-name .modal-actions { margin-top:8px; }
+.split-strip-panel { flex:none; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; font-weight:700; color:var(--txt); }

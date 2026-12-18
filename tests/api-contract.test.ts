@@ -72,10 +72,12 @@ describe('IPC contract', () => {
 
   it('handles every split view channel the preload calls, and broadcasts its state to every window', () => {
     const splitSrc = readFileSync(join(root, 'src/main/split-window.ts'), 'utf8')
-    for (const key of ['splitViewOpen', 'splitViewGet', 'splitViewSetLayout', 'splitViewSetPane', 'splitViewSetRatios', 'splitViewSwap']) {
+    for (const key of ['splitViewOpen', 'splitViewGet', 'splitViewSetLayout', 'splitViewSetPane', 'splitViewSetRatios', 'splitViewSwap',
+      'savedPanels', 'savedPanelSave', 'savedPanelOpen', 'savedPanelRename', 'savedPanelDelete']) {
       expect(splitSrc).toMatch(new RegExp(`ipcMain\\.handle\\(\\s*IPC\\.${key}\\b`))
       expect(preloadSrc).toMatch(new RegExp(`ipcRenderer\\.invoke\\(\\s*IPC\\.${key}\\b`))
     }
+    expect(splitSrc).toMatch(/hub\.send\(\s*IPC\.savedPanelsChanged\b/)
     expect(splitSrc).toMatch(/hub\.send\(\s*IPC\.splitViewChanged\b/)
     expect(preloadSrc).toMatch(/ipcRenderer\.on\(\s*IPC\.splitViewChanged\b/)
   })

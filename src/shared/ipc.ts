@@ -6,7 +6,7 @@ import type { ProjectSearchResult } from './project-search'
 import type { ProjectSummary, SessionSummary, SearchHit, ChatTitleHit, TranscriptPage, IndexProgress, ChannelRow } from './types'
 import type { ChannelIcon, ChannelGroup, AppSettings, SettingsSection } from './shell-types'
 import type { DeleteTarget } from './manage-types'
-import type { SplitLayout, SplitPane, SplitRatios, SplitState } from './split-view'
+import type { SavedPanel, SplitLayout, SplitPane, SplitRatios, SplitState } from './split-view'
 import type { McpServerInfo, SkillInfo } from '../main/mcp-skills'
 import type { FsEntry } from '../main/fs-tree'
 import type { ImageModelInfo, OpenRouterUsage } from '../main/openrouter'
@@ -98,6 +98,13 @@ export const IPC = {
   splitViewSetPane: 'splitView:setPane',
   splitViewSetRatios: 'splitView:setRatios',
   splitViewSwap: 'splitView:swap',
+  // Split window setups kept under a name. The list goes to every window when it changes.
+  savedPanels: 'savedPanels:list',
+  savedPanelSave: 'savedPanels:save',
+  savedPanelOpen: 'savedPanels:open',
+  savedPanelRename: 'savedPanels:rename',
+  savedPanelDelete: 'savedPanels:delete',
+  savedPanelsChanged: 'savedPanels:changed',
   // Broadcast: SplitState | null, whenever the split window or its state changes.
   splitViewChanged: 'splitView:changed',
   // Fire-and-forget from a pane: bring the main window to the front and do this there.
@@ -161,6 +168,14 @@ export type DelegattoApi = {
   splitViewSwap(a: number, b: number): Promise<void>
   /** The split state each time it changes, in every window. */
   onSplitViewChanged(cb: (state: SplitState | null) => void): () => void
+  savedPanels(): Promise<SavedPanel[]>
+  /** Keeps what the split window shows under this name. Nothing happens with an empty slot, or when it's saved already. */
+  savedPanelSave(name: string): Promise<void>
+  /** Shows a saved panel in the split window, maximized, or brings the window up if it's there already. */
+  savedPanelOpen(id: number): Promise<void>
+  savedPanelRename(id: number, name: string): Promise<void>
+  savedPanelDelete(id: number): Promise<void>
+  onSavedPanelsChanged(cb: (panels: SavedPanel[]) => void): () => void
   /** From a pane: brings the main window to the front and does the action there. */
   focusMain(action: MainAction): void
   /** In the main window: an action a pane asked for. */

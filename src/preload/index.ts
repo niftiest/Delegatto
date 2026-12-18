@@ -6,7 +6,7 @@ import type { AppDialogRequest } from '../shared/app-dialog'
 import type { ShellRun } from '../shared/shell-run-types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent, webUtils } from 'electron'
 import { IPC, type DelegattoApi, type IndexProgress, type MainAction, type VisibleChats } from '../shared/ipc'
-import type { SplitState } from '../shared/split-view'
+import type { SavedPanel, SplitState } from '../shared/split-view'
 import { ENGINE_IPC, type EngineApi, type NewProjectOptions, type NewChatOutcome } from '../shared/engine-ipc-contract'
 import type { LiveEvent, PermissionRequest, ExternalLock, RemoteSession } from '../shared/engine-types'
 import type { StreamedRow } from '../main/jsonl/stream'
@@ -59,6 +59,16 @@ const api: DelegattoApi & EngineApi = {
   splitViewSetPane: (index, pane) => ipcRenderer.invoke(IPC.splitViewSetPane, index, pane),
   splitViewSetRatios: (layout, ratios) => ipcRenderer.invoke(IPC.splitViewSetRatios, layout, ratios),
   splitViewSwap: (a, b) => ipcRenderer.invoke(IPC.splitViewSwap, a, b),
+  savedPanels: () => ipcRenderer.invoke(IPC.savedPanels),
+  savedPanelSave: name => ipcRenderer.invoke(IPC.savedPanelSave, name),
+  savedPanelOpen: id => ipcRenderer.invoke(IPC.savedPanelOpen, id),
+  savedPanelRename: (id, name) => ipcRenderer.invoke(IPC.savedPanelRename, id, name),
+  savedPanelDelete: id => ipcRenderer.invoke(IPC.savedPanelDelete, id),
+  onSavedPanelsChanged: cb => {
+    const listener = (_e: IpcRendererEvent, panels: SavedPanel[]) => cb(panels)
+    ipcRenderer.on(IPC.savedPanelsChanged, listener)
+    return () => { ipcRenderer.off(IPC.savedPanelsChanged, listener) }
+  },
   onSplitViewChanged: cb => {
     const listener = (_e: IpcRendererEvent, state: SplitState | null) => cb(state)
     ipcRenderer.on(IPC.splitViewChanged, listener)
