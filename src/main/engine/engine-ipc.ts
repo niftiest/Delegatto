@@ -1,7 +1,7 @@
 import { listPins, pinMessage, unpinMessage } from '../catalog/pins'
 import { markRewoundFrom } from './chat-actions'
 import { PlanUsageTracker, nextPlanCheck, planDisplayName } from './plan-usage'
-import { app, dialog, ipcMain, type BrowserWindow, type WebContents, shell } from 'electron'
+import { app, dialog, ipcMain, net, type BrowserWindow, type WebContents, shell } from 'electron'
 import type { WindowHub } from '../window-hub'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -28,8 +28,8 @@ import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates, PLAN_USAGE_ARGS } from './claude-info'
 import { RemoteChatsService } from '../remote-chats'
 import { signOutOfClaudeWeb } from '../claude-web'
-import { claudeUpdater, updatesTurnedOff } from '../claude-update'
-import type { RemoteChat } from '../../shared/remote-chats'
+import { claudeUpdater, manifestUrl, sizeInManifest, updatesTurnedOff, watchDownload } from '../claude-update'
+import type { ClaudeUpdateState, RemoteChat } from '../../shared/remote-chats'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
@@ -212,8 +212,8 @@ const PLAN_CHECK_DELAY_MS = 3000
 /** /hooks and /diff: a big diff takes Claude Code a while to gather. */
 const PANEL_TIMEOUT_MS = 45_000
 const PLUGIN_CLI_TIMEOUT_MS = 60_000
-/** A whole new Claude Code, perhaps on a slow connection. */
-const CLAUDE_UPDATE_TIMEOUT_MS = 60 * 60_000
+/** A whole new Claude Code is over 300 MB, and cutting off a slow download would lose all of it. */
+const CLAUDE_UPDATE_TIMEOUT_MS = 6 * 60 * 60_000
 /** After the window has opened, and after Delegatto's own update has had its chance to restart it. */
 const CLAUDE_UPDATE_DELAY_MS = 10_000
 /** Installing clones the plugin's repo. */
@@ -981,7 +981,17 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       })
     }),
     // The process kept for the list is still the old version.
-    updated: () => { remoteChats.dispose(); checkLiveDetail() }
+    updated: () => { remoteChats.dispose(); checkLiveDetail() },
+    watch: () => {
+      const say = (state: ClaudeUpdateState): void => hub.send(ENGINE_IPC.claudeUpdateState, state)
+      say({ busy: true, done: null, total: null })
+      const stop = watchDownload({
+        staging: join(homedir(), '.cache', 'claude', 'staging'),
+        size: async version => sizeInManifest(await (await net.fetch(manifestUrl(version))).json(), `win32-${process.arch}`),
+        say: p => say({ busy: true, ...p })
+      })
+      return () => { stop(); say({ busy: false, done: null, total: null }) }
+    }
   })
   const launchUpdate = setTimeout(() => {
     let own: string | null = null

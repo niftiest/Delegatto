@@ -1855,6 +1855,7 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .nav-rooms-new[aria-busy="true"] { animation:remote-look 1s linear infinite; }
 @keyframes remote-look { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .nav-rooms-new[aria-busy="true"] { animation:none; opacity:.5; } }
+.remote-update-bar { display:block; }
 .remote-update { display:block; margin-top:8px; font-style:normal; }
 .remote-update-note { display:block; margin-top:4px; white-space:pre-wrap; }
 .remote-home { display:block; margin:2px 16px 8px; font-size:12px; }

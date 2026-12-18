@@ -10,7 +10,7 @@ import type { ProjectSettings, ContextUsage } from './project-options'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from './claude-info-types'
 import type { SessionSummary } from './types'
 import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
-import type { RemoteChat } from './remote-chats'
+import type { ClaudeUpdateState, RemoteChat } from './remote-chats'
 import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, TurnInfo, BackgroundTask } from './engine-types'
 export type { EngineSnapshot, ExternalLock, RemoteSession } from './engine-types'
 // Type-only import: StreamedRow's home module reads real files (node:fs), but
@@ -144,6 +144,8 @@ export const ENGINE_IPC = {
   claudeWebSignOut: 'engine:claudeWebSignOut',
   /** invoke: `claude update`. */
   claudeUpdate: 'engine:claudeUpdate',
+  /** main→renderer push: how far `claude update` is. */
+  claudeUpdateState: 'engine:claudeUpdateState',
   /** invoke: start a folder's MCP servers in a brief process and report on them. */
   mcpCheck: 'engine:mcpCheck',
   /** invoke: open `claude mcp login` in a terminal. */
@@ -256,6 +258,8 @@ export type EngineApi = {
   claudeWebSignOut(): Promise<void>
   /** Updates Claude Code itself, and says what it said. May take minutes. */
   claudeUpdate(): Promise<PanelResult<string>>
+  /** Also for an update started at launch. */
+  onClaudeUpdateState(cb: (state: ClaudeUpdateState) => void): () => void
   /** Runs `claude plugin <args>` in the folder, then has running chats reload their plugins. */
   pluginAction(cwd: string | null, args: string[]): Promise<PluginActionResult>
   /** Starts the folder's MCP servers briefly, as a chat would. Uses no tokens. */

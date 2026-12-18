@@ -16,6 +16,7 @@ import { CLAUDE_SETTINGS_IPC, type AutoCleanResult, type ClaudeSettingsApi } fro
 import { SYNC_IPC, type EnableProgress, type SyncIncoming, type ScanProgress, type SyncApi, type SyncStatus } from '../shared/sync-types'
 import type { LoginState } from '../shared/login-types'
 import type { AppSettings } from '../shared/shell-types'
+import type { ClaudeUpdateState } from '../shared/remote-chats'
 
 const api: DelegattoApi & EngineApi = {
   listProjects: () => ipcRenderer.invoke(IPC.listProjects),
@@ -258,6 +259,11 @@ const api: DelegattoApi & EngineApi = {
   remoteChats: () => ipcRenderer.invoke(ENGINE_IPC.remoteChats),
   claudeWebSignOut: () => ipcRenderer.invoke(ENGINE_IPC.claudeWebSignOut),
   claudeUpdate: () => ipcRenderer.invoke(ENGINE_IPC.claudeUpdate),
+  onClaudeUpdateState: (cb) => {
+    const listener = (_e: unknown, state: ClaudeUpdateState): void => cb(state)
+    ipcRenderer.on(ENGINE_IPC.claudeUpdateState, listener)
+    return () => { ipcRenderer.off(ENGINE_IPC.claudeUpdateState, listener) }
+  },
   pluginsList: (cwd: string | null) => ipcRenderer.invoke(ENGINE_IPC.pluginsList, cwd),
   pluginAction: (cwd: string | null, args: string[]) => ipcRenderer.invoke(ENGINE_IPC.pluginAction, cwd, args),
   mcpCheck: (cwd: string | null) => ipcRenderer.invoke(ENGINE_IPC.mcpCheck, cwd),

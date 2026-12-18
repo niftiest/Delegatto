@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { claudeUpdater, updatesTurnedOff } from '../src/main/claude-update'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { claudeUpdater, sizeInManifest, updatesTurnedOff, watchDownload } from '../src/main/claude-update'
 
 describe('claudeUpdater', () => {
   it('runs claude update, once however often it is asked, and then lets go of the old version', async () => {
@@ -31,6 +34,47 @@ describe('claudeUpdater', () => {
     const update = claudeUpdater({ run: () => (n++ === 0 ? Promise.reject(new Error('No internet')) : Promise.resolve('done')), updated: () => {} })
     expect(await update()).toEqual({ ok: false, error: 'No internet' })
     expect((await update()).ok).toBe(true)
+  })
+})
+
+describe('watchDownload', () => {
+  it('follows the new download as it grows, and not one left over from before', async () => {
+    const staging = join(mkdtempSync(join(tmpdir(), 'dg-staging-')), 'staging')
+    const put = (folder: string, bytes: number): void => { mkdirSync(join(staging, folder), { recursive: true }); writeFileSync(join(staging, folder, 'claude.exe'), Buffer.alloc(bytes)) }
+    put('2.1.340.1.1.aa', 900)
+    const said: unknown[] = []
+    const asked: string[] = []
+    const stop = watchDownload({ staging, everyMs: 10, size: v => { asked.push(v); return Promise.resolve(400) }, say: p => said.push(p) })
+    await new Promise(r => setTimeout(r, 60))
+    expect(said).toEqual([])
+    put('2.1.352.22372.1797625840606.108170fb', 100)
+    await vi.waitFor(() => expect(said.at(-1)).toEqual({ done: 100, total: 400 }))
+    put('2.1.352.22372.1797625840606.108170fb', 400)
+    await vi.waitFor(() => expect(said.at(-1)).toEqual({ done: 400, total: 400 }))
+    stop()
+    const n = said.length
+    put('2.1.352.22372.1797625840606.108170fb', 500)
+    await new Promise(r => setTimeout(r, 60))
+    expect(said.length).toBe(n)
+    expect(asked).toEqual(['2.1.352'])
+    rmSync(join(staging, '..'), { recursive: true, force: true })
+  })
+
+  it('still counts when the full size cannot be had', async () => {
+    const staging = mkdtempSync(join(tmpdir(), 'dg-staging-'))
+    const said: unknown[] = []
+    const stop = watchDownload({ staging, everyMs: 10, size: () => Promise.reject(new Error('offline')), say: p => said.push(p) })
+    await new Promise(r => setTimeout(r, 40))
+    mkdirSync(join(staging, '2.1.352.1.2.bb')); writeFileSync(join(staging, '2.1.352.1.2.bb', 'claude.exe'), 'abc')
+    await vi.waitFor(() => expect(said.at(-1)).toEqual({ done: 3, total: null }))
+    stop(); rmSync(staging, { recursive: true, force: true })
+  })
+
+  it('reads the full size from the release manifest', () => {
+    const m = { platforms: { 'win32-x64': { size: 321807008 }, 'win32-arm64': { size: 'x' } } }
+    expect(sizeInManifest(m, 'win32-x64')).toBe(321807008)
+    expect(sizeInManifest(m, 'win32-arm64')).toBeNull()
+    expect(sizeInManifest(null, 'win32-x64')).toBeNull()
   })
 })
 

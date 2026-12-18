@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { api } from '../api'
-import { CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -14,24 +14,50 @@ const lookAgain = (): void => { window.dispatchEvent(new Event(LOOK_AGAIN)) }
 const SHOW_OFFLINE: boolean = false
 
 // Updating Claude Code from either place shows in both.
-let update: { busy: boolean; note: string | null } = { busy: false, note: null }
+const NOT_UPDATING: ClaudeUpdateState & { note: string | null } = { busy: false, done: null, total: null, note: null }
+let update = NOT_UPDATING
+/** Started by the button here, so its own answer ends it. */
+let pressed = false
 const updateWatchers = new Set<() => void>()
 const setUpdate = (next: typeof update): void => { update = next; for (const w of updateWatchers) w() }
 const watchUpdate = (w: () => void): (() => void) => { updateWatchers.add(w); return () => { updateWatchers.delete(w) } }
 function startUpdate(): void {
   if (update.busy) return
-  setUpdate({ busy: true, note: null })
+  pressed = true
+  setUpdate({ ...NOT_UPDATING, busy: true })
   void api.claudeUpdate()
-    .then(r => setUpdate({ busy: false, note: r.ok ? r.value : `Couldn't update: ${r.error}` }))
-    .catch((err: unknown) => setUpdate({ busy: false, note: `Couldn't update: ${err instanceof Error ? err.message : String(err)}` }))
-    .finally(lookAgain)
+    .then(r => setUpdate({ ...NOT_UPDATING, note: r.ok ? r.value : `Couldn't update: ${r.error}` }))
+    .catch((err: unknown) => setUpdate({ ...NOT_UPDATING, note: `Couldn't update: ${err instanceof Error ? err.message : String(err)}` }))
+    .finally(() => { pressed = false; lookAgain() })
+}
+/** Main says how far it is, for the button and for the update at launch alike. */
+function updateMoved(state: ClaudeUpdateState): void {
+  if (state.busy) setUpdate({ ...state, note: null })
+  else if (!pressed) { setUpdate({ ...NOT_UPDATING, note: update.note }); lookAgain() }
+}
+
+const mb = (bytes: number): number => Math.floor(bytes / (1024 * 1024))
+
+function UpdateProgress({ done, total }: ClaudeUpdateState) {
+  if (done === null) return <span>Updating Claude Code. This can take a few minutes…</span>
+  if (total !== null && done >= total) return <span>Installing Claude Code…</span>
+  const percent = total === null ? undefined : Math.floor((done / total) * 100)
+  return (
+    <>
+      <span>{total === null ? `Downloading Claude Code: ${mb(done)} MB so far` : `Downloading Claude Code: ${mb(done)} of ${mb(total)} MB`}</span>
+      <span className={`sync-progress remote-update-bar${percent === undefined ? ' busy' : ''}`} role="progressbar" aria-label="Downloading Claude Code" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <i style={percent === undefined ? undefined : { width: `${percent}%` }} />
+      </span>
+    </>
+  )
 }
 
 /** Why there's no list, and a button that fixes it when Delegatto can. */
 function ListProblem({ error, stale = false }: { error: string; stale?: boolean }) {
-  const { busy, note } = useSyncExternalStore(watchUpdate, () => update)
+  const state = useSyncExternalStore(watchUpdate, () => update)
+  const { busy, note } = state
   if (error !== CLAUDE_TOO_OLD) return <span>{stale ? `This list may be out of date. ${error}` : error}</span>
-  if (busy) return <span>Updating Claude Code. This can take a few minutes…</span>
+  if (busy) return <UpdateProgress {...state} />
   return (
     <>
       <span>{error}</span>
@@ -70,6 +96,7 @@ export function useRemoteChats(enabled: boolean): RemoteList {
         setTimeout(() => { if (turn === asked.current) setLooking(false) }, Math.max(0, lookingSince.current + LOOKING_MS - Date.now()))
       })
   }, [])
+  useEffect(() => (enabled ? api.onClaudeUpdateState(updateMoved) : undefined), [enabled])
   useEffect(() => {
     if (!enabled) { asked.current++; setChats(null); setError(null); setLooking(false); return }
     ask()

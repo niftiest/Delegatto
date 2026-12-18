@@ -136,6 +136,25 @@ describe('Remote Control chats', () => {
     expect(screen.queryByText(/^Updating Claude Code/)).toBeNull()
   })
 
+  it('shows how far the download is, also for an update started at launch', async () => {
+    const good = answer
+    answer = { ok: false, error: CLAUDE_TOO_OLD }
+    await openApp()
+    const said = (p: { busy: boolean; done: number | null; total: number | null }): Promise<void> => act(async () => { fake.emit('onClaudeUpdateState', p) })
+    await said({ busy: true, done: null, total: null })
+    expect(screen.getByText(/^Updating Claude Code/)).toBeTruthy()
+    await said({ busy: true, done: 80_000_000, total: 320_000_000 })
+    expect(screen.getByText('Downloading Claude Code: 76 of 305 MB')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: 'Downloading Claude Code' }).getAttribute('aria-valuenow')).toBe('25')
+    await said({ busy: true, done: 80_000_000, total: null })
+    expect(screen.getByText('Downloading Claude Code: 76 MB so far')).toBeTruthy()
+    await said({ busy: true, done: 320_000_000, total: 320_000_000 })
+    expect(screen.getByText('Installing Claude Code…')).toBeTruthy()
+    answer = good
+    await said({ busy: false, done: null, total: null }); await flush()
+    expect(row('Remote A')).toBeTruthy()
+  })
+
   it('says why an update failed, or that it changed nothing', async () => {
     answer = { ok: false, error: CLAUDE_TOO_OLD }
     let result: { ok: true; value: string } | { ok: false; error: string } = { ok: false, error: 'No internet' }
