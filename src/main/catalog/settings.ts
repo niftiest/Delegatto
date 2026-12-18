@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   extraDirInstructions: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
   mcpWarnIgnore: [], trustedFolders: [],
-  groupChats: false, remoteChats: false, remotePage: 'ask', updateClaudeOnStart: true, keyWarning: true
+  groupChats: false, remoteChats: false, remotePage: 'ask', designs: false, askBeforePublish: true, updateClaudeOnStart: true, keyWarning: true
 }
 
 // Pre-theme builds stored 'dark' | 'light' | 'system' (never applied); those

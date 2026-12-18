@@ -11,6 +11,8 @@ export interface TransportLike {
   /** Asks the process something without starting a turn. */
   request?(subtype: string, extra?: object, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>
   respond?(requestId: string, response: unknown, error?: string): void
+  /** Hooks to declare as the process starts. */
+  readonly hooks?: object | undefined
   start(): void
   send(msg: object): void
   interrupt(): void
@@ -570,7 +572,8 @@ export class SessionPool {
     transport.request?.('initialize', {
       perTaskStopAffordance: true,
       ...(trusted !== null ? { workspaceTrust: { accepted: true, directory: trusted } } : {}),
-      ...(sdkServers.length > 0 ? { sdkMcpServers: sdkServers } : {})
+      ...(sdkServers.length > 0 ? { sdkMcpServers: sdkServers } : {}),
+      ...(transport.hooks !== undefined ? { hooks: transport.hooks } : {})
     })?.then(answer => {
       const a = typeof answer === 'object' && answer !== null ? answer as Record<string, unknown> : {}
       if (Array.isArray(a.commands)) this.onCommands(spec.cwd, a.commands, a)

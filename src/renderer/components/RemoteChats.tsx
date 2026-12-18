@@ -222,13 +222,6 @@ export const remoteIcon = (chat: { title: string; place: string }): ResolvedIcon
 /** Settings: what was found or why not, and the page's own sign-in. */
 export function RemoteChatsSettings() {
   const list = useRemoteChats(true)
-  const [note, setNote] = useState<string | null>(null)
-  const signedIn = useSyncExternalStore(watchWeb, signedInNow)
-  const [signingIn, setSigningIn] = useState(false)
-  const signOut = (): void => {
-    setNote(null)
-    void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
-  }
   const online = list.chats?.filter(c => c.connected).length ?? 0
   const found = list.looking || list.chats === null ? 'Looking for chats…' : online === 0 ? 'Found none online. Type /rc in a chat on another PC to add it.' : `Found ${online} online. They're under Remote Sessions in the project list.`
   return (
@@ -238,8 +231,24 @@ export function RemoteChatsSettings() {
           <span className="settings-hint">This list uses Claude Code's sign-in on this PC, which has to be the same account as your other PCs.</span></div>
         <button type="button" className="btn-secondary" onClick={list.refresh}>Refresh</button>
       </div>
+      <ClaudeWebSettings />
+    </>
+  )
+}
+
+/** The sign-in claude.ai's own pages use here, for chats and designs alike. */
+export function ClaudeWebSettings() {
+  const [note, setNote] = useState<string | null>(null)
+  const signedIn = useClaudeWebSignedIn()
+  const [signingIn, setSigningIn] = useState(false)
+  const signOut = (): void => {
+    setNote(null)
+    void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
+  }
+  return (
+    <>
       <div className="settings-row">
-        <div className="settings-row-label">claude.ai page<span className="settings-hint">Opening a chat needs a separate sign-in to claude.ai, once. Signing out here leaves your browser and Claude Code signed in.</span>
+        <div className="settings-row-label">claude.ai page<span className="settings-hint">Opening a chat or a design needs a separate sign-in to claude.ai, once. Signing out here leaves your browser and Claude Code signed in.</span>
           {note !== null && <span className="settings-hint" role="status">{note}</span>}</div>
         {signedIn
           ? <button type="button" className="btn-secondary" onClick={signOut}>Sign out</button>
@@ -257,6 +266,13 @@ export function RemoteChatsSettings() {
  *  Less so after /login, which only lets go of someone who has signed in. */
 const SETTLED_MS = 3000
 const SETTLED_AFTER_LOGIN_MS = 800
+
+export const useClaudeWebSignedIn = (): boolean => useSyncExternalStore(watchWeb, signedInNow)
+
+/** Claude.ai's sign-in, wherever it's needed. */
+export function ClaudeWebSignIn({ onClose }: { onClose: () => void }) {
+  return <SignInDialog onClose={onClose} onDone={() => { rememberSignedIn(true); lookAgain(); onClose() }} />
+}
 
 /** Claude.ai's sign-in over Settings, gone once it's done. */
 function SignInDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
@@ -282,7 +298,7 @@ function SignInDialog({ onDone, onClose }: { onDone: () => void; onClose: () => 
     <div className="modal-overlay" role="presentation">
       <div className="modal remote-signin" role="dialog" aria-modal="true" aria-label="Sign in to claude.ai">
         <h2 className="modal-title">Sign in to claude.ai</h2>
-        <p className="settings-hint">Use the same account as your other PCs. This closes by itself once you're signed in.</p>
+        <p className="settings-hint">Use the same account as Claude Code here and on your other PCs. This closes by itself once you're signed in.</p>
         <ClaudePage ref={page} url={CLAUDE_WEB} onSignedIn={yes => {
           stop()
           if (yes === false) seenLogin.current = true
@@ -310,7 +326,7 @@ const NOTICE_EVERY_MS = 2000
 
 /** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address unless the
  *  user allowed more: `hideParts` and `watchNotice`. */
-function ClaudePage({ url, hideParts = false, watchNotice = false, takeFocus = true, onSignedIn, ref }: {
+export function ClaudePage({ url, hideParts = false, watchNotice = false, takeFocus = true, onSignedIn, ref }: {
   url: string
   hideParts?: boolean
   watchNotice?: boolean

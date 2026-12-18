@@ -11,6 +11,7 @@ import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, Ski
 import type { SessionSummary } from './types'
 import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
 import type { ClaudeUpdateState, RemoteChat } from './remote-chats'
+import type { Design } from './designs'
 import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, TurnInfo, BackgroundTask } from './engine-types'
 export type { EngineSnapshot, ExternalLock, RemoteSession } from './engine-types'
 // Type-only import: StreamedRow's home module reads real files (node:fs), but
@@ -141,6 +142,8 @@ export const ENGINE_IPC = {
   pluginAction: 'engine:pluginAction',
   /** invoke: the account's Remote Control chats on other PCs; and forgetting claude.ai's sign-in. */
   remoteChats: 'engine:remoteChats',
+  /** invoke: the designs and pages on the user's claude.ai account. */
+  designs: 'engine:designs',
   claudeWebSignOut: 'engine:claudeWebSignOut',
   /** invoke: `claude update`. */
   claudeUpdate: 'engine:claudeUpdate',
@@ -254,6 +257,9 @@ export type EngineApi = {
   pluginsList(cwd: string | null): Promise<PanelResult<PluginsState>>
   /** Remote Control chats running on other PCs. Uses no tokens. */
   remoteChats(): Promise<PanelResult<RemoteChat[]>>
+  /** Designs on the user's claude.ai account. Asking takes a very small Haiku request, so the
+   *  answer is kept for ten minutes unless `refresh`. */
+  designs(refresh: boolean): Promise<PanelResult<Design[]>>
   /** Signs the claude.ai page inside Delegatto out, and clears what it stored. */
   claudeWebSignOut(): Promise<void>
   /** Updates Claude Code itself, and says what it said. May take minutes. */

@@ -6,6 +6,8 @@ import { FOLDER_MISSING, RESENT_AFTER_SIGN_IN, type BackgroundTask, type Externa
 import { currentWindow, planLabel, type PlanUsage } from '../../shared/plan-usage'
 import { costOfSession } from '../../shared/models'
 import { ContextRail, ContextRailStrip } from './ContextRail'
+import { OpenDesignContext, type OpenDesign } from './DesignPane'
+import { publishedPage } from '../../shared/designs'
 import { SideChatPanel, SideChatStrip, useSideChat, useSideOpen } from './SideChatPanel'
 import { Transcript } from './Transcript'
 import { Composer } from './Composer'
@@ -133,6 +135,8 @@ type ChatPaneProps = {
   /** A split pane's files are showing over the chat, where the side chat would be. */
   railShown?: boolean
   onSideOpened?: () => void
+  /** Shows a claude.ai page beside this chat. Left out while designs are off. */
+  onOpenDesign?: OpenDesign
   /** Something else has the chat's place (Manage), so the rail goes too. */
   hidden: boolean
   /** 'split' hides the context rail by default and uses the compact header. The split window
@@ -166,7 +170,7 @@ type ChatPaneProps = {
 /** One open chat: its header, transcript, live turn, composer and rail. The main window shows
  *  one; it stays mounted while the user moves between chats, and opening a chat resets what
  *  belongs to the last one (see openSession). */
-export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
+export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
   const split = variant === 'split'
   const { settings, setSettings, channels, planUsage, incoming, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
   const refreshNavRef = useRef(data.refreshNav)
@@ -459,7 +463,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // Messages the window has for this chat: a message Esc took back, a notice.
   useEffect(() => paneBus.on(session.id, msg => {
     if (msg.kind === 'dropCancelled') setItems(prev => dropCancelledMessage(prev, msg.uuid))
-    else setTerminalNotice(msg.text)
+    else if (msg.kind === 'notice') setTerminalNotice(msg.text)
   }), [session.id])
 
   // Tracks turn-running state AND the live typing preview for whatever
@@ -1218,6 +1222,26 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // Until then, what's in state belongs to another chat (or none): it isn't shown as this one's.
   const stale = session.id !== loadedForRef.current
 
+  // A page Claude publishes while the chat is open comes up beside it.
+  const published = useRef<{ pk: number; last: string | null; calls: Map<string, boolean> } | null>(null)
+  useEffect(() => {
+    if (stale || sessionLoading || onOpenDesign === undefined) { published.current = null; return }
+    const was = published.current?.pk === session.id ? published.current : null
+    const last = items.at(-1)?.uuid ?? null
+    const calls = new Map(was?.calls)
+    for (const it of items) {
+      if (it.kind !== 'tool' || it.name !== 'Artifact') continue
+      const done = calls.get(it.toolUseId)
+      calls.set(it.toolUseId, it.result !== null)
+      // Finished since it was last seen, or new and already finished. With the same last
+      // item, a new one came with older messages.
+      if (it.result === null || was === null || done === true || (done === undefined && last === was.last)) continue
+      const page = publishedPage(it)
+      if (page !== null) onOpenDesign(page.url, page.title, true)
+    }
+    published.current = { pk: session.id, last, calls }
+  }, [items, stale, sessionLoading, onOpenDesign, session.id])
+
   const archived = channels.find(c => c.id === project.id)?.archived === true
   const showRail = !hidden && (settings?.showContextRail ?? true)
   // One of the two is open at a time. Files goes back to how it was once the side chat is
@@ -1339,6 +1363,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   }
 
   const body = (
+    <OpenDesignContext.Provider value={onOpenDesign ?? null}>
     <OpenSubagentContext.Provider value={setSubagentOpen}>
         {header}
         <SyncChatBanner info={syncChat.info} onOpenSettings={() => app.openSettings('sync')} />
@@ -1477,7 +1502,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           // via draftsRef, chips and the queue in composeStore.
           <Composer key={`composer-${session.id}`} sessionPk={session.id} running={running && !stale}
             alwaysSendNow={projectSettings.alwaysSendNow ?? settings?.alwaysSendNow ?? false} onSendNow={uuid => { void api.sendNow(session.id, uuid) }} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn} cwd={project.cwd ?? null} suggestion={suggestion}
-            agents={initAgents} skills={initSkills}
+            agents={initAgents} skills={initSkills} designs={settings?.designs === true} onOpenDesign={onOpenDesign}
             onShellCommand={command => { void api.shellRun(session.id, command) }}
             onHijack={async () => {
               const r = await api.hijackChat(session.id)
@@ -1496,6 +1521,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
         {sideNode !== false && (sideSlot ?? railSlot) !== null && createPortal(sideNode, (sideSlot ?? railSlot)!, 'side')}
         {railNode !== false && railSlot !== null && createPortal(railNode, railSlot, 'rail')}
     </OpenSubagentContext.Provider>
+    </OpenDesignContext.Provider>
   )
   if (!split) return body
   // A click or a key anywhere in the pane makes it the focused one. The box takes no part

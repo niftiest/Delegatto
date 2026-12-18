@@ -11,6 +11,7 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 - Every project and chat in one list, found automatically, with favorites, groups, custom names and icons
 - Split view, with two, three or four chats side by side that you can drag to rearrange, and save to open again in one click
 - Chats under Remote Control on your other PCs, listed in Delegatto and opened there as claude.ai's own page (experimental: turn it on in Settings > Experimental)
+- Claude designs beside the chat: pick one from your claude.ai account and have Claude build it in your project, or make one with `/design` and watch it change as Claude works (experimental: turn it on in Settings > Experimental)
 - Group chats, where Claude agents working in different projects hand work to each other when you @-tag them (experimental: turn it on in Settings > Experimental)
 - Combine a project's chats into one: Claude writes and checks notes from the others, and a word-for-word copy is kept before they're deleted
 - Live replies, with Claude's thinking, tool calls and subagents as they happen

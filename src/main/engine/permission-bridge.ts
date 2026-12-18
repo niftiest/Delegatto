@@ -1,3 +1,4 @@
+import { ASKS_REASON } from './artifact-guard'
 import type { PermissionDecision, PermissionRequest, PermissionSuggestion } from '../../shared/engine-types'
 
 /** Engine core: parks a tool-permission request Claude Code sent over stdio until the user
@@ -64,7 +65,8 @@ export function parsePermissionArgs(args: unknown, id: string, sessionKey: strin
     ...(typeof obj.decision_reason_type === 'string' && obj.decision_reason_type.length > 0 ? { reasonType: obj.decision_reason_type } : {}),
     ...(typeof obj.blocked_path === 'string' && obj.blocked_path.length > 0 ? { blockedPath: obj.blocked_path } : {}),
     ...(Array.isArray(obj.permission_suggestions) ? { suggestions: obj.permission_suggestions.filter(isPlainObject) as PermissionSuggestion[] } : {}),
-    ...(obj.suppress_always_allow_rule === true ? { noAlwaysAllow: true } : {}),
+    // The artifact guard asks again whatever rules there are, so "always" would be untrue.
+    ...(obj.suppress_always_allow_rule === true || obj.decision_reason === ASKS_REASON ? { noAlwaysAllow: true } : {}),
     ...(typeof obj.agent_id === 'string' && obj.agent_id.length > 0 ? { agentId: obj.agent_id } : {})
   }
 }

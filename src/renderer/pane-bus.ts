@@ -4,6 +4,8 @@ export type PaneMessage =
   | { kind: 'dropCancelled'; uuid: string }
   // A notice for the chat's notice line, from the window around it (the nav, a pin).
   | { kind: 'notice'; text: string }
+  // A claude.ai design to build, for the chat's message box.
+  | { kind: 'design'; design: { url: string; title: string } }
 
 type Listener = { cb: (msg: PaneMessage) => void }
 

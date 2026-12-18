@@ -19,6 +19,7 @@ import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
 import type { RemoteChat } from '../shared/remote-chats'
 import { SplitLauncher } from './components/SplitLauncher'
+import { DesignPanes, useDesignPages } from './components/DesignPane'
 import { forgetAsking, RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
@@ -48,7 +49,7 @@ import {
   type NewProjectOptions
 } from './lib'
 
-const NAV_MIN = 220, NAV_MAX = 560, BLADE_MIN = 160, BLADE_MAX = 480
+const NAV_MIN = 220, NAV_MAX = 560, BLADE_MIN = 160, BLADE_MAX = 480, DESIGN_MIN = 320
 
 function readStoredWidth(key: string, fallback: number): number {
   const raw = window.localStorage.getItem(`cc.width.${key}`)
@@ -134,6 +135,10 @@ export function App() {
   const [totalCost, setTotalCost] = useState(0)
   const [elevated, setElevated] = useState(false)
   const [navWidth, setNavWidth] = useState(() => readStoredWidth('nav', 264))
+  const [designWidth, setDesignWidth] = useState(() => readStoredWidth('design', 560))
+  useEffect(() => { window.localStorage.setItem('cc.width.design', String(designWidth)) }, [designWidth])
+  /** The claude.ai page beside each chat. */
+  const design = useDesignPages(session?.id ?? null, settings?.designs === true)
   const [bladeWidth, setBladeWidth] = useState(() => readStoredWidth('blade', 216))
   // Command-deck redesign: the chat list is the expanded half of the sidebar;
   // collapsing it leaves just the 68px icon rail. Persisted window-local.
@@ -763,6 +768,7 @@ export function App() {
   /** Something other than the project's chat has the main pane. */
   const elsewhere = roomId !== null || remoteChat !== null
   const chatOpen = session !== null && project !== null && !elsewhere
+  const designHidden = !chatOpen || manageOpen
 
   return (
     <div className="shell" data-density={settings?.density ?? 'comfortable'} data-nav-density={settings?.navDensity ?? 'comfortable'}>
@@ -877,6 +883,7 @@ export function App() {
                 if (projectIdRef.current !== null) setSessions(await api.listSessions(projectIdRef.current))
               }}
               onMountOpened={releaseMountWaiters}
+              onOpenDesign={settings?.designs === true ? design.open : undefined}
               app={appActions} />
           : <>
               {/* With no chat open the header has only the project's name and folder. */}
@@ -892,6 +899,8 @@ export function App() {
               <EmptyPane project={project === null ? undefined : channels.find(c => c.id === project.id)} onNewChat={() => { setNewChatCwd(project?.cwd ?? null); setNewChatOpen(true) }} />
             </>}
       </main>
+      {design.shown !== null && !designHidden && <Resizer label="Resize the design" onResize={dx => setDesignWidth(w => clamp(w - dx, DESIGN_MIN, window.innerWidth))} />}
+      <DesignPanes sessionPk={session?.id ?? null} design={design} hidden={designHidden} style={{ width: designWidth }} />
       {/* The main pane's context rail goes here (see ChatPane's railSlot). Its box takes no
           part in the layout, so the rail sits in the window's row as before. */}
       <div ref={setRailSlot} style={{ display: 'contents' }} />

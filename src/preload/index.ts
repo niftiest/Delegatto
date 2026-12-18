@@ -257,6 +257,7 @@ const api: DelegattoApi & EngineApi = {
   workspaceDiff: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.workspaceDiff, sessionPk),
   exportChat: (sessionPk: number, mode: string, fileName?: string) => ipcRenderer.invoke(ENGINE_IPC.exportChat, sessionPk, mode, fileName),
   remoteChats: () => ipcRenderer.invoke(ENGINE_IPC.remoteChats),
+  designs: refresh => ipcRenderer.invoke(ENGINE_IPC.designs, refresh),
   claudeWebSignOut: () => ipcRenderer.invoke(ENGINE_IPC.claudeWebSignOut),
   claudeUpdate: () => ipcRenderer.invoke(ENGINE_IPC.claudeUpdate),
   onClaudeUpdateState: (cb) => {

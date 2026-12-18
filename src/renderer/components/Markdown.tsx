@@ -2,11 +2,11 @@ import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode 
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import { api } from '../api'
 import { Code, guessLanguage } from '../code-color'
 import { bareLinkHref, splitBareLinks, splitLinks, userTextParts } from '../lib'
 import type { ClaudeCommand } from '../../shared/claude-info-types'
 import { PinBadge } from './PinBadge'
+import { useOpenLink } from './DesignPane'
 
 /** Claude's replies, rendered as the terminal would format them. Choices come from
  *  a scan of 10,742 real replies:
@@ -88,6 +88,11 @@ function Table({ children }: { children?: ReactNode }) {
   return <div className="md-table" ref={wrap}><table>{children}</table></div>
 }
 
+function ChatLink({ href, className, children }: { href: string | undefined; className?: string; children: ReactNode }) {
+  const open = useOpenLink()
+  return <a className={className} href={href} title={href} onClick={e => { e.preventDefault(); if (href !== undefined) open(href, textOf(children).trim()) }}>{children}</a>
+}
+
 const COMPONENTS: Components = {
   pre: ({ children }) => <CodeBlock streaming={false}>{children}</CodeBlock>,
   table: ({ children }) => <Table>{children}</Table>,
@@ -97,15 +102,10 @@ const COMPONENTS: Components = {
     const text = textOf(children)
     const href = className === undefined && !text.includes('\n') ? bareLinkHref(text) : null
     if (href === null) return <code className={className} {...rest}>{children}</code>
-    return <a href={href} title={href} onClick={e => { e.preventDefault(); void api.openLink(href) }}><code {...rest}>{children}</code></a>
+    return <ChatLink href={href}><code {...rest}>{children}</code></ChatLink>
   },
   // Never navigates the app's own window; the main process only opens web and mail links.
-  a: ({ href, children }) => (
-    <a href={href} title={href} onClick={e => {
-      e.preventDefault()
-      if (href !== undefined) void api.openLink(href)
-    }}>{children}</a>
-  ),
+  a: ({ href, children }) => <ChatLink href={href}>{children}</ChatLink>,
   img: ({ src, alt }) => <span className="md-image-ref">🖼 {alt !== undefined && alt !== '' ? alt : typeof src === 'string' ? src : 'image'}</span>
 }
 
@@ -116,7 +116,7 @@ export function TextWithLinks({ text }: { text: string }) {
   const parts = splitLinks(text).flatMap(p => p.url ? [{ text: p.text, href: p.text }]
     : splitBareLinks(p.text).map(b => ({ text: b.text, href: b.url ? bareLinkHref(b.text) : null })))
   return <>{parts.map((part, i) => part.href !== null
-    ? <a key={i} className="bubble-link" href={part.href} title={part.href} onClick={e => { e.preventDefault(); void api.openLink(part.href!) }}>{part.text}</a>
+    ? <ChatLink key={i} className="bubble-link" href={part.href}>{part.text}</ChatLink>
     : part.text)}</>
 }
 

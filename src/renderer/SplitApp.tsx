@@ -13,6 +13,7 @@ import { useAppearance } from './appearance'
 import { chatPaneTheme, type ThemeChoice } from './theme'
 import { useProjectRail, type ProjectRail } from './project-rail'
 import { paneBus } from './pane-bus'
+import { DesignPanes, useDesignPages } from './components/DesignPane'
 import { composeStore } from './compose-store'
 import { ChatPane, type AppActions, type PaneSync } from './components/ChatPane'
 import { useSyncChat } from './components/SyncChat'
@@ -690,6 +691,8 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
   // this pane, not the window.
   const [dialogSlot, setDialogSlot] = useState<HTMLElement | null>(null)
   const showRail = data.settings?.showContextRail ?? true
+  const designsOn = data.settings?.designs === true
+  const design = useDesignPages(session.id, designsOn)
   // It sits below the header, which can wrap to two lines in a narrow pane.
   const sectionRef = useRef<HTMLElement>(null)
   const [headHeight, setHeadHeight] = useState(0)
@@ -758,6 +761,7 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
       <main className="main split-pane-main" data-theme={chatPaneTheme(themeChoice)}>
         <ChatPane session={session} project={project} sessions={listed}
           data={data} rail={rail} sync={sync} railSlot={railSlot} sideSlot={sideSlot} railShown={railOpen && showRail} onSideOpened={() => setRailOpen(false)} hidden={false}
+          onOpenDesign={designsOn ? design.open : undefined}
           variant="split" focused={focused} onFocus={onFocus}
           headerStart={headerStart} headerEnd={headerEnd} dialogSlot={dialogSlot}
           onOpenSession={onShowPk}
@@ -768,6 +772,7 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
       </main>
       <div ref={setRailSlot} className="split-rail-overlay" style={{ top: headHeight }} hidden={!railOpen || !showRail} />
       <div ref={setSideSlot} className="split-side-overlay" style={{ top: headHeight }} />
+      <DesignPanes sessionPk={session.id} design={design} style={{ top: headHeight }} />
       <div ref={setDialogSlot} className="split-dialog-host" />
       <DropOverlay label={dropLabel} />
     </section>

@@ -5,6 +5,8 @@ import { ChatImage } from './ChatImage'
 import { DiffLines } from './DiffLines'
 import { ToolInput, ToolResultText } from './ToolCode'
 import { permissionDiff } from '../lib'
+import { publishedPage } from '../../shared/designs'
+import { OpenDesignContext } from './DesignPane'
 
 type ToolItem = Extract<RenderItem, { kind: 'tool' }>
 
@@ -19,6 +21,8 @@ function resultSize(result: NonNullable<ToolItem['result']>): string {
 export function ToolCard({ item, defaultOpen = false, pending = false }: { item: ToolItem; defaultOpen?: boolean; pending?: boolean }) {
   const isError = item.result?.isError === true
   const openSubagent = useContext(OpenSubagentContext)
+  const openDesign = useContext(OpenDesignContext)
+  const page = openDesign === null ? null : publishedPage(item)
   const summary = typeof item.input === 'object' && item.input !== null
     ? Object.entries(item.input as Record<string, unknown>)
         .slice(0, 2)
@@ -36,6 +40,9 @@ export function ToolCard({ item, defaultOpen = false, pending = false }: { item:
       </summary>
       {isAgentTool(item.name) && openSubagent !== null && (
         <button type="button" className="btn-secondary tool-open-agent" onClick={() => openSubagent(item.toolUseId)}>View what it did</button>
+      )}
+      {page !== null && (
+        <button type="button" className="btn-secondary tool-open-agent" onClick={() => openDesign!(page.url, page.title)}>Open beside the chat</button>
       )}
       {diff !== null ? <DiffLines diff={diff} /> : <ToolInput tool={item.name} input={item.input} />}
       {item.result !== null && item.result.text.length > 0 && <ToolResultText tool={item.name} input={item.input} text={item.result.text} />}

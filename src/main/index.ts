@@ -119,7 +119,8 @@ function createWindow(): void {
       webviewTag: true
     }
   })
-  guardClaudeWeb(win, () => getSettings(db).remoteChats)
+  const claudeWebOn = (): boolean => { const s = getSettings(db); return s.remoteChats || s.designs }
+  guardClaudeWeb(win, claudeWebOn)
 
   // Created on a monitor whose scaling differs from the main one, a window comes out scaled
   // by the difference. It's on the right monitor by now, so the same size sticks.
@@ -163,7 +164,7 @@ function createWindow(): void {
     load: loadRenderer,
     ...(icon !== undefined ? { icon } : {}),
     onCreated: split => {
-      guardClaudeWeb(split, () => getSettings(db).remoteChats)
+      guardClaudeWeb(split, claudeWebOn)
       const stopTextMenu = registerTextMenu(split)
       split.on('closed', stopTextMenu)
       // It may load after the last change, so it starts from what every window shows now.

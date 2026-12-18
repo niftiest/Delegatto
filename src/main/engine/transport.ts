@@ -1,5 +1,6 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import type { ArtifactGuard } from './artifact-guard'
 import { elicitationFrom, parseControlRequest, parseControlResponse, parseEvent } from './events'
 import type { LiveEvent } from '../../shared/engine-types'
 
@@ -160,10 +161,15 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
   return clean
 }
 
-export function defaultSpawn(bin: string, args: string[], cwd: string): ChildLike {
+/** Turns on Claude Code's artifact tools, /design and /slides, which a process run this way
+ *  doesn't have by itself (2.1.353). Not in its documentation, so it may change.
+ *  A page it publishes opens beside the chat, so not in the browser as well. */
+export const ARTIFACTS_ON: NodeJS.ProcessEnv = { CLAUDE_CODE_ARTIFACT: '1', CLAUDE_CODE_ARTIFACT_AUTO_OPEN: '0' }
+
+export function defaultSpawn(bin: string, args: string[], cwd: string, extra: NodeJS.ProcessEnv = {}): ChildLike {
   // windowsHide: a GUI (packaged) Electron app spawning a console program
   // would otherwise pop a visible console window per claude process.
-  const child = nodeSpawn(bin, args, { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const child = nodeSpawn(bin, args, { cwd, env: { ...childEnv(), ...extra }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   return child as unknown as ChildLike
 }
 
@@ -177,6 +183,7 @@ export class Transport {
   private readonly spec: SpawnSpec
   private readonly claudeBin: string
   private readonly spawnFn: SpawnFn
+  private readonly guard: ArtifactGuard | undefined
   private child: ChildLike | null = null
   private started = false
   private exited = false
@@ -199,12 +206,16 @@ export class Transport {
    *  test against an in-memory child (see `tests/engine-transport.test.ts`'s
    *  `FakeChild`). Task 4 (pool) should construct via
    *  `new Transport(spec, { claudeBin })` and only pass `spawnFn` in tests. */
-  constructor(spec: SpawnSpec, opts: { claudeBin: string; spawnFn?: SpawnFn; folderExists?: (path: string) => boolean }) {
+  constructor(spec: SpawnSpec, opts: { claudeBin: string; spawnFn?: SpawnFn; folderExists?: (path: string) => boolean; guard?: ArtifactGuard }) {
     this.spec = spec
     this.claudeBin = opts.claudeBin
     this.spawnFn = opts.spawnFn ?? defaultSpawn
     this.folderExists = opts.folderExists ?? existsSync
+    this.guard = opts.guard
   }
+
+  /** Goes with the `initialize` request, so Claude Code calls the guard. */
+  get hooks(): object | undefined { return this.guard?.hooks }
 
   private readonly folderExists: (path: string) => boolean
 
@@ -348,6 +359,10 @@ export class Transport {
         else if (asked.subtype === 'can_use_tool') this.emitEvent({ kind: 'permissionAsked', requestId: asked.requestId, args: asked.request })
         // A tool call for a server hosted in this app (group chat tools): main answers it.
         else if (asked.subtype === 'mcp_message' && typeof asked.request.server_name === 'string') this.emitEvent({ kind: 'mcpMessage', requestId: asked.requestId, serverName: asked.request.server_name, message: asked.request.message })
+        else if (asked.subtype === 'hook_callback' && this.guard !== undefined) {
+          const answer = this.guard.answer(asked.request.callback_id, asked.request.input)
+          this.respond(asked.requestId, answer, answer === null ? "Delegatto doesn't know that hook." : undefined)
+        }
         // Nothing else is ever asked of this app. Silence would leave Claude Code waiting.
         else this.respond(asked.requestId, null, `Delegatto can't answer ${asked.subtype || 'that request'}.`)
         continue

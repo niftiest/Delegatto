@@ -129,6 +129,10 @@ export type AppSettings = {
   remoteChats: boolean
   /** Whether Delegatto may adjust claude.ai's page for a Remote Control chat. `ask`: not answered yet, so it doesn't. */
   remotePage: 'ask' | 'on' | 'off'
+  /** Chats can read designs and pages on the user's claude.ai account, and publish there. */
+  designs: boolean
+  /** Ask before a chat changes anything on claude.ai. */
+  askBeforePublish: boolean
   /** Claude Code itself is updated each time Delegatto starts. */
   updateClaudeOnStart: boolean
   /** Ask before sending a message with a key or password in it. */

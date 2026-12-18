@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { api } from '../api'
+import type { Design } from '../../shared/designs'
+import { DesignPicker } from './DesignPicker'
 import { CLAUDE_SIGN_IN_VARS, ENV_NAME, type EnvResult, type EnvVar } from '../../shared/env-types'
 
 /** Name and Value, with Save. The value is hidden as it's typed. */
@@ -122,15 +124,21 @@ export function VariablePicker({ onPick, onOpenSettings }: { onPick: (name: stri
   </>
 }
 
-/** The + beside the message box: attach files, or use a variable. */
-export function AddMenu({ open, onOpen, disabled, variables, onFiles, onPick, onOpenSettings }: {
-  open: 'menu' | 'variables' | null
-  onOpen: (next: 'menu' | 'variables' | null) => void
+/** What the + beside the message box is showing. */
+export type AddMenuPage = 'menu' | 'variables' | 'designs' | null
+
+/** The + beside the message box: attach files, or use a design or a variable. */
+export function AddMenu({ open, onOpen, disabled, variables, designs, onFiles, onPick, onDesign, onOpenDesign, onOpenSettings }: {
+  open: AddMenuPage
+  onOpen: (next: AddMenuPage) => void
   disabled: boolean
   /** False where Delegatto can't change them (not Windows). */
   variables: boolean
+  designs: boolean
   onFiles: (files: File[]) => void
   onPick: (name: string) => void
+  onDesign: (design: Design) => void
+  onOpenDesign?: (design: Design) => void
   onOpenSettings?: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -150,7 +158,7 @@ export function AddMenu({ open, onOpen, disabled, variables, onFiles, onPick, on
   }, [open, onOpen])
   return (
     <div ref={ref} className="add-menu-wrap">
-      <button type="button" className="composer-add" aria-label="Add to message" title="Attach files, or use a variable" aria-haspopup="menu" aria-expanded={open !== null}
+      <button type="button" className="composer-add" aria-label="Add to message" title={designs ? 'Attach files, or use a design or a variable' : 'Attach files, or use a variable'} aria-haspopup="menu" aria-expanded={open !== null}
         disabled={disabled} onClick={() => onOpen(open === null ? 'menu' : null)}>+</button>
       <input ref={fileRef} type="file" multiple hidden aria-label="Files to attach" onChange={e => {
         const files = Array.from(e.target.files ?? [])
@@ -161,7 +169,13 @@ export function AddMenu({ open, onOpen, disabled, variables, onFiles, onPick, on
       {open === 'menu' && (
         <div className="add-menu" role="menu">
           <button type="button" role="menuitem" autoFocus onClick={() => { onOpen(null); fileRef.current?.click() }}><span aria-hidden="true">📎</span> Attach files or photos</button>
+          {designs && <button type="button" role="menuitem" onClick={() => onOpen('designs')}><span aria-hidden="true">🎨</span> Use a design…</button>}
           {variables && <button type="button" role="menuitem" onClick={() => onOpen('variables')}><span aria-hidden="true">🔑</span> Variables</button>}
+        </div>
+      )}
+      {open === 'designs' && (
+        <div className="add-menu add-menu-vars" role="dialog" aria-label="Designs">
+          <DesignPicker onPick={d => { onOpen(null); onDesign(d) }} onOpen={onOpenDesign === undefined ? undefined : d => { onOpen(null); onOpenDesign(d) }} />
         </div>
       )}
       {open === 'variables' && (

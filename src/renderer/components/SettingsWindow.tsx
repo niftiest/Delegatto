@@ -1,7 +1,7 @@
 import { FONT_SCALE_DEFAULT, FONT_SCALE_MAX, FONT_SCALE_MIN, stepFontScale } from '../../shared/font-settings'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { RemoteChatsSettings } from './RemoteChats'
+import { RemoteChatsSettings, ClaudeWebSettings } from './RemoteChats'
 import type { AppSettings, SettingsSection } from '../../shared/shell-types'
 import { McpSettings } from './McpSettings'
 import { SkillsSettings } from './SkillsSettings'
@@ -214,6 +214,13 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                   value={settings.remotePage === 'on'} on={v => patch({ remotePage: v ? 'on' : 'off' })} />
               )}
               {settings.remoteChats && <RemoteChatsSettings />}
+              <Toggle label="Claude designs" hint="Chats can read the designs on your claude.ai account and build from them: pick one with + next to the message box, or paste its link. Also adds /design and /slides, which make new ones. Each opens beside the chat. This uses a Claude Code option Anthropic hasn't documented, so an update could break it."
+                value={settings.designs} on={v => patch({ designs: v })} />
+              {settings.designs && (
+                <Toggle label="Ask before changing anything on claude.ai" hint="Claude asks you before it publishes, changes or deletes something there, in every permission mode. Once you've allowed a page, the same chat can update it without asking again. What it publishes is private until you share it."
+                  value={settings.askBeforePublish} on={v => patch({ askBeforePublish: v })} />
+              )}
+              {settings.designs && !settings.remoteChats && <ClaudeWebSettings />}
             </Group>
           )}
           {section === 'audits' && (

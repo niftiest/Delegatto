@@ -27,9 +27,12 @@ import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates, PLAN_USAGE_ARGS } from './claude-info'
 import { RemoteChatsService } from '../remote-chats'
+import { DesignsService } from '../designs'
+import { ArtifactGuard } from './artifact-guard'
 import { signOutOfClaudeWeb } from '../claude-web'
 import { claudeUpdater, manifestUrl, sizeInManifest, updatesTurnedOff, watchDownload } from '../claude-update'
 import type { ClaudeUpdateState, RemoteChat } from '../../shared/remote-chats'
+import type { Design } from '../../shared/designs'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
 import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
@@ -43,7 +46,7 @@ import type { FolderTrust } from '../../shared/shell-run-types'
 import { homedir } from 'node:os'
 import { parseMcpServers } from './mcp-status'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from '../../shared/claude-info-types'
-import { controlErrorCode, defaultSpawn, setExtraDirInstructions, Transport } from './transport'
+import { ARTIFACTS_ON, controlErrorCode, defaultSpawn, setExtraDirInstructions, Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
 import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
 import { availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
@@ -213,6 +216,7 @@ const PLAN_CHECK_DELAY_MS = 3000
 const PANEL_TIMEOUT_MS = 45_000
 const PLUGIN_CLI_TIMEOUT_MS = 60_000
 /** A whole new Claude Code is over 300 MB, and cutting off a slow download would lose all of it. */
+const DESIGNS_TIMEOUT_MS = 45_000
 const CLAUDE_UPDATE_TIMEOUT_MS = 6 * 60 * 60_000
 /** After the window has opened, and after Delegatto's own update has had its chance to restart it. */
 const CLAUDE_UPDATE_DELAY_MS = 10_000
@@ -267,10 +271,12 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     return isExternallyLiveSession(sessionKey, { sessionsDir, owned: ownedProcesses })
   }
 
+  /** For chats and their / menu. Audits and the rest never get the artifact tools. */
+  const chatSpawn = (bin: string, args: string[], cwd: string): ReturnType<typeof defaultSpawn> => defaultSpawn(bin, args, cwd, getSettings(db).designs ? ARTIFACTS_ON : {})
   const pool = new SessionPool({
     idleReapMs: () => getSettings(db).idleReapMin * 60 * 1000,
     // Read at each start, so the setting applies from the next chat process on.
-    transportFactory: (spec) => { setExtraDirInstructions(getSettings(db).extraDirInstructions); return new Transport(spec, { claudeBin: claudeBin() }) },
+    transportFactory: (spec) => { setExtraDirInstructions(getSettings(db).extraDirInstructions); return new Transport(spec, { claudeBin: claudeBin(), spawnFn: chatSpawn, ...(getSettings(db).designs ? { guard: new ArtifactGuard(() => getSettings(db).askBeforePublish) } : {}) }) },
     isExternallyLive: isSessionExternallyLive,
     trustToAttest: cwd => trustToAttest(cwd),
     // A group chat member's chat is told about the room tools when it starts.
@@ -745,6 +751,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
   roomsApi.nameMemberChats()
   keepGroupChatsOn(db)
+  let designsOn = getSettings(db).designs
   let groupChatsOn = getSettings(db).groupChats
   // Empty projects an older version made when a new chat's folder ended in a slash.
   for (const dir of removeSlashShells(db, existsSync)) console.log(`[catalog] removed the empty project ${dir}, a twin of the real one`)
@@ -760,7 +767,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.resumeRoom, (_e, roomId: number) => roomsApi.resumeRoom(roomId))
   ipcMain.handle(ENGINE_IPC.searchRooms, (_e, query: unknown) => (typeof query === 'string' ? roomsApi.searchRooms(query) : []))
   const chromeOn = (): boolean => chromeEnabledFor(getSettings(db).chromeIntegration, () => claudeChromeDefault())
-  const claudeInfo = new ClaudeInfoService({ claudeBin, chromeEnabled: chromeOn })
+  const claudeInfo = new ClaudeInfoService({ claudeBin, chromeEnabled: chromeOn, spawnFn: chatSpawn })
   const planUsage = new PlanUsageTracker(join(app.getPath('userData'), 'plan-usage.json'))
   planUsage.onChange(u => { hub.send(ENGINE_IPC.planUsageChanged, u) })
   ipcMain.handle(ENGINE_IPC.planUsage, () => planUsage.get())
@@ -972,6 +979,21 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   })
   ipcMain.handle(ENGINE_IPC.remoteChats, (): PanelResult<RemoteChat[]> | Promise<PanelResult<RemoteChat[]>> =>
     getSettings(db).remoteChats ? remoteChats.list() : { ok: true, value: [] })
+  const designs = new DesignsService({
+    run: args => new Promise((done, fail) => {
+      const child = defaultSpawn(claudeBin(), args, homedir(), ARTIFACTS_ON)
+      let out = ''
+      const timer = setTimeout(() => { child.kill(); fail(new Error('Claude Code took too long to answer. Try again.')) }, DESIGNS_TIMEOUT_MS)
+      const end = (run: () => void): void => { clearTimeout(timer); run() }
+      child.stdout.on('data', (chunk: Buffer | string) => { out += chunk.toString() })
+      child.stderr.on('data', () => { /* drained so the pipe never blocks */ })
+      ;(child as unknown as { on(e: 'error', cb: (err: Error) => void): void }).on('error', err => end(() => fail(err)))
+      ;(child as unknown as { on(e: 'close', cb: () => void): void }).on('close', () => end(() => done(out)))
+      child.stdin.end()
+    })
+  })
+  ipcMain.handle(ENGINE_IPC.designs, (_e, refresh: unknown): PanelResult<Design[]> | Promise<PanelResult<Design[]>> =>
+    getSettings(db).designs ? designs.list(refresh === true) : { ok: true, value: [] })
   ipcMain.handle(ENGINE_IPC.claudeWebSignOut, () => signOutOfClaudeWeb())
   const updateClaude = claudeUpdater({
     run: args => new Promise((done, fail) => {
@@ -1302,6 +1324,12 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     activeAudits: () => audits.active(),
     variablesMayHaveChanged: () => { userEnv.mayHaveChanged() },
     settingsChanged: s => {
+      if (s.designs !== designsOn) {
+        designsOn = s.designs
+        // The tools come with the process, so each chat gets a new one on its next message.
+        claudeInfo.forget()
+        reloadChatsIn(null)
+      }
       if (s.groupChats === groupChatsOn) return
       groupChatsOn = s.groupChats
       roomsApi.switched(groupChatsOn)
@@ -1384,7 +1412,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envNameOf, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
-      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.designs, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
       clearTimeout(launchUpdate)
       remoteChats.dispose()
       audits.dispose()

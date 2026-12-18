@@ -14,7 +14,9 @@ import { HIJACK_WORKING_TEXT, hijackBlock } from '../../shared/hijack'
 import type { ClaudeAgent, ClaudeCommand, CommandSource } from '../../shared/claude-info-types'
 import { CompletionMenu, useClaudeInfo, useProjectFiles, type MenuItem } from './ComposerMenu'
 import { ComposerThumbnail } from './ChatImage'
-import { AddMenu } from './VariablesSettings'
+import { AddMenu, type AddMenuPage } from './VariablesSettings'
+import { designMessage } from '../../shared/designs'
+import { paneBus } from '../pane-bus'
 import { askAboutKeys, keysToAskAbout } from '../key-check'
 import { swapKeys, type FoundKey } from '../../shared/find-keys'
 
@@ -100,7 +102,11 @@ export function runningHint(queued: number): string {
     : 'Enter queues for Claude\'s next step · Esc stops'
 }
 
-export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables }: {
+export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables, designs = false, onOpenDesign }: {
+  /** Shows a claude.ai page beside the chat. */
+  onOpenDesign?: (url: string, title: string) => void
+  /** Offer the user's claude.ai designs under +. */
+  designs?: boolean
   /** Opens Settings > Environment variables. */
   onOpenVariables?: () => void
   /** True while a turn is in flight for this session. Enter queues instead
@@ -514,6 +520,11 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     updateText(next.text)
     textareaRef.current?.focus()
   }
+  const putDesign = (d: { url: string; title: string }): void => insertAtCaret(designMessage(d, boxNow.current.text.trim() === ''))
+  const putDesignRef = useRef(putDesign)
+  putDesignRef.current = putDesign
+  // From the design's own pane, beside the chat.
+  useEffect(() => paneBus.on(sessionPk, msg => { if (msg.kind === 'design') putDesignRef.current(msg.design) }), [sessionPk])
   /** Pictures go along as pictures. Claude opens anything else from its path. */
   async function attach(files: File[]): Promise<void> {
     const rest = files.filter(f => !PICTURE.test(f.type))
@@ -523,7 +534,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     if (mentions.length > 0) insertAtCaret(mentions.join(' '))
     else textareaRef.current?.focus()
   }
-  const [adding, setAdding] = useState<'menu' | 'variables' | null>(null)
+  const [adding, setAdding] = useState<AddMenuPage>(null)
 
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(e.clipboardData.files)
@@ -813,7 +824,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
         </button>
       )}
       <div className={`composer-box${blocked ? ' composer-box-locked' : ''}`} onDragOver={handleDragOver} onDrop={handleDrop}>
-        <AddMenu open={adding} onOpen={setAdding} disabled={blocked} variables={hasVariables()} onFiles={files => { void attach(files) }} onPick={insertAtCaret} onOpenSettings={onOpenVariables} />
+        <AddMenu open={adding} onOpen={setAdding} disabled={blocked} variables={hasVariables()} designs={designs} onDesign={putDesign} onOpenDesign={onOpenDesign === undefined ? undefined : d => onOpenDesign(d.url, d.title)} onFiles={files => { void attach(files) }} onPick={insertAtCaret} onOpenSettings={onOpenVariables} />
         <div className="composer-field">
           {highlights.length > 0 && (
             <div ref={highlightRef} className="composer-highlight" aria-hidden="true">
