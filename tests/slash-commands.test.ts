@@ -406,8 +406,9 @@ describe('composer completion', () => {
     expect(enter('/hooks')).toBe(false)
     expect(enter('/hooks', true)).toBe(true)
     expect(enter('see /upd')).toBe(true)
-    expect(enter('see /config')).toBe(false)
-    expect(enter('see /')).toBe(false)
+    expect(enter('see /config')).toBe(true)
+    expect(enter('see /')).toBe(true)
+    expect(enter('see /update-config')).toBe(true)
   })
 
   it('ranks commands: exact, prefix, plugin part, anywhere, description', () => {

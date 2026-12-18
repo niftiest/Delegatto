@@ -1751,12 +1751,13 @@ function commandScore(c: ClaudeCommand, q: string): number {
 /** Commands matching what's been typed, best first: exact name, start of the
  *  name, of an alias, of the part after "plugin:", anywhere in the name, then the
  *  description, with shorter names first. With nothing typed, everything grouped
- *  by where it's from. */
-export function filterCommands(commands: ClaudeCommand[], query: string, limit = 50): ClaudeCommand[] {
+ *  by where it's from. `nameOnly` leaves descriptions out, for mid-message, where a /word is
+ *  often a path that some description happens to mention. */
+export function filterCommands(commands: ClaudeCommand[], query: string, limit = 50, nameOnly = false): ClaudeCommand[] {
   const q = query.toLowerCase()
   return commands
     .map(c => ({ c, s: q === '' ? 0 : commandScore(c, q) }))
-    .filter(x => x.s >= 0)
+    .filter(x => x.s >= 0 && !(nameOnly && x.s === DESCRIPTION_ONLY))
     .sort((a, b) => a.s - b.s
       || (q === '' ? SOURCE_ORDER[a.c.source] - SOURCE_ORDER[b.c.source] : a.c.name.length - b.c.name.length)
       || a.c.name.localeCompare(b.c.name))
@@ -1775,12 +1776,11 @@ function isKnownCommand(text: string): boolean {
  *  narrowing the list and pressing Enter never sends half a name. `navigated`: the user
  *  chose it with the arrows. */
 export function enterFillsIn(c: ClaudeCommand, at: CompletionContext, navigated: boolean): boolean {
+  // Partway through a message there's usually more to type, even after a whole name.
+  if (at.mid === true) return true
   if (c.name === at.query) return false
   if (navigated) return true
-  const q = at.query.toLowerCase()
-  const starts = commandScore(c, q) <= STARTS_WITH
-  // Mid-message a / can be a path, so there it takes more than a word found somewhere in it.
-  if (at.mid === true) return q !== '' && starts
+  const starts = commandScore(c, at.query.toLowerCase()) <= STARTS_WITH
   // "/login" isn't in the list but does something, so it mustn't become one that mentions it.
   return starts || !isKnownCommand(`/${at.query}`)
 }

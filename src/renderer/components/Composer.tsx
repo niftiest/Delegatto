@@ -222,7 +222,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     if (completion === null) return { values: [] as string[], items: [] as MenuItem[], found: [] as ClaudeCommand[] }
     if (completion.kind === 'command') {
       // Mid-message, only what Claude Code tells Claude about: skills and prompt commands.
-      const found = filterCommands(completion.mid === true ? midCommands : knownCommands, completion.query)
+      const found = filterCommands(completion.mid === true ? midCommands : knownCommands, completion.query, 50, completion.mid === true)
       return { values: found.map(c => `/${c.name}`), items: found.map(commandMenuItem), found }
     }
     const found = rankMentions(files ?? [], agentList, completion.query)

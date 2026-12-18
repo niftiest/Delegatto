@@ -80,8 +80,31 @@ describe('Enter in the / menu', () => {
     expect(highlighted()).toBe('/cleanup')
     await key('Enter')
     expect(box.value).toBe('then run /cleanup '); expect(onSend).not.toHaveBeenCalled()
-    await type('look in /lean'); await key('Enter')
-    expect(onSend.mock.calls[0]![0]).toBe('look in /lean')
+    // A word found only in a description isn't offered here: "/dead" is more likely a path.
+    await type('look in /dead'); expect(highlighted()).toBeUndefined(); await key('Enter')
+    expect(onSend.mock.calls[0]![0]).toBe('look in /dead')
+  })
+  it('never sends a skill mid-sentence, partly or fully typed, with or without words after it', async () => {
+    const { box, type, key, onSend, highlighted } = mount()
+    const skills = COMMANDS.filter(c => c.source !== 'builtin').map(c => c.name)
+    for (const after of ['', ' and tell me']) for (const name of skills) for (let from = 0; from < name.length; from++) for (let to = from + 1; to <= name.length; to++) {
+      const typed = name.slice(from, to)
+      const before = `please use /${typed}`
+      await type('')
+      fireEvent.change(box, { target: { value: before + after, selectionStart: before.length, selectionEnd: before.length } }); await flush()
+      const pick = highlighted()
+      expect(pick, typed).toBeTruthy()
+      await key('Enter')
+      expect(onSend, typed).not.toHaveBeenCalled()
+      expect(box.value, typed).toBe(`please use ${pick} ${after.trimStart()}`)
+    }
+  })
+  it('sends on the next Enter, once the skill is in', async () => {
+    const { type, key, onSend } = mount()
+    await type('please use /cleanup'); await key('Enter')
+    expect(onSend).not.toHaveBeenCalled()
+    await key('Enter')
+    expect(onSend.mock.calls[0]![0]).toBe('please use /cleanup ')
   })
   it('offers every command after a space or a blank line too', async () => {
     const { box, type, key, highlighted } = mount()
