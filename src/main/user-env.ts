@@ -118,6 +118,11 @@ export class UserEnv {
     try { return (await this.ask({ op: 'list' })).vars.find(v => same(v.name, name))?.value ?? null } catch { return null }
   }
 
+  /** The variable that has this value, so a key that's saved already isn't saved twice. */
+  async nameOf(value: string): Promise<string | null> {
+    try { return (await this.ask({ op: 'list' })).vars.find(v => v.value === value)?.name ?? null } catch { return null }
+  }
+
   set(rawName: string, rawValue: string): Promise<EnvResult> {
     const name = rawName.trim(), value = rawValue.replace(/[\r\n]+$/, '')
     return this.inTurn(`Windows didn’t save ${name}.`, async () => {

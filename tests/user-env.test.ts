@@ -29,6 +29,8 @@ describe('the list', () => {
     expect(JSON.stringify(r)).not.toContain('shh')
     expect(await env.reveal('API_KEY')).toBe('shh')
     expect(await env.reveal('nope')).toBeNull()
+    expect(await env.nameOf('shh')).toBe('api_key')
+    expect(await env.nameOf('SHH')).toBeNull()
   })
   it('gives chats what was added in Windows since the app started, once', async () => {
     const s = setup({ OLD: '1', NEW: '2' }, { env: { OLD: 'mine' } })

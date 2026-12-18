@@ -125,4 +125,6 @@ export type AppSettings = {
   // Experimental features
   /** Group chats are shown and run. Off, their rooms are paused and kept. */
   groupChats: boolean
+  /** Ask before sending a message with a key or password in it. */
+  keyWarning: boolean
 }

@@ -169,6 +169,7 @@ const api: DelegattoApi & EngineApi = {
   },
   envList: () => ipcRenderer.invoke(ENGINE_IPC.envList),
   envReveal: (name: string) => ipcRenderer.invoke(ENGINE_IPC.envReveal, name),
+  envNameOf: (value: string) => ipcRenderer.invoke(ENGINE_IPC.envNameOf, value),
   envSet: (name: string, value: string) => ipcRenderer.invoke(ENGINE_IPC.envSet, name, value),
   envRemove: (name: string) => ipcRenderer.invoke(ENGINE_IPC.envRemove, name),
   pathForFile: async (file: File) => webUtils.getPathForFile(file),

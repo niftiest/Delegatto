@@ -63,7 +63,8 @@ describe('Claude reply formatting', () => {
     expect(out).toContain('plain')
     expect(out).toContain('hljs-built_in')
     expect(out).toContain('kept')
-    expect(html('```js\nconst a = 1\n```', false)).not.toContain('hljs-')
+    // While the reply is still being written, too.
+    expect(html('```js\nconst a = 1\n```', false)).toContain('hljs-keyword')
   })
 
   it('links: named, bare and without the trailing full stop', () => {

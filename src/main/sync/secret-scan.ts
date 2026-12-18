@@ -1,36 +1,11 @@
 import { createHash } from 'node:crypto'
+import { KEY_RULES as RULES, PLACEHOLDER, entropy, maskKey as mask } from '../../shared/find-keys'
 import type { SecretConfidence, SecretFinding } from '../../shared/sync-types'
 
 /** Finds likely keys and passwords in chat text. Known key formats are reliable. A
  *  random-looking value next to a word like "password" is only "possible". A key in a
  *  screenshot, or a password that looks like an ordinary word, can't be found at all,
  *  which is why sync also encrypts. */
-
-type Rule = { name: string; confidence: SecretConfidence; pattern: RegExp; group?: number; minEntropy: number }
-
-const RULES: Rule[] = [
-  { name: 'Anthropic API key', confidence: 'definite', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g, minEntropy: 3 },
-  { name: 'OpenRouter API key', confidence: 'definite', pattern: /\bsk-or-v\d-[A-Za-z0-9]{20,}/g, minEntropy: 3 },
-  { name: 'OpenAI API key', confidence: 'definite', pattern: /\bsk-(?:proj-|svcacct-)?(?!ant-|or-)[A-Za-z0-9_-]{32,}/g, minEntropy: 3.2 },
-  { name: 'GitHub token', confidence: 'definite', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})/g, minEntropy: 3 },
-  { name: 'AWS access key', confidence: 'definite', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, minEntropy: 2.5 },
-  { name: 'Slack token', confidence: 'definite', pattern: /\bxox[abprs]-[A-Za-z0-9-]{20,}/g, minEntropy: 3 },
-  { name: 'Google API key', confidence: 'definite', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, minEntropy: 3 },
-  { name: 'Stripe key', confidence: 'definite', pattern: /\b[sr]k_live_[0-9A-Za-z]{20,}/g, minEntropy: 3 },
-  { name: 'Private key', confidence: 'definite', pattern: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g, minEntropy: 0 },
-  { name: 'Login token (JWT)', confidence: 'definite', pattern: /\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}/g, minEntropy: 3.5 },
-  { name: 'Password in a web address', confidence: 'possible', pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/"'\\]+:([^\s@/"'\\]{6,})@/gi, group: 1, minEntropy: 2.5 },
-  {
-    name: 'Password or key',
-    confidence: 'possible',
-    pattern: /\b(?:password|passwd|pwd|secret|api[_-]?key|auth[_-]?token|access[_-]?token|access[_-]?key|client[_-]?secret)\b(?:\\*["'])?\s*(?:[:=]|=>)\s*(?:\\*["'])?([A-Za-z0-9+/_.!@#$%^&*~-]{12,})/gi,
-    group: 1,
-    minEntropy: 3.4
-  }
-]
-
-/** Words that mark an example rather than a real value. */
-const PLACEHOLDER = /(?:xxx|\.\.\.|\*\*\*|example|sample|placeholder|changeme|your[_-]?|<|>|\$\{|process\.env|undefined|null\b|true\b|false\b|redacted|dummy|fake|test[_-]?key|abcdef|123456)/i
 
 /** Longer than any key. Pictures are base64 inside a transcript, can run to many megabytes
  *  in a single row, and could match by accident. */
@@ -46,24 +21,8 @@ export type RawFinding = {
   secret: string
 }
 
-function entropy(text: string): number {
-  const counts = new Map<string, number>()
-  for (const c of text) counts.set(c, (counts.get(c) ?? 0) + 1)
-  let bits = 0
-  for (const n of counts.values()) {
-    const p = n / text.length
-    bits -= p * Math.log2(p)
-  }
-  return bits
-}
-
 export function fingerprintOf(secret: string): string {
   return createHash('sha256').update(secret).digest('hex').slice(0, 24)
-}
-
-function mask(secret: string): string {
-  if (secret.length <= 8) return '•'.repeat(secret.length)
-  return `${secret.slice(0, 4)}…${secret.slice(-2)}`
 }
 
 function isTokenChar(code: number): boolean {

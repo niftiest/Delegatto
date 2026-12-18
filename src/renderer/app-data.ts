@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { api } from './api'
 import type { ChannelRow } from '../shared/types'
 import { FOLDER_MISSING, SHELL_OUTPUT_SENT, type Elicitation, type PermissionRequest, type RemoteSession } from '../shared/engine-types'
+import { setKeyWarning } from './key-check'
 import { limitCleared } from './usage-limit'
 import type { AppSettings } from '../shared/shell-types'
 import { NO_PLAN_USAGE, type PlanUsage } from '../shared/plan-usage'
@@ -55,6 +56,8 @@ export function useAppData(refreshNav: () => void): AppData {
   // read it (e.g. showToolCalls in the transcript) fall back to sensible
   // defaults while null so nothing flickers on first paint.
   const [settings, setSettings] = useState<AppSettings | null>(null)
+  const checkKeys = settings?.keyWarning ?? true
+  useEffect(() => setKeyWarning(checkKeys), [checkKeys])
   const [agentRunsByPk, setAgentRunsByPk] = useState<ReadonlyMap<number, AgentRun[]>>(new Map())
   // What MCP servers are asking, by chat, kept for a chat that isn't on screen.
   const [elicitations, setElicitations] = useState<Map<number, Elicitation[]>>(new Map())

@@ -15,6 +15,8 @@ import type { ClaudeAgent, ClaudeCommand, CommandSource } from '../../shared/cla
 import { CompletionMenu, useClaudeInfo, useProjectFiles, type MenuItem } from './ComposerMenu'
 import { ComposerThumbnail } from './ChatImage'
 import { AddMenu } from './VariablesSettings'
+import { askAboutKeys, keysToAskAbout } from '../key-check'
+import { swapKeys, type FoundKey } from '../../shared/find-keys'
 
 /** The pictures Claude takes as pictures. Any other file goes in as its path. */
 const PICTURE = /^image\/(?:png|jpeg|gif|webp)$/
@@ -466,7 +468,8 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     clearArmedAt.current = 0
     setClearHint(false)
     const cleared = buildOutgoingText(text, pastedChips).trim()
-    if (cleared.length > 0) {
+    // What's cleared can be brought back with Up, from a file. A key shouldn't be in it.
+    if (cleared.length > 0 && keysToAskAbout(cleared).length === 0) {
       void api.keepInHistory(sessionPk, cleared)
       setHistory(prev => prev === null ? prev : [cleared, ...prev.filter(t => t !== cleared)])
     }
@@ -549,6 +552,23 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     if (!blocked) void attach(Array.from(e.dataTransfer.files))
   }
 
+  const sendAgain = useRef(attemptSend)
+  sendAgain.current = attemptSend
+  const chatNow = useRef<number | null>(sessionPk)
+  chatNow.current = sessionPk
+  useEffect(() => () => { chatNow.current = null }, [])
+  /** There's a key in the message: send it, go back to it, or put a variable's name in its place. */
+  async function askFirst(keys: FoundKey[], now: boolean): Promise<void> {
+    const answer = await askAboutKeys(keys)
+    if (chatNow.current !== sessionPk) return
+    if (answer.kind === 'send') { sendAgain.current(now); return }
+    if (answer.kind === 'swap') {
+      updateText(swapKeys(textRef.current, answer.swaps))
+      setPastedChips(prev => prev.map(p => ({ ...p, text: swapKeys(p.text, answer.swaps) })))
+    }
+    textareaRef.current?.focus()
+  }
+
   function attemptSend(now = false) {
     // Guard against an empty send using what would actually go out: box text
     // combined with any pasted chips (a lone image with no text still
@@ -558,6 +578,8 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     if (wouldSend.trim().length === 0 && imageChips.length === 0) return
     if (blocked) return
     if (hasVariables() && isVariablesCommand(wouldSend)) { updateText(''); setAdding('variables'); return }
+    const keys = keysToAskAbout(wouldSend)
+    if (keys.length > 0) { void askFirst(keys, now); return }
     onSubmit?.()
     if (onShellCommand !== undefined && wouldSend.trimStart().startsWith('!')) {
       const command = wouldSend.trimStart().slice(1).trim()

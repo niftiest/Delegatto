@@ -9,7 +9,7 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 ## Features
 
 - Every project and chat in one list, found automatically, with favorites, groups, custom names and icons
-- Split view, with two, three or four chats side by side that you can drag to rearrange
+- Split view, with two, three or four chats side by side that you can drag to rearrange, and save to open again in one click
 - Group chats, where Claude agents working in different projects hand work to each other when you @-tag them (experimental: turn it on in Settings > Experimental features)
 - Combine a project's chats into one: Claude writes and checks notes from the others, and a word-for-word copy is kept before they're deleted
 - Live replies, with Claude's thinking, tool calls and subagents as they happen
@@ -20,6 +20,7 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 - Project syncing across your PCs through a private GitHub repo you own, encrypted
 - Project backup and restore, plus a cleanup screen for Claude Code's history
 - Shows your plan usage, or your API cost and tokens, with an optional spending cap
+- A warning before you send a key or password in a message, with a button to save it as an environment variable and send its name instead
 - Theme it to your liking: built-in themes including a Terminal look, your own colors and fonts, and themes you can import and share
 - Pin messages, rewind a chat, fork it, or ask a side question with `/btw`
 - Desktop notifications, quiet hours and a system tray mode

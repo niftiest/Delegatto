@@ -215,6 +215,8 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
           )}
           {section === 'variables' && (
             <Group title="Environment variables">
+              <Toggle label="Warn before sending a key or password" hint="Delegatto looks for them in each message before it goes, and offers to save them here instead. Nothing is checked online."
+                value={settings.keyWarning} on={v => patch({ keyWarning: v })} />
               {IS_WINDOWS ? <VariablesSettings /> : <p className="settings-note">Delegatto can only change these on Windows.</p>}
             </Group>
           )}

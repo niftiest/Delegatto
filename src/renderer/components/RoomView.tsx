@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveEvent } from '../../shared/engine-types'
+import { askAboutKeys, keysToAskAbout } from '../key-check'
+import { swapKeys } from '../../shared/find-keys'
 import { api } from '../api'
 import type { ChannelRow } from '../../shared/types'
 import type { Room, RoomMemberView, RoomPost } from '../../shared/rooms'
@@ -129,10 +131,22 @@ export function RoomView({ roomId, channels, onOpenChat, onDeleted = () => {}, f
   const send = (): void => {
     const text = draft.trim()
     if (text.length === 0) return
+    const keys = keysToAskAbout(text)
+    if (keys.length > 0) {
+      void askAboutKeys(keys).then(answer => {
+        if (answer.kind === 'send') sendAgain.current()
+        else if (answer.kind === 'swap') setDraft(d => swapKeys(d, answer.swaps))
+        boxRef.current?.focus()
+      })
+      return
+    }
     setDraft('')
     setCursor(0)
     void api.postToRoom(roomId, text)
   }
+
+  const sendAgain = useRef(send)
+  sendAgain.current = send
 
   if (room === null && !loaded) return <div className="room" />
   if (room === null) return <div className="room room-missing"><p className="field-note">This group chat isn’t there anymore.</p></div>

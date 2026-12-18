@@ -1960,3 +1960,12 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
   border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px color-mix(in srgb, var(--shadow) 35%, transparent); }
 .panel-name .modal-actions { margin-top:8px; }
 .split-strip-panel { flex:none; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; font-weight:700; color:var(--txt); }
+
+/* The question before a message with a key in it is sent. */
+.modal.key-warning { width:520px; }
+.key-warning-list { display:flex; flex-direction:column; gap:8px; max-height:40vh; overflow-y:auto; margin-bottom:12px; }
+.key-warning-row { padding:10px 12px; background:var(--s2); border-radius:6px; }
+.key-warning-what { display:flex; align-items:baseline; justify-content:space-between; gap:10px; font-size:13px; }
+.key-warning-what code { font-family:var(--mono); font-size:12px; color:var(--mu); }
+.key-warning-row .field-input { margin-top:8px; }
+.key-warning > .settings-note { margin:10px 0 0; }

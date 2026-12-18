@@ -70,6 +70,7 @@ export const ENGINE_IPC = {
   /** Settings > Environment variables, and the + beside the message box. */
   envList: 'engine:envList',
   envReveal: 'engine:envReveal',
+  envNameOf: 'engine:envNameOf',
   envSet: 'engine:envSet',
   envRemove: 'engine:envRemove',
   killEngine: 'engine:kill',
@@ -338,6 +339,8 @@ export type EngineApi = {
   envList(): Promise<EnvResult>
   /** One variable's value, or null when there's none. */
   envReveal(name: string): Promise<string | null>
+  /** The variable that has exactly this value, or null. */
+  envNameOf(value: string): Promise<string | null>
   /** Adds or replaces one. Chats have it from their next message. */
   envSet(name: string, value: string): Promise<EnvResult>
   envRemove(name: string): Promise<EnvResult>

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Elicitation, PermissionRequest } from '../../shared/engine-types'
+import { askAboutKeys, keysToAskAbout } from '../key-check'
+import { swapKeys } from '../../shared/find-keys'
 import {
   answerText, formContent, initialFormValues, parseFormSchema, parseQuestions, questionsResult,
   type FormField, type FormValues, type QuestionAnswer
@@ -18,6 +20,15 @@ export function QuestionCard({ req, onResolve }: {
     setAnswers(prev => new Map(prev).set(question, next(prev.get(question) ?? { picked: [], other: '' })))
   }
   const ready = questions.every(q => answerText(answers.get(q.question)).length > 0)
+
+  async function send(): Promise<void> {
+    const keys = keysToAskAbout([...answers.values()].map(a => a.other).join('\n'))
+    const answer = keys.length === 0 ? { kind: 'send' as const } : await askAboutKeys(keys)
+    if (answer.kind === 'swap') setAnswers(prev => new Map([...prev].map(([q, a]) => [q, { ...a, other: swapKeys(a.other, answer.swaps) }])))
+    if (answer.kind !== 'send') return
+    setDone('answered')
+    onResolve(req.id, 'allow', questionsResult(req.input, questions, answers))
+  }
 
   return (
     <div className="perm-card plan-card question-card">
@@ -45,7 +56,7 @@ export function QuestionCard({ req, onResolve }: {
       })}
       <div className="perm-actions">
         <button type="button" className="btn-primary" disabled={done !== null || !ready}
-          onClick={() => { setDone('answered'); onResolve(req.id, 'allow', questionsResult(req.input, questions, answers)) }}>
+          onClick={() => void send()}>
           Send answer
         </button>
         <button type="button" className="btn-secondary" disabled={done !== null}
