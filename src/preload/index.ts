@@ -1,4 +1,5 @@
 import type { AuditRuns } from '../shared/audit-types'
+import type { CombineRuns } from '../shared/combine-types'
 import type { TextMenuRequest } from '../shared/text-menu'
 import type { PlanUsage } from '../shared/plan-usage'
 import type { AppDialogRequest } from '../shared/app-dialog'
@@ -283,6 +284,16 @@ const manage: ManageApi = {
   endSessions: pids => ipcRenderer.invoke(MANAGE_IPC.endSessions, pids),
   executeDelete: (target, keys, restorePoint) => ipcRenderer.invoke(MANAGE_IPC.executeDelete, target, keys, restorePoint),
   showInFolder: path => ipcRenderer.invoke(MANAGE_IPC.showInFolder, path),
+  combineChats: projectId => ipcRenderer.invoke(MANAGE_IPC.combineChats, projectId),
+  combineRuns: () => ipcRenderer.invoke(MANAGE_IPC.combineRuns),
+  combineStart: (projectId, mainPk, pks) => ipcRenderer.invoke(MANAGE_IPC.combineStart, projectId, mainPk, pks),
+  combineApply: (projectId, notes) => ipcRenderer.invoke(MANAGE_IPC.combineApply, projectId, notes),
+  combineDismiss: projectId => ipcRenderer.invoke(MANAGE_IPC.combineDismiss, projectId),
+  onCombineChanged: cb => {
+    const listener = (_e: unknown, runs: CombineRuns): void => { cb(runs) }
+    ipcRenderer.on(MANAGE_IPC.combineChanged, listener)
+    return () => { ipcRenderer.off(MANAGE_IPC.combineChanged, listener) }
+  },
 
   manageProjects: () => ipcRenderer.invoke(MANAGE_IPC.listProjects),
   projectDetail: workingDir => ipcRenderer.invoke(MANAGE_IPC.projectDetail, workingDir),

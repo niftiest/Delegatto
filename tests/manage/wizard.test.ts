@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openCatalog, type Catalog } from '../../src/main/catalog/db'
 import { encodePath } from '../../src/main/manage/paths'
@@ -8,6 +8,7 @@ import type { FileRemover } from '../../src/main/manage/types'
 import type { LiveSession } from '../../src/main/manage/live'
 import { ArchiveService } from '../../src/main/manage/archive'
 import { DeleteWizard, endSessions, type ManageDeps } from '../../src/main/manage/wizard'
+import { deleteOneChat } from '../../src/main/manage/delete-one'
 import { FakeClaudeTree } from './fake-tree'
 
 const trees: FakeClaudeTree[] = []
@@ -218,5 +219,51 @@ describe('endSessions', () => {
     expect(stopped).toEqual([['MINE']])
     expect(terminated).toEqual([[2]])
     expect(r.ended.sort()).toEqual([1, 2])
+  })
+})
+
+describe('deleting one chat without the wizard\'s questions', () => {
+  function oneOfTwo(remover: FileRemover = recyclable, live: LiveSession[] = [], extra: Partial<ManageDeps> = {}) {
+    const t = tree(), dir = t.workDir('Solo')
+    t.addSession(dir, 'old'); t.addSession(dir, 'main'); t.addMemory(dir, 'm.md', 'mem')
+    const db = openCatalog(':memory:')
+    const project = db.prepare('INSERT INTO projects (dir_name, cwd) VALUES (?, ?)').run(encodePath(dir), dir).lastInsertRowid
+    const file = (id: string): string => join(t.paths.projectsDir, encodePath(dir), id + '.jsonl')
+    const add = (id: string): number => Number(db.prepare("INSERT INTO sessions (project_id, session_id, kind, file_path) VALUES (?, ?, 'main', ?)").run(project, id, file(id)).lastInsertRowid)
+    const old = add('old'), main = add('main')
+    const d = deps(t, live, { getRemover: async () => remover, ...extra })
+    const run = (pk: number): Promise<string | null> => deleteOneChat(db, new DeleteWizard(db, d), pids => endSessions(d, pids), pk, 1)
+    const left = (): number[] => (db.prepare('SELECT id FROM sessions ORDER BY id').all() as Array<{ id: number }>).map(r => r.id)
+    return { t, dir, old, main, file, run, left }
+  }
+  const running = (id: string, cwd: string): LiveSession => ({ pid: 7, sessionId: id, cwd, name: null }) as LiveSession
+
+  it('removes that chat alone, from disk and the list', async () => {
+    const x = oneOfTwo()
+    expect(await x.run(x.old)).toBeNull()
+    expect([existsSync(x.file('old')), existsSync(x.file('main')), x.left()]).toEqual([false, true, [x.main]])
+    expect(existsSync(join(x.t.paths.projectsDir, encodePath(x.dir), 'memory', 'm.md'))).toBe(true)
+  })
+
+  it('keeps one that a terminal has open, or that would skip the Recycle Bin', async () => {
+    const open = oneOfTwo(recyclable, [running('old', 'x')])
+    expect(await open.run(open.old)).toMatch(/open in a terminal/)
+    const gone = oneOfTwo(permanentRemover)
+    expect(await gone.run(gone.old)).toMatch(/Recycle Bin/)
+    for (const x of [open, gone]) expect([existsSync(x.file('old')), x.left().length]).toEqual([true, 2])
+  })
+
+  it('closes Delegatto\'s own idle process for it first', async () => {
+    const live = [running('old', 'x')]
+    const x = oneOfTwo(recyclable, live, { ownedSessionIds: () => ['old'], stopOwned: () => { live.length = 0 } })
+    expect(await x.run(x.old)).toBeNull()
+    expect(existsSync(x.file('old'))).toBe(false)
+  })
+
+  it('takes one whose file is already gone off the list', async () => {
+    const x = oneOfTwo()
+    rmSync(x.file('old'))
+    expect(await x.run(x.old)).toBeNull()
+    expect(x.left()).toEqual([x.main])
   })
 })

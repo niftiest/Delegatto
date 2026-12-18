@@ -3,6 +3,8 @@
  *  Restore points / Live sessions tabs. Renderer <-> main only; the actual
  *  work lives in src/main/manage (electron-free) behind src/main/manage-ipc.ts. */
 
+import type { CombineChat, CombineRuns } from './combine-types'
+
 export const MANAGE_IPC = {
   // Delete wizard
   planDelete: 'manage:planDelete',
@@ -35,7 +37,15 @@ export const MANAGE_IPC = {
   exportNotes: 'manage:exportNotes',
   openInEditor: 'manage:openInEditor',
   // Live sessions tab
-  liveSessions: 'manage:liveSessions'
+  liveSessions: 'manage:liveSessions',
+  // Combining a project's chats
+  combineChats: 'manage:combineChats',
+  combineRuns: 'manage:combineRuns',
+  combineStart: 'manage:combineStart',
+  combineApply: 'manage:combineApply',
+  combineDismiss: 'manage:combineDismiss',
+  /** main -> renderer: CombineRuns */
+  combineChanged: 'manage:combineChanged'
 } as const
 
 /** What to delete: one chat (by catalog session pk), a whole project (by its
@@ -273,4 +283,15 @@ export type ManageApi = {
   openInEditor(path: string): Promise<string | null>
 
   liveSessions(): Promise<WizardProcess[]>
+
+  /** A project's chats, for choosing which to combine. */
+  combineChats(projectId: number): Promise<CombineChat[]>
+  combineRuns(): Promise<CombineRuns>
+  /** Writes and checks the notes in the background. Answers why it couldn't start, or null. */
+  combineStart(projectId: number, mainPk: number, pks: number[]): Promise<string | null>
+  /** Gives the main chat these notes and deletes the others. Settles when it's over. */
+  combineApply(projectId: number, notes: string): Promise<void>
+  /** Stops a run, or forgets a finished one. */
+  combineDismiss(projectId: number): Promise<void>
+  onCombineChanged(cb: (runs: CombineRuns) => void): () => void
 }

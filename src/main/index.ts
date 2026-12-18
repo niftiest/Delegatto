@@ -8,6 +8,7 @@ import { openCatalog } from './catalog/db'
 import { registerIpc } from './ipc'
 import { registerEngineIpc, type EngineIpcHandle } from './engine/engine-ipc'
 import { registerManageIpc } from './manage-ipc'
+import { MANAGE_IPC } from '../shared/manage-types'
 import { registerSyncIpc, type SyncIpcHandle } from './sync-ipc'
 import { installFileLog } from './file-log'
 import { registerUpdater } from './updater'
@@ -269,16 +270,21 @@ function createWindow(): void {
   })
   sync = registerSyncIpc(db, hub, engine)
   const manage = registerManageIpc(db, engine, undefined, (from, to) => { void sync?.projectFolderRenamed(from, to) },
-    workingDir => { void sync?.projectDeleted(workingDir) })
+    workingDir => { void sync?.projectDeleted(workingDir) },
+    {
+      storePath: join(app.getPath('userData'), 'combine.json'), model: () => getSettings(db).defaultModel,
+      changed: runs => { hub.send(MANAGE_IPC.combineChanged, runs) }
+    })
   const claudeSettings = registerClaudeSettingsIpc(db, hub, engine)
   const updater = registerUpdater(hub, {
     autoCheck: () => getSettings(db).autoCheckUpdates,
     autoInstall: () => getSettings(db).autoInstallUpdates,
     updateOnStart: () => getSettings(db).updateOnStart,
-    activeWork: () => engine?.activeWork() ?? 0,
+    activeWork: () => (engine?.activeWork() ?? 0) + manage.activeCombines(),
     activeChats: () => {
       const n = engine?.activeAudits() ?? 0
-      return n === 0 ? updaterChats() : [...updaterChats(), n === 1 ? 'A prompt audit (Settings > Audits)' : `${n} prompt audits (Settings > Audits)`]
+      const others = manage.activeCombines() > 0 ? [...updaterChats(), 'Combining a project’s chats'] : updaterChats()
+      return n === 0 ? others : [...others, n === 1 ? 'A prompt audit (Settings > Audits)' : `${n} prompt audits (Settings > Audits)`]
     },
     resumedChat: resumed?.chat ?? null,
     saveForRestart: chat => {

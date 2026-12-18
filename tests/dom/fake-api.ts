@@ -32,6 +32,9 @@ const SYNC_OFF: SyncStatus = {
 const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => infer R ? Awaited<R> : never } = {
   getSettings: () => ({ ...DEFAULT_SETTINGS }),
   planUsage: () => NO_PLAN_USAGE,
+  combineChats: () => [],
+  combineRuns: () => ({}),
+  combineStart: () => null,
   auditRows: () => [],
   auditRuns: () => ({}),
   auditReport: () => null,

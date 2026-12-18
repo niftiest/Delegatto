@@ -10,6 +10,10 @@ import { getLiveSessions } from './manage/live'
 import { endAll } from './manage/terminate'
 import { DeleteWizard, endSessions, type ManageDeps } from './manage/wizard'
 import { ManageController } from './manage/controller'
+import { deleteOneChat } from './manage/delete-one'
+import { CombineService, type CombineDeps } from './combine'
+import { loadTranscript } from './ipc'
+import type { CombineRuns } from '../shared/combine-types'
 import type { FileRemover } from './manage/types'
 import {
   MANAGE_IPC, type ContentSearchEvent, type DeleteOutcome, type DeleteTarget, type ManageResult
@@ -64,8 +68,11 @@ async function saveZip(e: IpcMainInvokeEvent, title: string, defaultName: string
   return r.canceled || r.filePath === undefined || r.filePath === '' ? null : r.filePath
 }
 
+export type CombineOptions = Pick<CombineDeps, 'storePath' | 'model'> & { changed(runs: CombineRuns): void }
+
 export function registerManageIpc(db: Catalog, engine: EngineIpcHandle, paths: ClaudePaths = defaultPaths(),
-  onProjectFolderRenamed?: (from: string, to: string) => void, onProjectDeleted?: (workingDir: string) => void): { dispose(): void } {
+  onProjectFolderRenamed?: (from: string, to: string) => void, onProjectDeleted?: (workingDir: string) => void,
+  combineOpts?: CombineOptions): { dispose(): void; activeCombines(): number } {
   const drives = fixedDrives()
   let remover: FileRemover | null = null
 
@@ -96,6 +103,15 @@ export function registerManageIpc(db: Catalog, engine: EngineIpcHandle, paths: C
     if (r.ok) await ctl.afterChange()
     return r
   }
+
+  const combine = combineOpts === undefined ? null : new CombineService({
+    db, storePath: combineOpts.storePath, model: combineOpts.model, claudeBin: () => engine.claudeBin(),
+    transcript: async pk => (await loadTranscript(db, pk, { limit: Number.MAX_SAFE_INTEGER })).items,
+    busy: pk => engine.chatBusy(pk),
+    tell: (pk, text) => engine.tellChat(pk, text),
+    deleteChat: pk => deleteOneChat(db, wizard, pids => endSessions(deps, pids), pk)
+  })
+  if (combine !== null) combine.onChange(runs => { combineOpts?.changed(runs) })
 
   const handlers: Record<string, (e: IpcMainInvokeEvent, ...args: never[]) => unknown> = {
     // ---- Delete wizard
@@ -161,13 +177,28 @@ export function registerManageIpc(db: Catalog, engine: EngineIpcHandle, paths: C
     },
 
     // ---- Live sessions
-    [MANAGE_IPC.liveSessions]: () => ctl.liveSessions()
+    [MANAGE_IPC.liveSessions]: () => ctl.liveSessions(),
+
+    // ---- Combining chats
+    [MANAGE_IPC.combineChats]: (_e, projectId: number) => combine?.chats(projectId) ?? [],
+    [MANAGE_IPC.combineRuns]: () => combine?.runs() ?? {},
+    [MANAGE_IPC.combineStart]: (_e, projectId: number, mainPk: number, pks: number[]): string | null => {
+      try { combine?.start(projectId, mainPk, Array.isArray(pks) ? pks : []); return null } catch (err) { return err instanceof Error ? err.message : String(err) }
+    },
+    [MANAGE_IPC.combineApply]: async (_e, projectId: number, notes: string) => {
+      ctl.cancelAllSearches()
+      await combine?.apply(projectId, String(notes ?? ''))
+      await ctl.afterChange()
+    },
+    [MANAGE_IPC.combineDismiss]: (_e, projectId: number) => { combine?.dismiss(projectId) }
   }
 
   for (const [ch, fn] of Object.entries(handlers)) ipcMain.handle(ch, fn as (e: IpcMainInvokeEvent, ...args: unknown[]) => unknown)
 
   return {
+    activeCombines: () => combine?.active() ?? 0,
     dispose() {
+      combine?.dispose()
       ctl.cancelAllSearches()
       for (const ch of Object.keys(handlers)) ipcMain.removeHandler(ch)
     }

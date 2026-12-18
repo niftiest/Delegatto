@@ -6,6 +6,7 @@ import { MANAGE_IPC } from '../src/shared/manage-types'
 const root = join(__dirname, '..')
 // Normalised: a Windows checkout (core.autocrlf) has CRLF line endings.
 const preloadSrc = readFileSync(join(root, 'src/preload/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+const mainSrc = readFileSync(join(root, 'src/main/index.ts'), 'utf8')
 const manageIpcSrc = readFileSync(join(root, 'src/main/manage-ipc.ts'), 'utf8')
 
 /** Top-level method names of an object literal `const <name>: ... = { ... }` in the preload. */
@@ -25,6 +26,7 @@ describe('Manage IPC contract', () => {
         expect(manageIpcSrc).toMatch(/sender\.send\(\s*MANAGE_IPC\.searchEvent\b/)
         continue
       }
+      if (key === 'combineChanged') { expect(mainSrc).toMatch(/hub\.send\(\s*MANAGE_IPC\.combineChanged\b/); continue }
       expect(manageIpcSrc).toMatch(new RegExp(`\\[MANAGE_IPC\\.${key}\\]:`))
     }
   })

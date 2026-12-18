@@ -25,7 +25,10 @@ function indent(text: string, first: string, rest: string): string {
   return text.split('\n').map((line, n) => `${n === 0 ? first : rest}${line}`.trimEnd()).join('\n')
 }
 
-export function exportText(items: RenderItem[], header: { title: string; cwd: string | null }): string {
+/** `results`: false leaves out what tools returned. `image`: what to write for a picture. Agents'
+ *  answers are whole with `agents`, since their own chats aren't in the export. */
+export function exportText(items: RenderItem[], header: { title: string; cwd: string | null },
+  opts: { results?: boolean; agents?: boolean; image?: (source: unknown) => string } = {}): string {
   const parts: string[] = [`# ${header.title}`]
   if (header.cwd !== null && header.cwd !== '') parts.push(`Folder: ${header.cwd}`)
   for (const it of items) {
@@ -38,10 +41,11 @@ export function exportText(items: RenderItem[], header: { title: string; cwd: st
         if (it.subagentToolUseId !== null) break
         const arg = toolArgument(it.name, it.input)
         let block = `⏺ ${it.name}${arg !== '' ? `(${arg})` : ''}`
-        if (it.result !== null && it.result.text.trim() !== '') {
+        if (opts.results !== false && it.result !== null && it.result.text.trim() !== '') {
           const lines = it.result.text.trimEnd().split('\n')
-          const shown = lines.slice(0, RESULT_LINES).join('\n')
-          const more = lines.length > RESULT_LINES ? `\n… ${lines.length - RESULT_LINES} more lines` : ''
+          const limit = opts.agents === true && (it.name === 'Agent' || it.name === 'Task') ? lines.length : RESULT_LINES
+          const shown = lines.slice(0, limit).join('\n')
+          const more = lines.length > limit ? `\n… ${lines.length - limit} more lines` : ''
           block += '\n' + indent(`${it.result.isError ? 'Error: ' : ''}${shown}${more}`, '  ⎿  ', '     ')
         }
         parts.push(block)
@@ -51,7 +55,7 @@ export function exportText(items: RenderItem[], header: { title: string; cwd: st
         parts.push(indent(it.text.trim(), '※ ', '  '))
         break
       case 'image':
-        parts.push(it.role === 'user' ? '> [Image]' : '⏺ [Image]')
+        parts.push(`${it.role === 'user' ? '>' : '⏺'} [${opts.image?.(it.source) ?? 'Image'}]`)
         break
       default:
         break

@@ -67,7 +67,7 @@ import {
 } from '../../shared/command-panels-types'
 import { BYPASS_ACCEPT_INDEX, BYPASS_QUESTION, bypassAccepted, recordBypassAccepted } from './bypass-consent'
 import type { MainDialogRequest } from '../../shared/app-dialog'
-import type { ElicitationAnswer, LiveEvent, PermissionRequest } from '../../shared/engine-types'
+import { FOLDER_MISSING, type ElicitationAnswer, type LiveEvent, type PermissionRequest } from '../../shared/engine-types'
 
 /** The electron boundary for Plan 2's write path (Task 6): constructs the
  *  engine's real dependencies (a real SessionPool spawning real Transports,
@@ -178,6 +178,12 @@ export type EngineIpcHandle = {
   settingsChanged(s: AppSettings): void
   /** Lower-cased session ids of chats with a turn or background task running. */
   busySessionIds(): string[]
+  /** The Claude Code to run, as the settings have it now. */
+  claudeBin(): string
+  /** Why a chat can't be changed from outside now: it's working, or open somewhere else. */
+  chatBusy(sessionPk: number): string | null
+  /** Sends a message from the app and waits for the turn to end. Answers what went wrong, if anything. */
+  tellChat(sessionPk: number, text: string): Promise<string | null>
   /** OS pids of Delegatto's own pooled `claude` processes, by session id. */
   ownedProcesses(): Array<{ sessionId: string; pid: number | null }>
   /** Gracefully close Delegatto's own processes for these session ids (lets
@@ -699,6 +705,15 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     if (text === null) return
     const member = memberBySession(db, pk)
     if (member !== null) postAsMember(member, text)
+  })
+  /** Messages whose turns someone in main waits for. */
+  const telling = new Map<number, (error: string | null) => void>()
+  coordinator.onEvent((pk, e) => {
+    const settle = telling.get(pk)
+    if (settle === undefined) return
+    if (e.kind === 'result') settle(e.isError || e.interrupted === true ? e.text || 'Claude couldn’t answer.' : null)
+    else if (e.kind === 'exit') settle('Claude Code closed before it answered.')
+    else if (e.kind === 'other' && ['unknown-session', 'refused-external-live', FOLDER_MISSING].includes(e.type)) settle('That chat can’t be reached right now.')
   })
   const roomsApi = createRoomsApi({
     db,
@@ -1247,6 +1262,19 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       groupChatsOn = s.groupChats
       roomsApi.switched(groupChatsOn)
     },
+    claudeBin,
+    chatBusy(sessionPk) {
+      const info = getEngineSessionInfo(db, sessionPk)
+      if (info === null) return null
+      if (this.busySessionIds().includes(sessionIdOf(info.filePath).toLowerCase())) return 'It’s still working.'
+      return isSessionExternallyLive(info.filePath) ? 'It’s open in a terminal or another program.' : null
+    },
+    tellChat: (sessionPk, text) => new Promise(resolve => {
+      telling.get(sessionPk)?.('Another message was sent.')
+      const timer = setTimeout(() => { telling.get(sessionPk)?.('Claude took too long to answer.') }, 10 * 60_000)
+      telling.set(sessionPk, error => { clearTimeout(timer); telling.delete(sessionPk); resolve(error) })
+      coordinator.send(sessionPk, text)
+    }),
     busySessionIds() {
       const turns = pool.snapshot().filter(e => e.busy || e.background > 0).map(e => sessionIdOf(e.sessionKey).toLowerCase())
       // A `!` still running is work too: quitting would stop it.

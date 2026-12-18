@@ -12,6 +12,8 @@ import { Resizer } from './components/Resizer'
 import { IndexProgress } from './components/IndexProgress'
 import { ArchivedNotice, archivedNotice, readArchivedSeen, writeArchivedSeen } from './components/ArchivedNotice'
 import { NewChatDialog } from './components/NewChatDialog'
+import { CombineDialog } from './components/CombineDialog'
+import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
@@ -604,6 +606,27 @@ export function App() {
     refreshNavRef.current()
   }, [channelsRef])
 
+  // Combining a project's chats: every run, and the project whose window is open.
+  const [combines, setCombines] = useState<CombineRuns>({})
+  const [combineFor, setCombineFor] = useState<number | null>(null)
+  useEffect(() => {
+    void api.combineRuns().then(setCombines).catch(() => {})
+    return api.onCombineChanged(setCombines)
+  }, [])
+  const combined = project === null ? null : combines[project.id] ?? null
+  useEffect(() => {
+    if (combined?.status !== 'done') return
+    refreshNavRef.current()
+    const open = sessionRef.current, pid = projectIdRef.current
+    if (open === null || pid === null || open.id === combined.main.pk || !combined.chats.some(c => c.pk === open.id)) return
+    // The chat on screen was combined away: on to the one that has its notes.
+    const reqId = navReqId.current
+    void api.listSessions(pid).then(list => {
+      const main = list.find(s => s.id === combined.main.pk)
+      if (!isStaleResponse(reqId, navReqId.current) && main !== undefined && !list.some(s => s.id === open.id)) void openSessionRef.current(main)
+    })
+  }, [combined?.status])
+
   // Manage screen (port of ClaudeMemoryTool): replaces the chat list + pane
   // while open. Its Delete… reuses the wizard above; `manageEpoch` tells it to
   // rescan after the wizard removed something.
@@ -770,7 +793,8 @@ export function App() {
       {!manageOpen && roomId === null && (settings?.showBlade ?? true) && sessions.length > 1 && (
         <>
           <Blade sessions={sessions} selectedId={session?.id ?? null} remote={remoteSessions} collapsed={collapsed} width={bladeWidth}
-            onToggle={() => setCollapsed(c => !c)} onSelect={s => void openSession(s).then(focusComposer)} onDelete={s => setDeleteTarget({ scope: 'chat', sessionPk: s.id })} />
+            onToggle={() => setCollapsed(c => !c)} onSelect={s => void openSession(s).then(focusComposer)} onDelete={s => setDeleteTarget({ scope: 'chat', sessionPk: s.id })}
+            combine={combined} onCombine={() => setCombineFor(project?.id ?? null)} />
           {!collapsed && <Resizer label="Resize session list"
             onResize={dx => setBladeWidth(w => clamp(w + dx, BLADE_MIN, BLADE_MAX))} />}
         </>
@@ -859,6 +883,10 @@ export function App() {
       {rail.createImageOpen && typeof project?.cwd === 'string' && project.cwd.length > 0 && (
         <CreateImageDialog cwd={project.cwd} onClose={() => rail.setCreateImageOpen(false)}
           onSaved={() => { const c = project?.cwd; if (c) void api.fsTree(c).then(rail.setFsEntries).catch(() => {}) }} />
+      )}
+      {combineFor !== null && (
+        <CombineDialog projectId={combineFor} run={combines[combineFor] ?? null} onClose={() => setCombineFor(null)}
+          name={(c => (c === undefined ? 'this project' : resolveChannelName(c.meta, c.cwd, c.dirName)))(channels.find(c => c.id === combineFor))} />
       )}
       {deleteTarget !== null && (
         <DeleteWizard target={deleteTarget} onClose={() => setDeleteTarget(null)}

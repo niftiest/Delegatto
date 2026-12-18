@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionSummary } from '../../shared/types'
 import { clampMenuPosition } from '../lib'
+import type { CombineRun } from '../../shared/combine-types'
 import { RemoteBadge } from './RemoteBadge'
 
 /** Right-click menu for one session in the list. */
@@ -30,7 +31,7 @@ function SessionMenu({ x, y, onDelete, onClose }: { x: number; y: number; onDele
   )
 }
 
-export function Blade({ sessions, selectedId, remote = new Set<number>(), collapsed, width, onToggle, onSelect, onDelete }: {
+export function Blade({ sessions, selectedId, remote = new Set<number>(), collapsed, width, onToggle, onSelect, onDelete, combine = null, onCombine }: {
   sessions: SessionSummary[]
   /** Session ids under Remote Control (/rc). */
   remote?: Set<number>
@@ -41,6 +42,10 @@ export function Blade({ sessions, selectedId, remote = new Set<number>(), collap
   onSelect: (session: SessionSummary) => void
   /** Opens the Delete wizard for this one chat. */
   onDelete: (session: SessionSummary) => void
+  /** This project's chats being combined, if they are. */
+  combine?: CombineRun | null
+  /** Opens the window for combining these chats. */
+  onCombine?: () => void
 }) {
   const [menu, setMenu] = useState<{ session: SessionSummary; x: number; y: number } | null>(null)
   const closeMenu = useRef(() => setMenu(null)).current
@@ -51,6 +56,14 @@ export function Blade({ sessions, selectedId, remote = new Set<number>(), collap
         aria-expanded={!collapsed} title={collapsed ? 'Show sessions' : 'Hide sessions'}>
         {collapsed ? '▶' : `◀  SESSIONS — ${sessions.length}`}
       </button>
+      {!collapsed && onCombine !== undefined && sessions.length > 1 && (
+        <button type="button" className={combine?.status === 'ready' ? 'blade-combine ready' : 'blade-combine'} onClick={onCombine}>
+          {combine === null || combine.status === 'done' ? 'Combine chats…'
+            : combine.status === 'ready' ? 'Combined notes are ready'
+            : combine.status === 'failed' ? 'Combining stopped'
+            : `Combining: ${combine.step}`}
+        </button>
+      )}
       {!collapsed && sessions.length === 0 && <div className="empty">No sessions in this project.</div>}
       {!collapsed && sessions.map(s => (
         <div key={s.id} className="sess" role="option" tabIndex={0}
