@@ -110,7 +110,8 @@ describe('what was typed', () => {
 describe('commands the app handles itself', () => {
   it('reads /btw, /rename and /fork', () => {
     expect(sideQuestionOf('/btw what time is it')).toBe('what time is it')
-    expect(sideQuestionOf('/btw')).toBeNull()
+    expect(sideQuestionOf('/btw')).toBe('')
+    expect(sideQuestionOf('/btwx')).toBeNull()
     expect(sideQuestionOf('tell me /btw x')).toBeNull()
     expect(renameCommandOf('/rename New name')).toBe('New name')
     expect(renameCommandOf('/rename')).toBeNull()

@@ -1,3 +1,4 @@
+import type { SideChat } from './side-chat'
 import type { PlanUsage } from './plan-usage'
 import type { EnvResult } from './env-types'
 import type { AuditReport, AuditRow, AuditRuns } from './audit-types'
@@ -103,8 +104,13 @@ export const ENGINE_IPC = {
   indexNow: 'engine:indexNow',
   renameChat: 'engine:renameChat',
   forkChat: 'engine:forkChat',
-  sideQuestion: 'engine:sideQuestion',
-  cancelSideQuestion: 'engine:cancelSideQuestion',
+  sideChat: 'engine:sideChat',
+  sideAsk: 'engine:sideAsk',
+  sideStop: 'engine:sideStop',
+  sideDrop: 'engine:sideDrop',
+  sideClose: 'engine:sideClose',
+  /** broadcast: this chat's side chat changed. */
+  sideChatChanged: 'engine:sideChatChanged',
   setChatMode: 'engine:setChatMode',
   /** invoke: the chat's current external lock (a terminal holding it), or null. */
   getLock: 'engine:getLock',
@@ -403,10 +409,17 @@ export type EngineApi = {
   renameChat(sessionPk: number, title: string): Promise<void>
   /** `title`: the fork's name (/branch <name>); otherwise "<title> (fork)". */
   forkChat(sessionPk: number, title?: string | null): Promise<{ ok: true; session: SessionSummary } | { ok: false; error: string }>
-  /** `history`: this chat's earlier side questions and answers, so a follow-up has them. */
-  sideQuestion(sessionPk: number, question: string, history?: Array<{ question: string; response: string }>): Promise<{ ok: true; answer: string } | { ok: false; error: string; cancelled?: true }>
-  /** Gives up on the chat's side question; Claude Code stops working on it. */
-  cancelSideQuestion(sessionPk: number): Promise<void>
+  /** The chat's side chat (/btw). */
+  sideChat(sessionPk: number): Promise<SideChat>
+  /** Asks something in it. It waits its turn behind any asked before it. */
+  sideAsk(sessionPk: number, question: string): Promise<void>
+  /** Gives up on the one being answered; Claude Code stops working on it. */
+  sideStop(sessionPk: number): Promise<void>
+  /** Takes out one that's still waiting. */
+  sideDrop(sessionPk: number, turnId: number): Promise<void>
+  /** Ends the side chat and forgets it. */
+  sideClose(sessionPk: number): Promise<void>
+  onSideChatChanged(cb: (sessionPk: number) => void): () => void
   setChatMode(sessionPk: number, mode: string): Promise<void>
   /** Returns an unsubscribe function, matching Plan 1's onIndexProgress. */
   onEvent(cb: (sessionPk: number, e: LiveEvent) => void): () => void

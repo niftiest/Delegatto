@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { CONVERSATION_TEXT } from './conversation-text'
 
-export const SCHEMA_VERSION = 15
+export const SCHEMA_VERSION = 16
 
 // The base (v1) schema. Applied unconditionally on every open (see db.ts) --
 // every statement here has been additive-safe (CREATE ... IF NOT EXISTS)
@@ -239,6 +239,17 @@ CREATE TABLE IF NOT EXISTS room_held (
 );
 `
 
+// v16: side chats (/btw), by the chat's own id, since a deleted chat's row number can be used again.
+const MIGRATION_16_SIDE_CHATS = `
+CREATE TABLE IF NOT EXISTS side_chats (
+  session_id TEXT PRIMARY KEY,
+  turns      TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS side_chats_go AFTER DELETE ON sessions WHEN OLD.kind = 'main' BEGIN
+  DELETE FROM side_chats WHERE session_id = OLD.session_id;
+END;
+`
+
 export const MIGRATIONS: Migration[] = [
   { toVersion: 2, apply: db => db.exec(MIGRATION_2_CHANNEL_METADATA) },
   { toVersion: 3, apply: db => db.exec(MIGRATION_3_SETTINGS) },
@@ -258,5 +269,6 @@ export const MIGRATIONS: Migration[] = [
   { toVersion: 12, apply: db => db.exec('UPDATE sessions SET indexed_offset = 9007199254740991, file_size = -1 WHERE id IN (SELECT DISTINCT session_pk FROM messages WHERE rewound = 1)') },
   { toVersion: 13, apply: db => db.exec(MIGRATION_13_ROOMS) },
   { toVersion: 14, apply: addLastMessageTime },
-  { toVersion: 15, apply: addFiveMinuteCacheWrites }
+  { toVersion: 15, apply: addFiveMinuteCacheWrites },
+  { toVersion: 16, apply: db => db.exec(MIGRATION_16_SIDE_CHATS) }
 ]

@@ -22,7 +22,7 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 - Shows your plan usage, or your API cost and tokens, with an optional spending cap
 - A warning before you send a key or password in a message, with a button to save it as an environment variable and send its name instead
 - Theme it to your liking: built-in themes including a Terminal look, your own colors and fonts, and themes you can import and share
-- Pin messages, rewind a chat, fork it, or ask a side question with `/btw`
+- Pin messages, rewind a chat, fork it, or ask side questions with `/btw` in a panel beside the chat
 - Desktop notifications, quiet hours and a system tray mode
 - Works alongside Claude in the terminal, and shows its messages as they arrive
 - Edit `CLAUDE.md`, memory, MCP servers, hooks, plugins and Claude Code settings from the app

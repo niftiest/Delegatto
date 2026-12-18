@@ -25,6 +25,8 @@ export type ProjectSettings = {
   thinkingDisplay?: ThinkingDisplay
   /** Whether the Files panel is open. Unset: whatever was last chosen anywhere. */
   filesExpanded?: boolean
+  /** The side chat (/btw) open beside the chat. Collapsed until the project says otherwise. */
+  sideExpanded?: boolean
   /** Folders outside the project that Claude may use, for every chat in it. */
   extraDirs?: string[]
   /** Messages sent while Claude works go in right away. Unset: Settings decides. */

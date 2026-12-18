@@ -6,6 +6,7 @@ import { FOLDER_MISSING, RESENT_AFTER_SIGN_IN, type BackgroundTask, type Externa
 import { currentWindow, planLabel, type PlanUsage } from '../../shared/plan-usage'
 import { costOfSession } from '../../shared/models'
 import { ContextRail, ContextRailStrip } from './ContextRail'
+import { SideChatPanel, SideChatStrip, useSideChat, useSideOpen } from './SideChatPanel'
 import { Transcript } from './Transcript'
 import { Composer } from './Composer'
 import { composeStore } from '../compose-store'
@@ -48,8 +49,6 @@ function readUserAuditNudge(): AuditNudge | undefined {
 const compactPutOff = new Map<number, number>()
 /** Held settings edits (by tool call) the person has dealt with or put off, for this run of the app. */
 const settingsPutOff = new Set<string>()
-/** Each chat's side questions and answers so far, sent with the next one as the terminal does. */
-const sideHistory = new Map<number, Array<{ question: string; response: string }>>()
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
 import { DiffDialog, ExportDialog, HooksDialog, PlanDialog, TasksDialog } from './CommandPanels'
@@ -129,6 +128,11 @@ type ChatPaneProps = {
   /** Where the rail goes: the main window keeps it at the right edge, outside the chat column.
    *  No slot, no rail. */
   railSlot: HTMLElement | null
+  /** Where a split pane's side chat goes; the main window's goes beside the rail. */
+  sideSlot?: HTMLElement | null
+  /** A split pane's files are showing over the chat, where the side chat would be. */
+  railShown?: boolean
+  onSideOpened?: () => void
   /** Something else has the chat's place (Manage), so the rail goes too. */
   hidden: boolean
   /** 'split' hides the context rail by default and uses the compact header. The split window
@@ -162,7 +166,7 @@ type ChatPaneProps = {
 /** One open chat: its header, transcript, live turn, composer and rail. The main window shows
  *  one; it stays mounted while the user moves between chats, and opening a chat resets what
  *  belongs to the last one (see openSession). */
-export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
+export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
   const split = variant === 'split'
   const { settings, setSettings, channels, planUsage, incoming, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
   const refreshNavRef = useRef(data.refreshNav)
@@ -223,9 +227,13 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const closeSubagent = useCallback((): void => setSubagentOpen(null), [])
   const closeRewind = useCallback((): void => setRewindOpen(false), [])
   const closeTaskOutput = useCallback((): void => setTaskOutputOpen(null), [])
-  // A `/btw` question, and its answer once it comes.
   const [planView, setPlanView] = useState<string | null>(null)
-  const [sideQuestion, setSideQuestion] = useState<{ question: string; answer: string | null; error: string | null } | null>(null)
+  // The side chat (/btw), in its own panel. Open or not is remembered per project, as Files is.
+  const sideChat = useSideChat(session.id)
+  const side = useSideOpen(open => { void api.setProjectSettings(session.id, { sideExpanded: open }).then(setProjectSettings) })
+  const loadSideOpen = side.load
+  const openSideRef = useRef(() => {})
+  openSideRef.current = () => { side.set(true); side.focus(); onSideOpened?.() }
   const [chatMode, setChatMode] = useState('default')
   const [liveActivity, setLiveActivity] = useState<string | null>(null)
   const [shellStops, setShellStops] = useState(0)
@@ -613,12 +621,13 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
       setProjectSettings(c)
       setSettingsLoadedFor(sessionPk)
       setRailExpanded(c.filesExpanded ?? readStoredBool('rail', true))
+      loadSideOpen(c.sideExpanded ?? false)
     })
     void api.contextUsage(sessionPk).then(c => { if (alive) setContext(c) })
     setProjectInstructions(null)
     void api.projectInstructions(sessionPk).then(i => { if (alive) setProjectInstructions(i ?? null) })
     return () => { alive = false }
-  }, [sessionPk, setRailExpanded])
+  }, [sessionPk, setRailExpanded, loadSideOpen])
   const toolDisplay = effectiveToolDisplay(settings?.toolDisplay ?? 'grouped', projectSettings)
   const showThinking = effectiveThinkingDisplay(settings?.thinkingDisplay ?? 'show', projectSettings) === 'show'
   // The Files panel is remembered per project. The last choice is also kept as the
@@ -1030,14 +1039,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
     // Answered on the side, without touching the conversation or waiting for a turn.
     const side = sideQuestionOf(combined)
     if (side !== null) {
-      const pk = session.id
-      setSideQuestion({ question: side, answer: null, error: null })
-      void api.sideQuestion(pk, side, sideHistory.get(pk) ?? []).then(r => {
-        if (r.ok) sideHistory.set(pk, [...(sideHistory.get(pk) ?? []), { question: side, response: r.answer }].slice(-10))
-        // Closed before it was answered: the card is gone already.
-        if (!r.ok && r.cancelled === true) return
-        setSideQuestion(cur => cur?.question !== side ? cur : r.ok ? { question: side, answer: r.answer, error: null } : { question: side, answer: null, error: r.error })
-      })
+      openSideRef.current()
+      if (side !== '') void api.sideAsk(session.id, side)
       return
     }
     const newName = renameCommandOf(combined)
@@ -1217,8 +1220,20 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
 
   const archived = channels.find(c => c.id === project.id)?.archived === true
   const showRail = !hidden && (settings?.showContextRail ?? true)
+  // One of the two is open at a time. Files goes back to how it was once the side chat is
+  // collapsed or ended, so its own choice isn't touched.
+  const showSide = !hidden && (sideChat.inProject || side.open)
+  const sideOpen = showSide && side.open
+  useEffect(() => { if (railShown === true) side.load(false) }, [railShown]) // eslint-disable-line react-hooks/exhaustive-deps
+  const showFiles = (): void => { if (sideOpen) side.set(false); toggleFiles(true) }
+  const sideNode = showSide && (
+    sideOpen
+      ? <SideChatPanel key={session.id} sessionPk={session.id} chat={sideChat} focusTick={side.focusTick} disabled={archived || externalLock !== null}
+          onCollapse={() => side.set(false)} onClose={() => { side.set(false); void api.sideClose(session.id) }} />
+      : <SideChatStrip chat={sideChat} tab={split} onExpand={() => openSideRef.current()} />
+  )
   const railNode = showRail && (
-    rail.expanded
+    rail.expanded && !(sideOpen && !split)
       ? <ContextRail session={session} fsEntries={rail.fsEntries}
           hasKey={(settings?.openRouterKey ?? '').trim().length > 0}
           canCreateImage={typeof project.cwd === 'string' && project.cwd.length > 0}
@@ -1235,8 +1250,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           }}
           onUnpin={pin => { void api.unpinMessage(pin.sessionPk, pin.uuid).then(rail.refreshPins) }}
           onCompact={!running && externalLock === null ? () => onSend('/compact', [], [], undefined, false) : undefined} />
-      : <ContextRailStrip fsEntries={rail.fsEntries} view={rail.view} pinCount={rail.pins.length} onExpand={() => toggleFiles(true)}
-          onOpenView={v => { rail.setView(v); toggleFiles(true) }} />
+      : <ContextRailStrip fsEntries={rail.fsEntries} view={rail.view} pinCount={rail.pins.length} onExpand={showFiles}
+          onOpenView={v => { rail.setView(v); showFiles() }} />
   )
 
   const liveIndicator = <LiveIndicator running={running} queuedCount={queuedCount} />
@@ -1449,24 +1464,6 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           }} />
         )}
         <ShellRuns runs={shellRuns} />
-        {sideQuestion !== null && (
-          // Keyed on the question, so a new one starts open however the last was left.
-          <details key={sideQuestion.question} className={`tool side-question${sideQuestion.error !== null ? ' err' : ''}`} role="status" open>
-            <summary>
-              <span className="caret" aria-hidden="true">▸</span>
-              <span className="nm">/btw</span>
-              <span className="tool-args" title={sideQuestion.question}>{sideQuestion.question}</span>
-              <span className="meta">{sideQuestion.error !== null ? 'error' : sideQuestion.answer === null ? 'asking…' : `${sideQuestion.answer.length} chars`}</span>
-              <button type="button" className="update-bar-x" aria-label="Close" onClick={e => {
-                e.preventDefault()
-                // Still being answered: Claude Code stops working on it.
-                if (sideQuestion.answer === null && sideQuestion.error === null) void api.cancelSideQuestion(session.id)
-                setSideQuestion(null)
-              }}>✕</button>
-            </summary>
-            <div className="side-question-a">{sideQuestion.answer !== null ? <Markdown text={sideQuestion.answer} /> : sideQuestion.error ?? 'Asking…'}</div>
-          </details>
-        )}
         {subagentOpen !== null && <SubagentViewer toolUseId={subagentOpen} onClose={closeSubagent} />}
         {archived && (
           <div className="composer composer-archived" role="status">
@@ -1496,7 +1493,8 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
             onSend={onSend} onSubmit={() => setTerminalNotice(null)} onInterrupt={onInterrupt} onRewind={() => setRewindOpen(true)} onCancelSending={onCancelSending} onQueueLengthChange={setQueuedCount} onRunHint={setRunHint}
             onOpenVariables={() => app.openSettings('variables')} />
         )}
-        {railNode !== false && railSlot !== null && createPortal(railNode, railSlot)}
+        {sideNode !== false && (sideSlot ?? railSlot) !== null && createPortal(sideNode, (sideSlot ?? railSlot)!, 'side')}
+        {railNode !== false && railSlot !== null && createPortal(railNode, railSlot, 'rail')}
     </OpenSubagentContext.Provider>
   )
   if (!split) return body

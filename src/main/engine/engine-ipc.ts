@@ -51,6 +51,7 @@ import { chromeEnabledFor, claudeChromeDefault, findWindowsTerminal, mcpLoginCom
 import { createPeriodicSweep, sweepExternalChanges } from './external-sync'
 import { appendHistory, forkTranscript, promptHistory, readHistory, renameSidecar, rewindPoints, titleRow } from './chat-actions'
 import { listSessions } from '../catalog/repos'
+import { SideChats } from './side-chats'
 import type { SessionSummary } from '../../shared/types'
 import { isCatalogSettled } from '../indexer/indexer'
 import { addAllowRule, defaultManagedFiles } from '../claude-settings/files'
@@ -1084,32 +1085,31 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     const session = listSessions(db, row.projectId).find(s => s.sessionId === newId)
     return session === undefined ? { ok: false, error: "The fork was made, but it hasn't appeared yet." } : { ok: true, session }
   })
-  /** The side question each chat is waiting on, to give up on it when the card is closed. */
-  const sideQuestions = new Map<number, AbortController>()
-  ipcMain.handle(ENGINE_IPC.sideQuestion, async (_e, sessionPk: number, question: string, history?: Array<{ question: string; response: string }>): Promise<{ ok: true; answer: string } | { ok: false; error: string; cancelled?: true }> => {
-    const info = getEngineSessionInfo(db, sessionPk)
-    if (info === null) return { ok: false, error: 'That chat is no longer available.' }
-    // As in the terminal, it works in a chat with no process running: start one first.
-    if (!pool.isLive(info.filePath) && !coordinator.wake(sessionPk)) return { ok: false, error: "This chat can't start here. It may be open in a terminal, or its folder may be missing." }
-    sideQuestions.get(sessionPk)?.abort()
-    const ac = new AbortController()
-    sideQuestions.set(sessionPk, ac)
-    const earlier = Array.isArray(history) ? history.filter(h => typeof h?.question === 'string' && typeof h?.response === 'string').slice(-10) : []
-    const asked = pool.request(info.filePath, 'side_question', { question, ...(earlier.length > 0 ? { history: earlier } : {}) }, SIDE_QUESTION_MS, ac.signal)
-    if (asked === null) { sideQuestions.delete(sessionPk); return { ok: false, error: "This chat's process isn't running." } }
-    try {
-      const reply = await asked as { response?: unknown } | null
-      return { ok: true, answer: typeof reply?.response === 'string' ? reply.response : '' }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      // Closing the card, or Claude Code stopping it (side_question_cancelled), isn't a failure.
-      if (ac.signal.aborted || controlErrorCode(err) === 'side_question_cancelled' || /side_question_cancelled/.test(message)) return { ok: false, error: '', cancelled: true }
-      return { ok: false, error: message }
-    } finally {
-      if (sideQuestions.get(sessionPk) === ac) sideQuestions.delete(sessionPk)
-    }
+  const sideChats = new SideChats(db, {
+    ask: async (sessionPk, question, history, signal) => {
+      const info = getEngineSessionInfo(db, sessionPk)
+      if (info === null) return { ok: false, error: 'That chat is no longer available.' }
+      // As in the terminal, it works in a chat with no process running: start one first.
+      if (!pool.isLive(info.filePath) && !coordinator.wake(sessionPk)) return { ok: false, error: "This chat can't start here. It may be open in a terminal, or its folder may be missing." }
+      const asked = pool.request(info.filePath, 'side_question', { question, ...(history.length > 0 ? { history } : {}) }, SIDE_QUESTION_MS, signal)
+      if (asked === null) return { ok: false, error: "This chat's process isn't running." }
+      try {
+        const reply = await asked as { response?: unknown } | null
+        return { ok: true, answer: typeof reply?.response === 'string' ? reply.response : '' }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        // Stopping it, or Claude Code stopping it (side_question_cancelled), isn't a failure.
+        if (signal.aborted || controlErrorCode(err) === 'side_question_cancelled' || /side_question_cancelled/.test(message)) return { ok: false, error: '', cancelled: true }
+        return { ok: false, error: message }
+      }
+    },
+    onChange: sessionPk => { hub.send(ENGINE_IPC.sideChatChanged, sessionPk) }
   })
-  ipcMain.handle(ENGINE_IPC.cancelSideQuestion, (_e, sessionPk: number) => { sideQuestions.get(sessionPk)?.abort() })
+  ipcMain.handle(ENGINE_IPC.sideChat, (_e, sessionPk: number) => sideChats.get(sessionPk))
+  ipcMain.handle(ENGINE_IPC.sideAsk, (_e, sessionPk: number, question: unknown) => sideChats.ask(sessionPk, String(question)))
+  ipcMain.handle(ENGINE_IPC.sideStop, (_e, sessionPk: number) => sideChats.stop(sessionPk))
+  ipcMain.handle(ENGINE_IPC.sideDrop, (_e, sessionPk: number, turnId: number) => sideChats.drop(sessionPk, turnId))
+  ipcMain.handle(ENGINE_IPC.sideClose, (_e, sessionPk: number) => sideChats.close(sessionPk))
   ipcMain.handle(ENGINE_IPC.setChatMode, (_e, sessionPk: number, mode: string) => coordinator.setPermissionMode(sessionPk, mode))
   ipcMain.handle(ENGINE_IPC.stopTask, (_e, sessionPk: number, taskId: string) => {
     const info = getEngineSessionInfo(db, sessionPk)
@@ -1316,7 +1316,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       ipcMain.removeHandler(ENGINE_IPC.pendingPermissions)
       ipcMain.removeHandler(ENGINE_IPC.pendingQuestions)
       ipcMain.removeHandler(ENGINE_IPC.chatMode)
-      for (const channel of [ENGINE_IPC.indexNow, ENGINE_IPC.claudeFound, ENGINE_IPC.promptHistory, ENGINE_IPC.keepInHistory, ENGINE_IPC.renameChat, ENGINE_IPC.forkChat, ENGINE_IPC.sideQuestion, ENGINE_IPC.cancelSideQuestion]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.indexNow, ENGINE_IPC.claudeFound, ENGINE_IPC.promptHistory, ENGINE_IPC.keepInHistory, ENGINE_IPC.renameChat, ENGINE_IPC.forkChat, ENGINE_IPC.sideChat, ENGINE_IPC.sideAsk, ENGINE_IPC.sideStop, ENGINE_IPC.sideDrop, ENGINE_IPC.sideClose]) ipcMain.removeHandler(channel)
       ipcMain.removeHandler(ENGINE_IPC.setChatMode)
       ipcMain.removeHandler(ENGINE_IPC.getLock)
       ipcMain.removeHandler(ENGINE_IPC.openInTerminal)

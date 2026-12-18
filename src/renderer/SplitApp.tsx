@@ -650,6 +650,7 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
   // The rail is hidden in a pane; the header's button shows it over the chat.
   const [railOpen, setRailOpen] = useState(false)
   const [railSlot, setRailSlot] = useState<HTMLElement | null>(null)
+  const [sideSlot, setSideSlot] = useState<HTMLElement | null>(null)
   // The pane's own dialogs (Rewind, task output, the terminal prompt, command screens) cover
   // this pane, not the window.
   const [dialogSlot, setDialogSlot] = useState<HTMLElement | null>(null)
@@ -657,10 +658,12 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
   // It sits below the header, which can wrap to two lines in a narrow pane.
   const sectionRef = useRef<HTMLElement>(null)
   const [headHeight, setHeadHeight] = useState(0)
+  // Wide enough for the side chat and a usable chat next to each other.
+  const [sideRoom, setSideRoom] = useState(false)
   useEffect(() => {
     const header = sectionRef.current?.querySelector<HTMLElement>('header.chead')
     if (header === null || header === undefined) return
-    const measure = (): void => setHeadHeight(header.offsetHeight)
+    const measure = (): void => { setHeadHeight(header.offsetHeight); setSideRoom((sectionRef.current?.offsetWidth ?? 0) >= 680) }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(header)
@@ -720,11 +723,11 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
 
   return (
     <section ref={sectionRef} data-pane={index} style={{ gridArea: `p${index + 1}` }}
-      className={`split-pane${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}${dropLabel !== null ? ' drop-target' : ''}`}
+      className={`split-pane${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}${dropLabel !== null ? ' drop-target' : ''}${sideRoom ? ' side-room' : ''}`}
       onPointerDownCapture={onFocus}>
       <main className="main split-pane-main" data-theme={chatPaneTheme(themeChoice)}>
         <ChatPane session={session} project={project} sessions={listed}
-          data={data} rail={rail} sync={sync} railSlot={railSlot} hidden={false}
+          data={data} rail={rail} sync={sync} railSlot={railSlot} sideSlot={sideSlot} railShown={railOpen && showRail} onSideOpened={() => setRailOpen(false)} hidden={false}
           variant="split" focused={focused} onFocus={onFocus}
           headerStart={headerStart} headerEnd={headerEnd} dialogSlot={dialogSlot}
           onOpenSession={onShowPk}
@@ -734,6 +737,7 @@ function SplitPaneView({ index, project, session, dragging, dropLabel, onGripPoi
           app={actions} />
       </main>
       <div ref={setRailSlot} className="split-rail-overlay" style={{ top: headHeight }} hidden={!railOpen || !showRail} />
+      <div ref={setSideSlot} className="split-side-overlay" style={{ top: headHeight }} />
       <div ref={setDialogSlot} className="split-dialog-host" />
       <DropOverlay label={dropLabel} />
     </section>

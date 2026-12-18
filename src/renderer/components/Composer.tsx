@@ -3,7 +3,7 @@ import { api } from '../api'
 import {
   collapsePastedText, queueReducer, imageFromDataUrl, buildOutgoingText, isRewindCommand,
   agentMention, agentOptions, applyCompletion, commandTokenRanges, completionAt, fileMention, filterCommands, keywordRanges, isVariablesCommand, enterFillsIn,
-  midMessageCommands, rankMentions, sendsAsTyped,
+  midMessageCommands, rankMentions, sendsAsTyped, sideQuestionOf,
   type ComposerImage, type PastedTextChip, type QueueAction, type QueuedMessage
 } from '../lib'
 import { composeStore, nextHeld, shellCommandOf } from '../compose-store'
@@ -593,7 +593,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     const typed = sendsAsTyped(text, pastedChips)
     // A side question doesn't wait for the turn: that's what it's for.
     // Nor does /rewind: it says to stop first, which is only any use now.
-    if (running && !/^\s*\/btw\s/.test(wouldSend) && !isRewindCommand(wouldSend)) {
+    if (running && sideQuestionOf(wouldSend) === null && !isRewindCommand(wouldSend)) {
       // QueuedMessage has a single `text` field with no separate pasted-chip
       // slot, so the combine has to happen now, at enqueue time.
       // It goes straight to Claude Code, which feeds it in at Claude's next step and

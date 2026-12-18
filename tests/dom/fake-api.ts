@@ -73,6 +73,7 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   fsTree: () => [],
   getUpdateStatus: () => ({ state: 'idle', currentVersion: '1.0.0', channel: 'dev', justUpdated: false, restartWaiting: null, restartAfterDownload: false }),
   splitViewGet: () => null,
+  sideChat: () => ({ turns: [], inProject: false }),
   savedPanels: () => [],
   loadTranscript: () => ({ items: [], oldestSeq: null, hasMore: false }),
   promptHistory: () => [],

@@ -1497,10 +1497,10 @@ export function terminalOnlyCommand(text: string): string | null {
 }
 
 /** True for /clear and its aliases, which Delegatto handles itself. */
-/** The question in `/btw question`, or null. */
+/** The question in `/btw question`, empty for `/btw` on its own, or null. */
 export function sideQuestionOf(text: string): string | null {
-  const m = /^\s*\/btw\s+([\s\S]+)$/.exec(text)
-  return m === null ? null : m[1]!.trim()
+  const m = /^\s*\/btw(?:\s+([\s\S]*))?$/.exec(text)
+  return m === null ? null : (m[1] ?? '').trim()
 }
 
 /** The name in `/rename name`, or null. A bare `/rename` is left to Claude Code, which picks one. */

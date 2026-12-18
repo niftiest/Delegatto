@@ -207,8 +207,16 @@ const api: DelegattoApi & EngineApi = {
   indexNow: () => ipcRenderer.invoke(ENGINE_IPC.indexNow),
   renameChat: (sessionPk, title) => ipcRenderer.invoke(ENGINE_IPC.renameChat, sessionPk, title),
   forkChat: (sessionPk, title) => ipcRenderer.invoke(ENGINE_IPC.forkChat, sessionPk, title ?? null),
-  sideQuestion: (sessionPk, question, history) => ipcRenderer.invoke(ENGINE_IPC.sideQuestion, sessionPk, question, history ?? []),
-  cancelSideQuestion: (sessionPk) => ipcRenderer.invoke(ENGINE_IPC.cancelSideQuestion, sessionPk),
+  sideChat: sessionPk => ipcRenderer.invoke(ENGINE_IPC.sideChat, sessionPk),
+  sideAsk: (sessionPk, question) => ipcRenderer.invoke(ENGINE_IPC.sideAsk, sessionPk, question),
+  sideStop: sessionPk => ipcRenderer.invoke(ENGINE_IPC.sideStop, sessionPk),
+  sideDrop: (sessionPk, turnId) => ipcRenderer.invoke(ENGINE_IPC.sideDrop, sessionPk, turnId),
+  sideClose: sessionPk => ipcRenderer.invoke(ENGINE_IPC.sideClose, sessionPk),
+  onSideChatChanged: cb => {
+    const listener = (_e: IpcRendererEvent, sessionPk: number) => cb(sessionPk)
+    ipcRenderer.on(ENGINE_IPC.sideChatChanged, listener)
+    return () => { ipcRenderer.off(ENGINE_IPC.sideChatChanged, listener) }
+  },
   setChatMode: (sessionPk, mode) => ipcRenderer.invoke(ENGINE_IPC.setChatMode, sessionPk, mode),
   answerElicitation: (sessionPk, requestId, answer) => ipcRenderer.invoke(ENGINE_IPC.answerElicitation, sessionPk, requestId, answer),
   pendingPermissions: () => ipcRenderer.invoke(ENGINE_IPC.pendingPermissions),
