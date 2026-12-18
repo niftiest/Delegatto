@@ -44,7 +44,7 @@ const IS_WINDOWS = navigator.userAgent.includes('Windows')
  *  new settings (so an invalid value is silently reverted to what stuck).
  *  The "MCP & Skills" section is read-only (lists configured servers/skills for
  *  the user + the open project). */
-export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [], onFixAudit = () => {} }: {
+export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [] }: {
   onClose: () => void
   /** The open chat, so MCP servers can show what it sees and act on them. */
   sessionPk?: number | null
@@ -53,8 +53,6 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
   initialSection?: SettingsSection
   /** Projects for the Claude Code / Chat history per-project choices. */
   projects?: ProjectChoice[]
-  /** Audits: opens a chat to make the changes a report proposed. */
-  onFixAudit?: (key: string, report: string) => Promise<string | null> | void
 }) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const models = useClaudeModels()
@@ -202,7 +200,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
           )}
           {section === 'audits' && (
             <Group title="Audits">
-              <AuditsSettings projects={projects} onFix={onFixAudit} />
+              <AuditsSettings projects={projects} />
             </Group>
           )}
           {section === 'skills' && (

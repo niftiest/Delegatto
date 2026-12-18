@@ -3,11 +3,6 @@ import type { ContextUsage } from '../shared/project-options'
 /** When the chat suggests compacting it, or auditing its project's instructions
  *  (Claude Code's `/doctor prompt-audit`). Pure rules; RecommendBanner shows them. */
 
-/** What a chat is sent to make the changes an audit proposed. */
-export function fixAuditPrompt(report: string): string {
-  return `This is a prompt audit of the instructions in this folder. Check each finding against the files as they are now, then make the proposed edits one at a time. Ask me about anything the report leaves for me to decide, and don't change anything it doesn't mention.\n\n<audit-report>\n${report}\n</audit-report>`
-}
-
 /** How full a chat is before compacting is suggested. */
 export const CONTEXT_WARN_PERCENT = 80
 /** After "Not now", how much fuller before it's suggested again. */

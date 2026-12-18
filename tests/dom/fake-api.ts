@@ -35,6 +35,7 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   auditRows: () => [],
   auditRuns: () => ({}),
   auditReport: () => null,
+  auditUndo: () => [],
   listRooms: () => [],
   remoteControlUrl: () => null,
   sendNow: () => ({ ok: true, outcome: 'stopped' }),

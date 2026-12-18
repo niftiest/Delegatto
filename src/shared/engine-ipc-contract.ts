@@ -1,5 +1,5 @@
 import type { PlanUsage } from './plan-usage'
-import type { AuditRow, AuditRuns } from './audit-types'
+import type { AuditReport, AuditRow, AuditRuns } from './audit-types'
 import type { RoomMemberView, RoomPost, RoomPostHit, RoomSummary } from './rooms'
 import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-types'
 import type { FolderTrust, ShellRun } from './shell-run-types'
@@ -57,14 +57,15 @@ export const ENGINE_IPC = {
   searchRooms: 'rooms:search',
   /** push: the same, when it changes. */
   planUsageChanged: 'engine:planUsageChanged',
-  /** Settings > Audits: the prompt audits, which run outside any chat. */
+  /** Settings > Audits: the prompt audits and their fixes, which run outside any chat. */
   auditRows: 'engine:auditRows',
   auditRuns: 'engine:auditRuns',
   auditStart: 'engine:auditStart',
   auditStop: 'engine:auditStop',
   auditReport: 'engine:auditReport',
+  auditFix: 'engine:auditFix',
+  auditUndo: 'engine:auditUndo',
   auditsChanged: 'engine:auditsChanged',
-  claudeDir: 'engine:claudeDir',
   killEngine: 'engine:kill',
   pickDirectory: 'dialog:pickDirectory',
   event: 'engine:event',
@@ -321,10 +322,12 @@ export type EngineApi = {
   /** Keys are USER_AUDIT or a project's folder. */
   auditStart(keys: string[]): Promise<void>
   auditStop(keys: string[]): Promise<void>
-  auditReport(key: string): Promise<string | null>
+  auditReport(key: string): Promise<AuditReport | null>
+  /** Makes the changes the last report proposed, in the background. `note` is from the user. */
+  auditFix(key: string, note: string): Promise<void>
+  /** Puts back what the last fix changed. Answers the files left alone, changed since. */
+  auditUndo(key: string): Promise<string[]>
   onAuditsChanged(cb: (runs: AuditRuns) => void): () => void
-  /** Claude Code's config folder (~/.claude). */
-  claudeDir(): Promise<string>
   /** Claude takes this message (sent mid-turn) in right away, stopping what it's doing if it must. */
   sendNow(sessionPk: number, uuid: string): Promise<{ ok: boolean; outcome: string }>
   /** After an interrupt: Claude carries on where it stopped, with nothing typed. */

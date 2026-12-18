@@ -37,8 +37,6 @@ import { ChatPane, type AppActions, type ChatPaneHandle, type PaneSync } from '.
 import { useAppData } from './app-data'
 import { readStoredBool, useProjectRail } from './project-rail'
 import { paneBus } from './pane-bus'
-import { fixAuditPrompt } from './recommend'
-import { newFixChat } from './fix-audit'
 import {
   resolveChannelName, isStaleResponse, clamp,
   firstBlockedElsewhere, projectDirFromSessionKey,
@@ -467,22 +465,6 @@ export function App() {
     void api.auditStart([key])
     setSettingsSection('audits')
     setSettingsOpen(true)
-  }
-
-  // Making an audit's changes is a normal chat, in Ask first so each edit is approved.
-  async function fixAudit(key: string, report: string): Promise<string | null> {
-    if (creatingChatRef.current) return null
-    creatingChatRef.current = true
-    try {
-      const chat = await newFixChat(key, settings?.defaultSkipPermissions ?? true)
-      if (!chat.ok) return chat.error
-      setSettingsOpen(false)
-      await openCreatedChat(chat.cwd, chat.sessionId)
-      api.send(chat.sessionPk, fixAuditPrompt(report), [], crypto.randomUUID(), true)
-      return null
-    } finally {
-      creatingChatRef.current = false
-    }
   }
 
   // Which chat is on screen, in case an update restarts the app.
@@ -933,7 +915,7 @@ export function App() {
           onOpenChat={(pk, dir) => openChatRef.current(pk, dir)} />
       )}
       {settingsOpen && <SettingsWindow onClose={() => setSettingsOpen(false)} onSettingsChanged={setSettings}
-        projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection} onFixAudit={fixAudit}
+        projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection}
         projects={channels.map(c => ({ dirName: c.dirName, cwd: c.cwd, name: resolveChannelName(c.meta, c.cwd, c.dirName) }))} />}
       {poolOpen && <EnginePool onClose={() => setPoolOpen(false)}
         channelNameFor={(sessionKey) => {

@@ -1024,7 +1024,11 @@ details[open] > .shell-output-summary .shell-output-preview { visibility:hidden;
 
 /* Settings > Audits. */
 .audit-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0; }
-.audit-report .audit-bar .btn-primary { margin-left:auto; }
+.audit-report > .audit-bar > .btn-secondary:last-child:not(:first-child), .audit-fix-result .btn-secondary { margin-left:auto; }
+.audit-fix { display:flex; align-items:flex-end; gap:10px; margin:12px 0 18px; }
+.audit-fix textarea { flex:1; min-width:0; resize:vertical; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--sunk); color:inherit; font:inherit; }
+.audit-fix-result { margin:12px 0 18px; padding:2px 12px 12px; border:1px solid var(--line); border-radius:8px; }
+.audit-fix-result .perm-diff { margin-top:8px; border:1px solid var(--line); border-radius:6px; }
 .audit-progress { margin:0 0 14px; }
 .audit-step { margin-top:5px; font-size:13px; color:var(--accent); overflow-wrap:anywhere; }
 .audit-report { overflow-wrap:anywhere; }

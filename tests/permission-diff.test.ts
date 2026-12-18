@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { permissionDiff } from '../src/renderer/lib'
+import { fileDiff, permissionDiff } from '../src/renderer/lib'
 
 describe('permissionDiff', () => {
   it('keeps shared lines as context and shows the change between them', () => {
@@ -33,5 +33,20 @@ describe('permissionDiff', () => {
     expect(permissionDiff('Bash', { command: 'ls' })).toBeNull()
     expect(permissionDiff('Edit', { file_path: 'a' })).toBeNull()
     expect(permissionDiff('Write', null)).toBeNull()
+  })
+})
+
+describe('fileDiff', () => {
+  const show = (before: string | null, after: string | null): string[] =>
+    fileDiff('a.md', before, after).lines.map(l => (l.kind === 'added' ? '+' : l.kind === 'removed' ? '-' : ' ') + l.text)
+  it('shows scattered changes apart, with a few lines around each', () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `l${i}`)
+    const after = lines.flatMap(l => l === 'l5' ? [] : l === 'l15' ? ['new'] : [l])
+    expect(show(lines.join('\n'), after.join('\n'))).toEqual([' …', ' l2', ' l3', ' l4', '-l5', ' l6', ' l7', ' l8', ' …', ' l12', ' l13', ' l14', '-l15', '+new', ' l16', ' l17', ' l18', ' …'])
+  })
+  it('handles a new file, an emptied one, and Windows line endings', () => {
+    expect(show(null, 'a\nb\n')).toEqual(['+a', '+b'])
+    expect(show('a\n', '')).toEqual(['-a'])
+    expect(show('a\r\nb\r\n', 'a\r\n')).toEqual([' a', '-b'])
   })
 })

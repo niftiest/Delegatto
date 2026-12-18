@@ -91,7 +91,7 @@ describe('running an audit', () => {
     expect(calls[2]!.cwd).toBe(other)
     // A new service reads it back, as after a restart.
     const later = service().audits
-    expect(later.report(cwd)).toBe('## Report')
+    expect(later.report(cwd)).toEqual({ at: 1000, report: '## Report', fix: null })
     expect(later.rows([{ cwd, dirName: 'p' }]).find(r => r.key === cwd)!.last).toEqual({ at: 1000, tokens: above + 100, costUsd: 0.2, durationMs: 0 })
   })
 
@@ -104,7 +104,7 @@ describe('running an audit', () => {
     expect(audits.runs()[cwd]!.status).toBe('failed')
     audits.start([cwd]); children[3]!.stderr.write('boom'); await tick(); children[3]!.emit('close', 1); await tick()
     expect(audits.runs()[cwd]).toMatchObject({ status: 'failed', error: 'boom' })
-    expect(audits.report(cwd)).toBe('good')
+    expect(audits.report(cwd)!.report).toBe('good')
   })
 
   it('stops what is running and what is waiting', () => {

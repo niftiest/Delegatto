@@ -761,6 +761,51 @@ export function permissionDiff(tool: string, input: unknown): PermissionDiff | n
   return { path, lines: lines.slice(0, MAX_DIFF_LINES), hiddenLines: Math.max(0, lines.length - MAX_DIFF_LINES) }
 }
 
+/** Unchanged lines shown around each change in a whole file. */
+const DIFF_CONTEXT = 3
+/** Past this many lines compared, a file shows as one changed block. */
+const MAX_DIFF_CELLS = 4_000_000
+
+/** How a whole file changed: each change with a few lines around it, and … where lines are left out. */
+export function fileDiff(path: string, before: string | null, after: string | null): PermissionDiff {
+  const split = (text: string | null): string[] => text === null || text === '' ? [] : text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  const a = split(before), b = split(after)
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  let end = 0
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
+  const x = a.slice(start, a.length - end), y = b.slice(start, b.length - end)
+  const middle: DiffLine[] = []
+  let i = 0, j = 0
+  if (x.length * y.length <= MAX_DIFF_CELLS) {
+    // common[i][j]: the longest run of lines x from i and y from j still share, in order.
+    const w = y.length + 1
+    const common = new Uint32Array((x.length + 1) * w)
+    for (let p = x.length - 1; p >= 0; p--) for (let q = y.length - 1; q >= 0; q--) {
+      common[p * w + q] = x[p] === y[q] ? common[(p + 1) * w + q + 1]! + 1 : Math.max(common[(p + 1) * w + q]!, common[p * w + q + 1]!)
+    }
+    while (i < x.length && j < y.length) {
+      if (x[i] === y[j]) { middle.push({ kind: 'same', text: x[i]! }); i++; j++ }
+      else if (common[(i + 1) * w + j]! >= common[i * w + j + 1]!) middle.push({ kind: 'removed', text: x[i++]! })
+      else middle.push({ kind: 'added', text: y[j++]! })
+    }
+  }
+  while (i < x.length) middle.push({ kind: 'removed', text: x[i++]! })
+  while (j < y.length) middle.push({ kind: 'added', text: y[j++]! })
+  const same = (lines: string[]): DiffLine[] => lines.map(text => ({ kind: 'same', text }))
+  const all = [...same(a.slice(0, start)), ...middle, ...same(a.slice(a.length - end))]
+  const near = new Uint8Array(all.length)
+  all.forEach((line, at) => {
+    if (line.kind !== 'same') near.fill(1, Math.max(0, at - DIFF_CONTEXT), at + DIFF_CONTEXT + 1)
+  })
+  const lines: DiffLine[] = []
+  all.forEach((line, at) => {
+    if (near[at] === 1) lines.push(line)
+    else if (at === 0 || near[at - 1] === 1) lines.push({ kind: 'same', text: '…' })
+  })
+  return { path, lines: lines.slice(0, MAX_DIFF_LINES), hiddenLines: Math.max(0, lines.length - MAX_DIFF_LINES) }
+}
+
 /** Claude asking the user something, with its own card rather than a permission's. */
 export function isQuestion(tool: string): boolean {
   return tool === 'AskUserQuestion'
