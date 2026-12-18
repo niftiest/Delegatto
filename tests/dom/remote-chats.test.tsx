@@ -39,12 +39,11 @@ describe('Remote Control chats', () => {
     expect(fake.fn('remoteChats')).not.toHaveBeenCalled()
   })
 
-  it('lists connected ones with what they are doing, and the rest under Offline', async () => {
+  it('lists only the ones online, with what they are doing', async () => {
     await openApp()
     expect(row('Remote A').textContent).toContain('Waiting for you')
     expect(screen.queryByText('Remote B')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Offline/ }))
-    expect(row('Remote B')).toBeTruthy()
+    expect(screen.queryByText(/offline/i)).toBeNull()
   })
 
   it('opens one as its page on claude.ai in place of the chat, and a project puts the chat back', async () => {
@@ -142,27 +141,61 @@ describe('Remote Control chats', () => {
     expect(view()!.getAttribute('src')).toBe('https://claude.ai/code')
   })
 
-  it('signs in from Settings, which makes way for the page', async () => {
-    await openApp()
+  const went = (url: string): void => act(() => { view()!.dispatchEvent(Object.assign(new Event('did-navigate'), { url })) })
+  const openSettings = async (): Promise<void> => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' })); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Experimental' })); await flush()
-    expect(screen.getByText('Found 1 online and 1 offline.')).toBeTruthy()
+  }
+  const wait = (ms: number): Promise<void> => act(() => new Promise<void>(r => setTimeout(r, ms)))
+
+  it('signs in from a dialog that closes by itself, and then looks for chats', { timeout: 20_000 }, async () => {
+    await openApp()
+    await openSettings()
+    expect(screen.getByText('Found 1 online.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' })); await flush()
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
-    expect(view()!.getAttribute('src')).toBe('https://claude.ai/code')
+    const dialog = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Sign in to claude.ai' })
+    expect(dialog()!.contains(view())).toBe(true)
+    // Claude.ai starts at /code even when signed out, then goes to /login.
+    went('https://claude.ai/code'); await wait(300); went('https://claude.ai/login?returnTo=%2Fcode'); await wait(1200)
+    expect(dialog()).not.toBeNull()
+    went('https://accounts.google.com/signin')
+    const asked = fake.fn('remoteChats').mock.calls.length
+    went('https://claude.ai/code'); await wait(1200)
+    expect(dialog()).toBeNull()
+    expect(fake.fn('remoteChats').mock.calls.length).toBeGreaterThan(asked)
+    expect(screen.getByText(/Signed in\./)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' })); await flush()
+    expect(fake.fn('claudeWebSignOut')).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 
-  it('is a switch in Settings, with a way to sign out, and says there why nothing is listed', async () => {
+  it('notices a sign-in already there, and one cancelled', { timeout: 20_000 }, async () => {
+    await openApp()
+    await openSettings()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await flush()
+    expect(view()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' })); await flush()
+    // On a slow connection, /login may still be on its way.
+    let loading = true
+    Object.assign(view()!, { isLoading: () => loading })
+    went('https://claude.ai/code'); await wait(3200)
+    expect(view()).not.toBeNull()
+    loading = false; await wait(3200)
+    expect(view()).toBeNull()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+  })
+
+  it('is a switch in Settings, and says there why nothing is listed', async () => {
     fake.override({ remoteChats: () => Promise.resolve({ ok: false, error: 'Too old.' }) })
     let settings = { ...DEFAULT_SETTINGS }
     fake.override({ getSettings: () => Promise.resolve(settings), updateSettings: p => { settings = { ...settings, ...p }; return Promise.resolve(settings) } })
     await renderSettled(<SettingsWindow onClose={() => {}} initialSection="experimental" />)
-    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Sign / })).toBeNull()
     fireEvent.click(screen.getByRole('checkbox', { name: /^Remote Control chats/ })); await flush()
     expect(settings.remoteChats).toBe(true)
     expect(screen.getByText('Too old.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' })); await flush()
-    expect(fake.fn('claudeWebSignOut')).toHaveBeenCalled()
-    expect(screen.getByText('Signed out.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 })

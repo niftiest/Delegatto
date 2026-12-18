@@ -9,7 +9,7 @@ const MAX_PAGES = 3
 /** Claude Code writes the id again and again as a chat goes on, so the end has it. */
 const TAIL_BYTES = 256 * 1024
 
-const TOO_OLD = 'Claude Code on this PC is too old to list them. Run claude update in a terminal, then refresh.'
+const TOO_OLD = 'Claude Code on this PC is too old to say which chats are online. Run claude update in a terminal, then refresh.'
 
 export interface ControlPipe { request(subtype: string, body?: object): Promise<unknown>; close(): void }
 
@@ -70,6 +70,9 @@ export class RemoteChatsService {
         if (typeof a.next_cursor !== 'string' || a.next_cursor === '') break
         cursor = a.next_cursor
       }
+      // Up to 2.1.325 it lists them without this. Reading that as offline would hide every chat.
+      const rows = sessions.filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null && (s as Record<string, unknown>).environment_kind === 'bridge')
+      if (rows.length > 0 && rows.every(r => r.connection_status === undefined)) return { ok: false, error: TOO_OLD }
       return { ok: true, value: parseRemoteChats({ sessions }, { live: new Set(this.deps.liveIds().map(bareRemoteId)), local: await this.localCopies() }) }
     } catch (err) {
       this.dispose()

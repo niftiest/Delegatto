@@ -69,6 +69,14 @@ export function popupMayOpen(url: string): boolean {
   return host !== null && (host === 'accounts.google.com' || within(host, 'apple.com'))
 }
 
+/** Whether the page is signed in, going by its address alone: claude.ai sends a signed-out
+ *  person to /login, and shows /code only to a signed-in one. Null for anywhere else. */
+export function signedInAt(url: string): boolean | null {
+  if (hostOf(url) !== 'claude.ai') return null
+  const { pathname } = new URL(url)
+  return /^\/login(\/|$)/.test(pathname) ? false : /^\/code(\/|$)/.test(pathname) ? true : null
+}
+
 /** Where the view itself may go; anything else opens in the normal browser. */
 export function viewMayOpen(url: string): boolean {
   const host = hostOf(url)

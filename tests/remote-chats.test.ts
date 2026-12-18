@@ -120,6 +120,14 @@ describe('RemoteChatsService', () => {
     expect(!r.ok && r.error).toContain('claude update')
   })
 
+  it('says to update when Claude Code lists chats without saying which are online', async () => {
+    // As 2.1.325 and older do.
+    const old = { id: 'session_a', title: 'A', environment_kind: 'bridge', status: 'idle', updated_at: '2026-12-18T08:00:00Z' }
+    const { service } = make(s => s === 'initialize' ? {} : { status: 'ok', sessions: [old, { ...old, id: 'session_b' }] })
+    const r = await service.list()
+    expect(!r.ok && r.error).toContain('claude update')
+  })
+
   it('starts afresh after a process that failed', async () => {
     const { service, log } = make((s, _b, n) => { if (n === 1 && s !== 'initialize') throw new Error('gone'); return { status: 'ok', sessions: [] } })
     expect(await service.list()).toEqual({ ok: false, error: 'gone' })

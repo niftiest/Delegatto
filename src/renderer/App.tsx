@@ -17,7 +17,7 @@ import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
-import { CLAUDE_WEB_HOME, type RemoteChat } from '../shared/remote-chats'
+import type { RemoteChat } from '../shared/remote-chats'
 import { RemoteChatView, useRemoteChats } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
@@ -967,7 +967,6 @@ export function App() {
           onOpenChat={(pk, dir) => openChatRef.current(pk, dir)} />
       )}
       {settingsOpen && <SettingsWindow onClose={() => setSettingsOpen(false)} onSettingsChanged={setSettings}
-        onClaudeWeb={() => { setSettingsOpen(false); setManageOpen(false); openRemote(CLAUDE_WEB_HOME) }}
         projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection}
         projects={channels.map(c => ({ dirName: c.dirName, cwd: c.cwd, name: resolveChannelName(c.meta, c.cwd, c.dirName) }))} />}
       {poolOpen && <EnginePool onClose={() => setPoolOpen(false)}

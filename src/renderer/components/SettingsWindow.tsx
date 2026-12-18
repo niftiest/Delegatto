@@ -48,10 +48,8 @@ const IS_WINDOWS = navigator.userAgent.includes('Windows')
  *  new settings (so an invalid value is silently reverted to what stuck).
  *  The "MCP & Skills" section is read-only (lists configured servers/skills for
  *  the user + the open project). */
-export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [], onClaudeWeb }: {
+export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [] }: {
   onClose: () => void
-  /** Shows claude.ai in the chat area, to sign in. */
-  onClaudeWeb?: () => void
   /** The open chat, so MCP servers can show what it sees and act on them. */
   sessionPk?: number | null
   onSettingsChanged?: (s: AppSettings) => void
@@ -211,7 +209,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                 value={settings.groupChats} on={v => patch({ groupChats: v })} />
               <Toggle label="Remote Control chats" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto can't see what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
-              {settings.remoteChats && <RemoteChatsSettings onSignIn={onClaudeWeb} />}
+              {settings.remoteChats && <RemoteChatsSettings />}
             </Group>
           )}
           {section === 'audits' && (

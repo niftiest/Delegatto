@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { api } from '../api'
-import { CLAUDE_WEB_HOME, remoteChatUrl, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
+/** Asks every list showing to look again: the project list's and Settings'. */
+const LOOK_AGAIN = 'delegatto:remote-chats'
+const lookAgain = (): void => { window.dispatchEvent(new Event(LOOK_AGAIN)) }
+
+/** Chats whose PC is off or whose Claude Code has closed. Hidden for now, kept in case they're wanted later. */
+const SHOW_OFFLINE: boolean = false
 
 export interface RemoteList {
   /** Null until the first answer. The last good list stays when asking again fails. */
@@ -18,7 +24,7 @@ export function useRemoteChats(enabled: boolean): RemoteList {
   const [chats, setChats] = useState<RemoteChat[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const asked = useRef(0)
-  const refresh = useCallback(() => {
+  const ask = useCallback(() => {
     const turn = ++asked.current
     const failed = (message: string): void => { if (turn === asked.current) setError(message) }
     void api.remoteChats().then(r => {
@@ -29,14 +35,15 @@ export function useRemoteChats(enabled: boolean): RemoteList {
   }, [])
   useEffect(() => {
     if (!enabled) { asked.current++; setChats(null); setError(null); return }
-    refresh()
+    ask()
     // Typing in the page counts as being in front, though this document isn't focused then.
     const inFront = (): boolean => document.visibilityState === 'visible' && (document.hasFocus() || document.activeElement?.tagName === 'WEBVIEW')
-    const timer = setInterval(() => { if (inFront()) refresh() }, EVERY_MS)
-    window.addEventListener('focus', refresh)
-    return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
-  }, [enabled, refresh])
-  return { chats, error, refresh }
+    const timer = setInterval(() => { if (inFront()) ask() }, EVERY_MS)
+    window.addEventListener('focus', ask)
+    window.addEventListener(LOOK_AGAIN, ask)
+    return () => { clearInterval(timer); window.removeEventListener('focus', ask); window.removeEventListener(LOOK_AGAIN, ask) }
+  }, [enabled, ask])
+  return { chats, error, refresh: lookAgain }
 }
 
 const DOING = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle' } as const
@@ -84,35 +91,40 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
           {list.error === null && list.chats !== null && online.length === 0 && (
             <div className="nav-section-empty">No chats under Remote Control on your other PCs. Type /rc in a chat there to add it.</div>
           )}
-          {list.chats?.length !== 0 && list.error === null ? null : (
+          {list.error !== null && (
             <button type="button" className="btn-link remote-home" onClick={() => onSelect(CLAUDE_WEB_HOME)}>Open claude.ai</button>
           )}
           {online.map(row)}
-          {offline.length > 0 && (
+          {SHOW_OFFLINE && offline.length > 0 && (
             <button type="button" className="nav-section-head remote-offline" aria-expanded={!offlineCollapsed} onClick={() => setOfflineCollapsed(c => !c)}>
               <span className={`nav-section-caret${offlineCollapsed ? ' collapsed' : ''}`} aria-hidden="true">▾</span>
               <span>Offline</span>
               <span className="nav-sub" style={{ marginLeft: 'auto' }}>{offline.length}</span>
             </button>
           )}
-          {!offlineCollapsed && offline.map(row)}
+          {SHOW_OFFLINE && !offlineCollapsed && offline.map(row)}
         </>
       )}
     </div>
   )
 }
 
-/** Settings: what was found or why not, and the page's own sign-in. Delegatto doesn't look
- *  at whether it's signed in, so both buttons are always there. */
-export function RemoteChatsSettings({ onSignIn }: { onSignIn?: () => void }) {
+/** Whether claude.ai's page was signed in when last seen. */
+const SIGNED_IN = 'cc.claudeWeb.signedIn'
+const rememberSignedIn = (yes: boolean): void => window.localStorage.setItem(SIGNED_IN, yes ? '1' : '0')
+
+/** Settings: what was found or why not, and the page's own sign-in. */
+export function RemoteChatsSettings() {
   const list = useRemoteChats(true)
   const [note, setNote] = useState<string | null>(null)
+  const [signedIn, setSignedIn] = useState(() => window.localStorage.getItem(SIGNED_IN) === '1')
+  const [signingIn, setSigningIn] = useState(false)
   const signOut = (): void => {
     setNote(null)
-    void api.claudeWebSignOut().then(() => setNote('Signed out.')).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
+    void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
   }
   const online = list.chats?.filter(c => c.connected).length ?? 0
-  const found = list.chats === null ? 'Looking for chats…' : `Found ${online} online and ${list.chats.length - online} offline.`
+  const found = list.chats === null ? 'Looking for chats…' : `Found ${online} online.`
   return (
     <>
       <div className="settings-row">
@@ -123,27 +135,78 @@ export function RemoteChatsSettings({ onSignIn }: { onSignIn?: () => void }) {
       <div className="settings-row">
         <div className="settings-row-label">claude.ai page<span className="settings-hint">Opening a chat needs a separate sign-in to claude.ai, once. Signing out here leaves your browser and Claude Code signed in.</span>
           {note !== null && <span className="settings-hint" role="status">{note}</span>}</div>
-        {onSignIn !== undefined && <button type="button" className="btn-primary" onClick={onSignIn}>Sign in</button>}
-        <button type="button" className="btn-secondary" onClick={signOut}>Sign out</button>
+        {signedIn
+          ? <button type="button" className="btn-secondary" onClick={signOut}>Sign out</button>
+          : <button type="button" className="btn-primary" onClick={() => { setNote(null); setSigningIn(true) }}>Sign in</button>}
       </div>
+      {signingIn && (
+        <SignInDialog onClose={() => setSigningIn(false)}
+          onDone={() => { setSigningIn(false); setSignedIn(true); setNote('Signed in. Your chats are under Remote Control in the project list.'); lookAgain() }} />
+      )}
     </>
   )
 }
 
-/** The parts of Electron's <webview> used here. */
-interface WebView extends HTMLElement { reload: () => void }
+/** A signed-out person is shown /code for a moment before /login, so being signed in has to last.
+ *  Less so after /login, which only lets go of someone who has signed in. */
+const SETTLED_MS = 3000
+const SETTLED_AFTER_LOGIN_MS = 800
 
-/** claude.ai's own page for a chat. Delegatto shows it and reads nothing from it. */
-export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
-  chat: RemoteChat
-  /** This PC's copy, once the chat has gone offline. */
-  copy: LocalCopy | null
-  onOpenCopy: (copy: LocalCopy) => void
-  onClose: () => void
+/** Claude.ai's sign-in over Settings, gone once it's done. */
+function SignInDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const seenLogin = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stop = (): void => { if (timer.current !== null) clearTimeout(timer.current); timer.current = null }
+  useEffect(() => stop, [])
+  useEffect(() => {
+    // Ahead of everything else, or Esc would close Settings behind it.
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault(); e.stopImmediatePropagation(); onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+  const page = useRef<PageHandle | null>(null)
+  const settle = (): void => {
+    stop()
+    timer.current = setTimeout(() => { if (page.current?.loading() === true) settle(); else onDone() }, seenLogin.current ? SETTLED_AFTER_LOGIN_MS : SETTLED_MS)
+  }
+  return (
+    <div className="modal-overlay" role="presentation">
+      <div className="modal remote-signin" role="dialog" aria-modal="true" aria-label="Sign in to claude.ai">
+        <h2 className="modal-title">Sign in to claude.ai</h2>
+        <p className="settings-hint">Use the same account as your other PCs. This closes by itself once you're signed in.</p>
+        <ClaudePage ref={page} url={CLAUDE_WEB} onSignedIn={yes => {
+          stop()
+          if (yes === false) seenLogin.current = true
+          if (yes === true) settle()
+        }} />
+        <div className="modal-actions">
+          <button type="button" className="btn-secondary" onClick={() => page.current?.reload()}>Reload</button>
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** The parts of Electron's <webview> used here. */
+interface WebView extends HTMLElement { reload: () => void; isLoading?: () => boolean }
+interface PageHandle { reload: () => void; loading: () => boolean }
+
+/** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address. */
+function ClaudePage({ url, onSignedIn, ref }: {
+  url: string
+  /** Each time it moves: signed in, signed out, or null for a page that doesn't say. */
+  onSignedIn?: (yes: boolean | null) => void
+  ref?: Ref<PageHandle>
 }) {
   const view = useRef<WebView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const url = remoteChatUrl(chat.id)
+  const told = useRef(onSignedIn)
+  told.current = onSignedIn
+  useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true }), [])
   useEffect(() => {
     const el = view.current
     if (el === null) return
@@ -154,24 +217,19 @@ export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
     }
     // A click in the page never reaches this document, where menus listen for one to close.
     const pressed = (): void => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) }
-    el.addEventListener('did-fail-load', failed)
-    el.addEventListener('focus', pressed)
-    return () => { el.removeEventListener('did-fail-load', failed); el.removeEventListener('focus', pressed) }
+    const went = (e: Event): void => {
+      const { url: at, isMainFrame } = e as Event & { url: string; isMainFrame?: boolean }
+      if (isMainFrame === false) return
+      const signedIn = signedInAt(at)
+      if (signedIn !== null) rememberSignedIn(signedIn)
+      told.current?.(signedIn)
+    }
+    const heard = { 'did-fail-load': failed, focus: pressed, 'did-navigate': went, 'did-navigate-in-page': went }
+    for (const [name, on] of Object.entries(heard)) el.addEventListener(name, on)
+    return () => { for (const [name, on] of Object.entries(heard)) el.removeEventListener(name, on) }
   }, [])
-  const reload = (): void => { setFailure(null); view.current?.reload() }
-  const openInBrowser = (): void => { void api.openLink(url) }
   return (
-    <section className="remote-view" aria-label={chat.title}>
-      <header className="chead">
-        <div className="chead-main">
-          <div className="chead-title-row"><h1>{chat.title}</h1></div>
-          <div className="path">On claude.ai{chat.place !== '' ? ` · ${chat.place}` : ''}</div>
-        </div>
-        {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
-        <button type="button" className="btn-secondary remote-btn" onClick={reload}>Reload</button>
-        <button type="button" className="btn-secondary remote-btn" onClick={openInBrowser}>Open in browser</button>
-        <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
-      </header>
+    <>
       {failure !== null && (
         <div className="remote-failed" role="alert">
           <p>claude.ai couldn’t load ({failure}). Check your internet connection, then press Reload.</p>
@@ -180,6 +238,33 @@ export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
       {/* React drops a bare `true` on allowpopups, so it's given as text. */}
       <webview ref={el => { view.current = el as WebView | null }} className="remote-page" hidden={failure !== null}
         src={url} partition={WEB_PARTITION} allowpopups={'true' as unknown as boolean} />
+    </>
+  )
+}
+
+/** Claude.ai's page for a chat, in the chat area. */
+export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
+  chat: RemoteChat
+  /** This PC's copy, once the chat has gone offline. */
+  copy: LocalCopy | null
+  onOpenCopy: (copy: LocalCopy) => void
+  onClose: () => void
+}) {
+  const page = useRef<PageHandle | null>(null)
+  const url = remoteChatUrl(chat.id)
+  return (
+    <section className="remote-view" aria-label={chat.title}>
+      <header className="chead">
+        <div className="chead-main">
+          <div className="chead-title-row"><h1>{chat.title}</h1></div>
+          <div className="path">On claude.ai{chat.place !== '' ? ` · ${chat.place}` : ''}</div>
+        </div>
+        {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
+        <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
+        <button type="button" className="btn-secondary remote-btn" onClick={() => { void api.openLink(url) }}>Open in browser</button>
+        <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
+      </header>
+      <ClaudePage ref={page} url={url} />
     </section>
   )
 }

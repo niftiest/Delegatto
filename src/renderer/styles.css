@@ -1858,6 +1858,8 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .remote-btn { padding:6px 12px; font-size:12.5px; }
 .remote-page { flex:1; min-height:0; border:0; }
 .remote-page[hidden] { display:none; }
+.modal.remote-signin { width:min(760px, calc(100vw - 32px)); height:min(820px, calc(100vh - 64px)); display:flex; flex-direction:column; gap:12px; }
+.modal.remote-signin .modal-title { margin:0; }
 /* Or a quick pull on the list's edge is lost to the page under it. */
 .shell:has(.resizer.dragging) .remote-page { pointer-events:none; }
 .remote-failed { flex:1; display:flex; align-items:center; justify-content:center; padding:24px; color:var(--mu); text-align:center; }
