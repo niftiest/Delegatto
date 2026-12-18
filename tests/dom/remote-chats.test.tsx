@@ -7,14 +7,17 @@ import { App } from '../../src/renderer/App'
 import { SettingsWindow } from '../../src/renderer/components/SettingsWindow'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
 import { CLAUDE_TOO_OLD, type RemoteChat } from '../../src/shared/remote-chats'
+import { FIT_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
 
 const plant = channel(1, 'PlantPal')
 const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'app · dev', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
 
 let answer: { ok: true; value: RemoteChat[] } | { ok: false; error: string }
-async function openApp(on = true): Promise<void> {
+async function openApp(on = true, remotePage: 'ask' | 'on' | 'off' = 'off'): Promise<void> {
+  let settings = { ...DEFAULT_SETTINGS, remoteChats: on, remotePage }
   fake.override({
-    getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, remoteChats: on }),
+    getSettings: () => Promise.resolve(settings),
+    updateSettings: p => { settings = { ...settings, ...p }; return Promise.resolve(settings) },
     listChannels: () => Promise.resolve([plant]),
     listSessions: () => Promise.resolve([session(11, 'Water schedule')]),
     retentionStatus: () => Promise.resolve({ claudeDays: 30, overrides: [] } as never),
@@ -56,7 +59,92 @@ describe('Remote Control chats', () => {
     expect(view()!.getAttribute('allowpopups')).toBe('true')
     expect(row('Remote A').getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByText('PlantPal')); await flush()
-    expect(view()).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Remote A' })).toBeNull()
+  })
+
+  it('keeps pages loaded while you are elsewhere, like browser tabs', async () => {
+    answer = { ok: true, value: [remote('A'), remote('C')] }
+    await openApp()
+    const all = (): Element[] => [...document.querySelectorAll('webview')]
+    const showing = (): string[] => [...document.querySelectorAll('.remote-view:not(.away)')].map(v => v.getAttribute('aria-label')!)
+    fireEvent.click(row('Remote A')); await flush()
+    const a = all()[0]!
+    fireEvent.click(row('Remote C')); await flush()
+    expect(showing()).toEqual(['Remote C'])
+    const c = all()[1]!
+    fireEvent.click(screen.getByText('PlantPal')); await flush()
+    expect(showing()).toEqual([])
+    fireEvent.click(row('Remote A')); await flush()
+    expect(showing()).toEqual(['Remote A'])
+    // Moving one in the document would load it again, so they stay in the order they were opened.
+    expect(all()).toEqual([a, c])
+    fireEvent.click(within(screen.getByRole('region', { name: 'Remote A' })).getByRole('button', { name: 'Close' })); await flush()
+    expect(all()).toEqual([c])
+    expect(showing()).toEqual([])
+  })
+
+  it('lets go of the page unused the longest once many are open', async () => {
+    const ids = ['A', 'C', 'D', 'E', 'F', 'G', 'H']
+    answer = { ok: true, value: ids.map(i => remote(i)) }
+    await openApp()
+    for (const i of ['A', 'C', 'A', 'D', 'E', 'F', 'G', 'H']) { fireEvent.click(row(`Remote ${i}`)); await flush() }
+    expect([...document.querySelectorAll('webview')].map(v => v.getAttribute('src')!.slice(-1))).toEqual(['A', 'D', 'E', 'F', 'G', 'H'])
+  })
+
+  /** Stands in for claude.ai's page, which happy-dom can't load. */
+  const page = (): { insertCSS: ReturnType<typeof vi.fn>; removeInsertedCSS: ReturnType<typeof vi.fn>; executeJavaScript: ReturnType<typeof vi.fn>; shown: boolean } => {
+    const p = { shown: false, insertCSS: vi.fn(() => Promise.resolve('key')), removeInsertedCSS: vi.fn(() => Promise.resolve()), executeJavaScript: vi.fn((s: string) => Promise.resolve(s === NOTICE_SHOWN ? p.shown : true)) }
+    Object.assign(view()!, { insertCSS: p.insertCSS, removeInsertedCSS: p.removeInsertedCSS, executeJavaScript: p.executeJavaScript })
+    return p
+  }
+  const ready = async (): Promise<void> => { act(() => { view()!.dispatchEvent(new Event('dom-ready')) }); await flush() }
+
+  it('leaves the page alone until allowed, and asks once', async () => {
+    await openApp(true, 'ask')
+    fireEvent.click(row('Remote A')); await flush()
+    const p = page(); await ready()
+    expect(p.insertCSS).not.toHaveBeenCalled(); expect(p.executeJavaScript).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it as it is' })); await flush()
+    expect(fake.fn('updateSettings').mock.calls).toEqual([[{ remotePage: 'off' }]])
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+    await ready()
+    expect(p.insertCSS).not.toHaveBeenCalled(); expect(p.executeJavaScript).not.toHaveBeenCalled()
+  })
+
+  it('once allowed, hides the parts Delegatto already has, after each load', async () => {
+    await openApp(true, 'ask')
+    fireEvent.click(row('Remote A')); await flush()
+    const p = page(); await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' })); await flush()
+    expect(fake.fn('updateSettings').mock.calls).toEqual([[{ remotePage: 'on' }]])
+    expect(p.insertCSS.mock.calls).toEqual([[FIT_CSS]])
+    await ready()
+    expect(p.insertCSS).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps claude.ai's sidebar where it is the only list of chats", async () => {
+    answer = { ok: false, error: 'No internet.' }
+    await openApp(true, 'on')
+    fireEvent.click(screen.getByRole('button', { name: 'Open claude.ai' })); await flush()
+    const p = page(); await ready()
+    expect(p.insertCSS).not.toHaveBeenCalled()
+  })
+
+  it("puts claude.ai's sign-in notice in front, and presses its button", { timeout: 20_000 }, async () => {
+    const wait = (ms: number): Promise<void> => act(() => new Promise<void>(r => setTimeout(r, ms)))
+    await openApp(true, 'on')
+    fireEvent.click(row('Remote A')); await flush()
+    const p = page(); await ready(); await wait(2200)
+    const asked = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'claude.ai wants you to sign in again' })
+    expect(asked()).toBeNull()
+    p.shown = true; await wait(2200)
+    fireEvent.click(within(asked()!).getByRole('button', { name: 'Not now' })); await wait(2200)
+    expect(asked()).toBeNull()
+    // Gone and back is a new one.
+    p.shown = false; await wait(2200); p.shown = true; await wait(2200)
+    fireEvent.click(within(asked()!).getByRole('button', { name: 'Sign in' })); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(PRESS_NOTICE, true)
+    expect(asked()).toBeNull()
   })
 
   it('has Reload, Open in browser and Close', async () => {

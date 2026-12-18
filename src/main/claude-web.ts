@@ -9,7 +9,8 @@ export function attachAllowed(params: { src?: string; partition?: string }, on: 
 
 const PERMISSIONS = new Set(['clipboard-sanitized-write'])
 
-/** Claude.ai's page inside the window. Delegatto adds nothing to it and reads nothing from it. */
+/** Claude.ai's page inside the window. Delegatto touches what's in it only if the
+ *  user allows that (claude-page-fit.ts, run from the renderer). */
 export function guardClaudeWeb(win: BrowserWindow, on: () => boolean): void {
   const store = session.fromPartition(WEB_PARTITION)
   store.setPermissionRequestHandler((_c, permission, answer) => answer(PERMISSIONS.has(permission)))

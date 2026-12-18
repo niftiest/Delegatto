@@ -1860,7 +1860,14 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .remote-update-note { display:block; margin-top:4px; white-space:pre-wrap; }
 .remote-home { display:block; margin:2px 16px 8px; font-size:12px; }
 .remote-offline { font-size:10.5px; }
-.remote-view { flex:1; min-height:0; display:flex; flex-direction:column; }
+.remote-view { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; }
+/* Out of sight at the same size, so the page neither loads nor lays itself out again. */
+.main:has(> .remote-view.away) { position:relative; }
+.remote-view.away { position:absolute; inset:0; visibility:hidden; pointer-events:none; z-index:-1; }
+.remote-ask { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--s1); font-size:12.5px; }
+.remote-ask > span { flex:1; }
+.remote-ask > button { flex:none; }
+.remote-notice-cover { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.55); }
 .remote-btn { padding:6px 12px; font-size:12.5px; }
 .remote-page { flex:1; min-height:0; border:0; }
 .remote-page[hidden] { display:none; }

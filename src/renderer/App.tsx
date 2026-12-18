@@ -18,7 +18,7 @@ import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
 import type { RemoteChat } from '../shared/remote-chats'
-import { RemoteChatView, useRemoteChats } from './components/RemoteChats'
+import { RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
 import { BlockedBanner } from './components/BlockedBanner'
@@ -94,7 +94,7 @@ export function App() {
   /** A post to show in the open room, picked in search. */
   const [roomPost, setRoomPost] = useState<number | null>(null)
   const openRoom = (id: number, postId: number | null = null): void => { setRemoteChat(null); setRoomPost(postId); setRoomId(id) }
-  const openRemote = (c: RemoteChat): void => { setRoomId(null); setRemoteChat(c) }
+  const openRemote = (c: RemoteChat): void => { setRoomId(null); setRemoteChat(c); remotePages.open(c) }
   const [newRoomOpen, setNewRoomOpen] = useState(false)
   useEffect(() => {
     const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
@@ -108,11 +108,8 @@ export function App() {
   const remoteOn = settings?.remoteChats === true
   const remoteList = useRemoteChats(remoteOn)
   const [remoteChat, setRemoteChat] = useState<RemoteChat | null>(null)
+  const remotePages = useRemotePages(remoteOn)
   useEffect(() => { if (!remoteOn) setRemoteChat(null) }, [remoteOn])
-  // As last listed, or as it was when it dropped off the list, which an offline chat
-  // with a copy on this PC does.
-  const remoteNow = remoteChat === null ? null : remoteList.chats?.find(c => c.id === remoteChat.id) ?? null
-  const remoteGone = remoteChat !== null && remoteList.chats !== null && remoteNow?.connected !== true
   // A folder to start in: only from an empty project's own New chat button.
   const [newChatCwd, setNewChatCwd] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -853,10 +850,15 @@ export function App() {
               if (c !== undefined) void openSearchResult(pk, c.dirName).then(focusComposer)
             }} />
         )}
-        {remoteChat !== null && (
-          <RemoteChatView key={remoteChat.id} chat={remoteNow ?? remoteChat} copy={remoteGone ? remoteChat.local : null}
-            onOpenCopy={c => void openSearchResult(c.pk, c.dirName).then(focusComposer)} onClose={() => setRemoteChat(null)} />
-        )}
+        {remotePages.pages.map(opened => {
+          // As last listed, or as it was when it dropped off the list, which an offline chat
+          // with a copy on this PC does.
+          const now = remoteList.chats?.find(c => c.id === opened.id)
+          const gone = remoteList.chats !== null && now?.connected !== true
+          return <RemoteChatView key={opened.id} chat={now ?? opened} away={remoteChat?.id !== opened.id} copy={gone ? opened.local : null}
+            fit={settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
+            onOpenCopy={c => { remotePages.close(opened.id); void openSearchResult(c.pk, c.dirName).then(focusComposer) }} onClose={() => { setRemoteChat(null); remotePages.close(opened.id) }} />
+        })}
         {elsewhere ? null : chatOpen
           ? <ChatPane ref={paneRef} session={session} project={project} sessions={sessions}
               data={data} rail={rail} sync={paneSync} railSlot={railSlot} hidden={manageOpen}

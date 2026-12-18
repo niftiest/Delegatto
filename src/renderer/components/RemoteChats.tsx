@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { api } from '../api'
 import { CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { FIT_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../shared/claude-page-fit'
+import type { AppSettings } from '../../shared/shell-types'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -257,18 +259,45 @@ function SignInDialog({ onDone, onClose }: { onDone: () => void; onClose: () => 
 }
 
 /** The parts of Electron's <webview> used here. */
-interface WebView extends HTMLElement { reload: () => void; isLoading?: () => boolean }
+interface WebView extends HTMLElement {
+  reload: () => void
+  isLoading?: () => boolean
+  insertCSS: (css: string) => Promise<string>
+  removeInsertedCSS: (key: string) => Promise<void>
+  executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>
+}
 interface PageHandle { reload: () => void; loading: () => boolean }
+const NOTICE_EVERY_MS = 2000
 
-/** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address. */
-function ClaudePage({ url, onSignedIn, ref }: {
+/** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address unless the
+ *  user allowed more: `hideParts` and `watchNotice`. */
+function ClaudePage({ url, hideParts = false, watchNotice = false, onSignedIn, ref }: {
   url: string
+  hideParts?: boolean
+  watchNotice?: boolean
   /** Each time it moves: signed in, signed out, or null for a page that doesn't say. */
   onSignedIn?: (yes: boolean | null) => void
   ref?: Ref<PageHandle>
 }) {
   const view = useRef<WebView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  /** Counts the pages it has loaded; each starts out untouched. */
+  const [loads, setLoads] = useState(0)
+  const [notice, setNotice] = useState<'none' | 'shown' | 'answered'>('none')
+  useEffect(() => {
+    const el = view.current
+    if (el === null || !hideParts || loads === 0) return
+    const key = el.insertCSS(FIT_CSS).catch(() => null)
+    return () => { void key.then(k => (k === null ? undefined : el.removeInsertedCSS(k))).catch(() => { /* That page is gone. */ }) }
+  }, [hideParts, loads])
+  useEffect(() => {
+    const el = view.current
+    if (el === null || !watchNotice || loads === 0) { setNotice('none'); return }
+    const timer = setInterval(() => {
+      void el.executeJavaScript(NOTICE_SHOWN).then(yes => setNotice(was => (yes !== true ? 'none' : was === 'answered' ? was : 'shown'))).catch(() => { /* Between pages. */ })
+    }, NOTICE_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [watchNotice, loads])
   const told = useRef(onSignedIn)
   told.current = onSignedIn
   useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true }), [])
@@ -289,7 +318,8 @@ function ClaudePage({ url, onSignedIn, ref }: {
       if (signedIn !== null) rememberSignedIn(signedIn)
       told.current?.(signedIn)
     }
-    const heard = { 'did-fail-load': failed, focus: pressed, 'did-navigate': went, 'did-navigate-in-page': went }
+    const loaded = (): void => setLoads(n => n + 1)
+    const heard = { 'dom-ready': loaded, 'did-fail-load': failed, focus: pressed, 'did-navigate': went, 'did-navigate-in-page': went }
     for (const [name, on] of Object.entries(heard)) el.addEventListener(name, on)
     return () => { for (const [name, on] of Object.entries(heard)) el.removeEventListener(name, on) }
   }, [])
@@ -303,13 +333,51 @@ function ClaudePage({ url, onSignedIn, ref }: {
       {/* React drops a bare `true` on allowpopups, so it's given as text. */}
       <webview ref={el => { view.current = el as WebView | null }} className="remote-page" hidden={failure !== null}
         src={url} partition={WEB_PARTITION} allowpopups={'true' as unknown as boolean} />
+      {notice === 'shown' && (
+        <div className="remote-notice-cover">
+          <div className="modal" role="dialog" aria-label="claude.ai wants you to sign in again">
+            <h2 className="modal-title">claude.ai wants you to sign in again</h2>
+            <p className="settings-hint">Until you do, Claude may not get the messages you send from this PC.</p>
+            <div className="modal-actions">
+              <button type="button" className="btn-secondary" onClick={() => setNotice('answered')}>Not now</button>
+              <button type="button" className="btn-primary" autoFocus onClick={() => { setNotice('answered'); void view.current?.executeJavaScript(PRESS_NOTICE, true).catch(() => { /* Its own button is still there. */ }) }}>Sign in</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }
 
+/** Each is a page of claude.ai's with its own memory. */
+const MAX_PAGES = 6
+
+/** The chats whose pages stay loaded, as tabs do, so going back to one is instant. They keep the
+ *  order they were opened in: a page moved in the document loads again. */
+export function useRemotePages(enabled: boolean): { pages: RemoteChat[]; open: (chat: RemoteChat) => void; close: (id: string) => void } {
+  const [pages, setPages] = useState<RemoteChat[]>([])
+  const used = useRef<string[]>([])
+  useEffect(() => { if (!enabled) { used.current = []; setPages([]) } }, [enabled])
+  const open = useCallback((chat: RemoteChat): void => {
+    used.current = [chat.id, ...used.current.filter(id => id !== chat.id)].slice(0, MAX_PAGES)
+    const keep = new Set(used.current)
+    setPages(was => [...(was.some(p => p.id === chat.id) ? was : [...was, chat])].filter(p => keep.has(p.id)))
+  }, [])
+  const close = useCallback((id: string): void => {
+    used.current = used.current.filter(u => u !== id)
+    setPages(was => was.filter(p => p.id !== id))
+  }, [])
+  return { pages, open, close }
+}
+
 /** Claude.ai's page for a chat, in the chat area. */
-export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
+export function RemoteChatView({ chat, away, copy, fit, onFit, onOpenCopy, onClose }: {
   chat: RemoteChat
+  /** Loaded, but something else is in the chat area. */
+  away: boolean
+  /** Whether Delegatto may adjust the page. */
+  fit: AppSettings['remotePage']
+  onFit: (choice: 'on' | 'off') => void
   /** This PC's copy, once the chat has gone offline. */
   copy: LocalCopy | null
   onOpenCopy: (copy: LocalCopy) => void
@@ -318,7 +386,7 @@ export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
   const page = useRef<PageHandle | null>(null)
   const url = remoteChatUrl(chat.id)
   return (
-    <section className="remote-view" aria-label={chat.title}>
+    <section className={`remote-view${away ? ' away' : ''}`} aria-label={chat.title} aria-hidden={away}>
       <header className="chead">
         <div className="chead-main">
           <div className="chead-title-row"><h1>{chat.title}</h1></div>
@@ -329,7 +397,15 @@ export function RemoteChatView({ chat, copy, onOpenCopy, onClose }: {
         <button type="button" className="btn-secondary remote-btn" onClick={() => { void api.openLink(url) }}>Open in browser</button>
         <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
       </header>
-      <ClaudePage ref={page} url={url} />
+      {fit === 'ask' && (
+        <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
+          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and title, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
+          <button type="button" className="btn-secondary remote-btn" onClick={() => onFit('off')}>Keep it as it is</button>
+          <button type="button" className="btn-primary remote-btn" onClick={() => onFit('on')}>Allow</button>
+        </div>
+      )}
+      {/* Claude.ai's home page keeps its sidebar: there, it's the only list of chats. */}
+      <ClaudePage ref={page} url={url} hideParts={fit === 'on' && chat.id !== ''} watchNotice={fit === 'on' && !away} />
     </section>
   )
 }
