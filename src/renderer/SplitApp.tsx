@@ -21,7 +21,8 @@ import { Resizer } from './components/Resizer'
 import { TextMenuHost } from './components/TextMenu'
 import { LayoutMenu } from './components/LayoutMenu'
 import { SavePanel, useSavedPanels } from './components/SavedPanels'
-import { ClaudeBarButton, RemotePage, remoteIcon, remoteProject, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
+import { remoteIcon, remoteProject } from './components/RemoteRow'
+import { ClaudeBarButton, RemotePage, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
 import { askChoiceInApp } from './components/AppDialog'
@@ -697,7 +698,7 @@ function SplitPaneView({ alone, index, project, session, dragging, dropLabel, on
   const [dialogSlot, setDialogSlot] = useState<HTMLElement | null>(null)
   const showRail = data.settings?.showContextRail ?? true
   const designsOn = data.settings?.designs === true
-  const design = useDesignPages(session.id, designsOn)
+  const design = useDesignPages(session.id, project, designsOn)
   /** How much of a wide pane the design takes. */
   useHandedDesign(session.id, designsOn, design.open)
   const shareKey = alone ? 'cc.split.designShare.alone' : 'cc.split.designShare'
@@ -760,6 +761,13 @@ function SplitPaneView({ alone, index, project, session, dragging, dropLabel, on
   )
   const headerEnd = (
     <div className="split-pane-buttons">
+      {(design.shown !== null || design.blades.length > 0) && (
+        <button type="button" className={`split-pane-btn${design.shown !== null ? ' on' : ''}`} aria-pressed={design.shown !== null} aria-label="Design"
+          title={design.shown !== null ? 'Hide the design' : `Show the design${design.blades[0]!.title === '' ? '' : `: ${design.blades[0]!.title}`}`}
+          onClick={() => { if (design.shown !== null) design.collapse(); else design.open(design.blades[0]!.url, design.blades[0]!.title) }}>
+          <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeLinejoin="round"><path d="M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2zM9.2 4.3l2.5 2.5" /></svg>
+        </button>
+      )}
       {showRail && (
         <button type="button" className={`split-pane-btn${railOpen ? ' on' : ''}`} aria-pressed={railOpen}
           title={railOpen ? 'Hide files and pins' : 'Show files and pins'} aria-label="Files and pins" onClick={() => setRailOpen(o => !o)}>
@@ -850,7 +858,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
           <div className="chead-compact-start">
             <div className="split-pane-title">
               <span className="split-pane-grip" title={`${title}\nOn claude.ai${place !== '' ? ` · ${place}` : ''}\nDrag to move this pane`} onPointerDown={onGripPointerDown}>
-                <ProjectIcon icon={remoteIcon({ title, place })} />
+                <ProjectIcon icon={remoteIcon(now ?? { title, place })} />
                 <span className="split-pane-name">{name}</span>
               </span>
               <select className="chead-select split-chat-select" aria-label="Chat in this pane" value={pane.remoteId}
@@ -873,7 +881,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
           </div>
         </header>
         {settings === null ? null : settings.remoteChats
-          ? <RemotePage ref={page} id={pane.remoteId} fit={settings.remotePage} bar={bar} onFit={onFit} takeFocus={focused} />
+          ? <RemotePage ref={page} id={pane.remoteId} offline={list.chats !== null && now?.connected !== true} fit={settings.remotePage} bar={bar} onFit={onFit} takeFocus={focused} />
           : (
             <div className="remote-failed">
               <div>

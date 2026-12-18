@@ -1,3 +1,4 @@
+import type { RemoteMeta } from './remote-chats'
 import type { TextMenuAction, TextMenuRequest } from './text-menu'
 import type { ModelPrices } from './models'
 import type { AppDialogRequest } from './app-dialog'
@@ -42,6 +43,8 @@ export const IPC = {
   modelPrices: 'catalog:modelPrices',
   listGroups: 'catalog:listGroups',
   setFriendlyName: 'catalog:setFriendlyName',
+  remoteMetas: 'catalog:remoteMetas',
+  remoteMetasChanged: 'catalog:remoteMetasChanged',
   setStarred: 'catalog:setStarred',
   setChannelIcon: 'catalog:setChannelIcon',
   setChannelGroup: 'catalog:setChannelGroup',
@@ -189,6 +192,9 @@ export type DelegattoApi = {
   /** Prices from the installed Claude Code, or null if they can't be found. */
   modelPrices(): Promise<ModelPrices | null>
   listGroups(): Promise<ChannelGroup[]>
+  /** What's set for each remote session. The setters below take these too, by remoteDirName. */
+  remoteMetas(): Promise<RemoteMeta[]>
+  onRemoteMetasChanged(cb: (metas: RemoteMeta[]) => void): () => void
   setFriendlyName(dirName: string, name: string | null): Promise<void>
   setStarred(dirName: string, starred: boolean): Promise<void>
   setChannelIcon(dirName: string, icon: ChannelIcon): Promise<void>

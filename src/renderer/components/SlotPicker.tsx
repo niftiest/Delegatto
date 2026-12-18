@@ -9,7 +9,8 @@ import { resolveChannelIcon, resolveChannelName, type ResolvedIcon } from '../li
 import { pickerEmptyText, pickerSections } from '../project-picker'
 import { findCreated, startChatIn } from '../start-chat'
 import { LayoutGlyph } from './LayoutMenu'
-import { remoteIcon, useRemoteChats } from './RemoteChats'
+import { useRemoteChats } from './RemoteChats'
+import { remoteIcon } from './RemoteRow'
 
 export function ProjectIcon({ icon }: { icon: ResolvedIcon }) {
   const style: React.CSSProperties = icon.kind === 'initials' || icon.kind === 'color' ? { background: icon.color } : {}

@@ -33,6 +33,8 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   getSettings: () => ({ ...DEFAULT_SETTINGS }),
   planUsage: () => NO_PLAN_USAGE,
   combineChats: () => [],
+  remoteMetas: () => [],
+  projectDesigns: () => [],
   combineRuns: () => ({}),
   combineStart: () => null,
   auditRows: () => [],

@@ -18,6 +18,8 @@ import { search, searchChatTitles, searchProject } from './catalog/search'
 import { getSettings, updateSettings } from './catalog/settings'
 import { MAX_LOCAL_THEME_BYTES, ensureLocalThemesDir, listLocalThemes, localThemeName, localThemesDir } from './local-themes'
 import type { AppSettings, AppTheme, ChannelMeta } from '../shared/shell-types'
+import { remoteMetas } from './catalog/remote-meta'
+import { isRemoteDir } from '../shared/remote-chats'
 import {
   getChannelMeta, setFriendlyName, setStarred, setChannelIcon, setChannelGroup,
   listGroups, createGroup, renameGroup, deleteGroup, setHidden, setGroupIcon
@@ -296,15 +298,18 @@ export function registerIpc(db: Catalog, hub: WindowHub, hooks: IpcHooks = {}): 
     return sumTotalCostUsd(db)
   })
   ipcMain.handle(IPC.listGroups, () => listGroups(db))
-  ipcMain.handle(IPC.setFriendlyName, (_e, dirName: string, name: string | null) => setFriendlyName(db, dirName, name))
-  ipcMain.handle(IPC.setStarred, (_e, dirName: string, starred: boolean) => setStarred(db, dirName, starred))
-  ipcMain.handle(IPC.setChannelIcon, (_e, dirName: string, icon: ChannelIcon) => setChannelIcon(db, dirName, icon))
-  ipcMain.handle(IPC.setChannelGroup, (_e, dirName: string, groupId: number | null) => setChannelGroup(db, dirName, groupId))
+  // A remote session's are kept with the projects', but shown from a list of their own.
+  const remoteChanged = (dirName: string): void => { if (isRemoteDir(dirName)) hub.send(IPC.remoteMetasChanged, remoteMetas(db)) }
+  ipcMain.handle(IPC.remoteMetas, () => remoteMetas(db))
+  ipcMain.handle(IPC.setFriendlyName, (_e, dirName: string, name: string | null) => { setFriendlyName(db, dirName, name); remoteChanged(dirName) })
+  ipcMain.handle(IPC.setStarred, (_e, dirName: string, starred: boolean) => { setStarred(db, dirName, starred); remoteChanged(dirName) })
+  ipcMain.handle(IPC.setChannelIcon, (_e, dirName: string, icon: ChannelIcon) => { setChannelIcon(db, dirName, icon); remoteChanged(dirName) })
+  ipcMain.handle(IPC.setChannelGroup, (_e, dirName: string, groupId: number | null) => { setChannelGroup(db, dirName, groupId); remoteChanged(dirName) })
   ipcMain.handle(IPC.createGroup, (_e, name: string) => createGroup(db, name))
   ipcMain.handle(IPC.renameGroup, (_e, id: number, name: string) => renameGroup(db, id, name))
   ipcMain.handle(IPC.setGroupIcon, (_e, id: number, icon: ChannelIcon) => setGroupIcon(db, id, icon))
-  ipcMain.handle(IPC.deleteGroup, (_e, id: number) => deleteGroup(db, id))
-  ipcMain.handle(IPC.setChannelHidden, (_e, dirName: string, hidden: boolean) => setHidden(db, dirName, hidden))
+  ipcMain.handle(IPC.deleteGroup, (_e, id: number) => { deleteGroup(db, id); hub.send(IPC.remoteMetasChanged, remoteMetas(db)) })
+  ipcMain.handle(IPC.setChannelHidden, (_e, dirName: string, hidden: boolean) => { setHidden(db, dirName, hidden); remoteChanged(dirName) })
   ipcMain.handle(IPC.deleteChannel, (_e, dirName: string) => {
     const { deletedSessions } = deleteChannel(db, dirName)
     return { deletedSessions }

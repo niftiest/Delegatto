@@ -1,3 +1,5 @@
+import type { ChannelIcon, ChannelMeta } from './shell-types'
+
 /** Remote Control chats running on other PCs: Claude Code lists them, and claude.ai's own page shows them. */
 
 export interface RemoteChat {
@@ -14,7 +16,18 @@ export interface RemoteChat {
   lastEventAt: string
   /** The same chat on this PC, such as a synced copy. */
   local: LocalCopy | null
+  /** Set here, for this session. `title` is then the user's, and this claude.ai's. */
+  icon?: ChannelIcon
+  ownTitle?: string
 }
+/** What the user set for a session (its name, icon, group and so on), and how it last looked. */
+export interface RemoteMeta {
+  /** Without its prefix. */
+  id: string
+  meta: ChannelMeta
+  seen: RemoteSeen | null
+}
+export type RemoteSeen = Pick<RemoteChat, 'title' | 'place' | 'detail' | 'lastEventAt'>
 export interface LocalCopy { pk: number; dirName: string }
 
 /** Where the page keeps its sign-in, apart from everything of Delegatto's. */
@@ -32,6 +45,11 @@ export const CLAUDE_WEB_HOME: RemoteChat = { id: '', title: 'claude.ai', place: 
 
 /** An id without its prefix: the same chat is `session_x` in the list and `cse_x` in a transcript. */
 export const bareRemoteId = (id: string): string => id.replace(/^(?:session|cse)_/, '')
+
+/** Where its settings are kept: with the projects', under a name no folder has. */
+const REMOTE_DIR = 'remote:'
+export const remoteDirName = (id: string): string => REMOTE_DIR + bareRemoteId(id)
+export const isRemoteDir = (dirName: string): boolean => dirName.startsWith(REMOTE_DIR)
 
 export function remoteChatUrl(id: string): string {
   const bare = bareRemoteId(id)

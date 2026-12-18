@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent, webUtils } from 'ele
 import { IPC, type DelegattoApi, type IndexProgress, type MainAction, type VisibleChats } from '../shared/ipc'
 import type { SavedPanel, SplitState } from '../shared/split-view'
 import { ENGINE_IPC, type EngineApi, type NewProjectOptions, type NewChatOutcome } from '../shared/engine-ipc-contract'
+import type { RemoteMeta } from '../shared/remote-chats'
 import type { LiveEvent, PermissionRequest, ExternalLock, RemoteSession, ActiveChat } from '../shared/engine-types'
 import type { StreamedRow } from '../main/jsonl/stream'
 import { MANAGE_IPC, type ContentSearchEvent, type ManageApi } from '../shared/manage-types'
@@ -86,6 +87,12 @@ const api: DelegattoApi & EngineApi = {
   totalCost: () => ipcRenderer.invoke(IPC.totalCost),
   modelPrices: () => ipcRenderer.invoke(IPC.modelPrices),
   listGroups: () => ipcRenderer.invoke(IPC.listGroups),
+  remoteMetas: () => ipcRenderer.invoke(IPC.remoteMetas),
+  onRemoteMetasChanged: cb => {
+    const listener = (_e: IpcRendererEvent, metas: RemoteMeta[]) => cb(metas)
+    ipcRenderer.on(IPC.remoteMetasChanged, listener)
+    return () => { ipcRenderer.off(IPC.remoteMetasChanged, listener) }
+  },
   setFriendlyName: (dirName, name) => ipcRenderer.invoke(IPC.setFriendlyName, dirName, name),
   setStarred: (dirName, starred) => ipcRenderer.invoke(IPC.setStarred, dirName, starred),
   setChannelIcon: (dirName, icon) => ipcRenderer.invoke(IPC.setChannelIcon, dirName, icon),
@@ -257,6 +264,7 @@ const api: DelegattoApi & EngineApi = {
   workspaceDiff: (sessionPk: number) => ipcRenderer.invoke(ENGINE_IPC.workspaceDiff, sessionPk),
   exportChat: (sessionPk: number, mode: string, fileName?: string) => ipcRenderer.invoke(ENGINE_IPC.exportChat, sessionPk, mode, fileName),
   remoteChats: () => ipcRenderer.invoke(ENGINE_IPC.remoteChats),
+  projectDesigns: projectId => ipcRenderer.invoke(ENGINE_IPC.projectDesigns, projectId),
   designs: refresh => ipcRenderer.invoke(ENGINE_IPC.designs, refresh),
   claudeDesignTidy: (id, on) => ipcRenderer.invoke(ENGINE_IPC.claudeDesignTidy, id, on),
   claudeWebSignOut: () => ipcRenderer.invoke(ENGINE_IPC.claudeWebSignOut),

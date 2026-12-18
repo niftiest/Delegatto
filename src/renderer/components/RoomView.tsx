@@ -6,7 +6,7 @@ import { api } from '../api'
 import type { ChannelRow } from '../../shared/types'
 import type { Room, RoomMemberView, RoomPost } from '../../shared/rooms'
 import { resolveChannelIcon, resolveChannelName, formatStamp } from '../lib'
-import { ChannelAvatar } from './GroupedNav'
+import { ChannelAvatar } from './ChannelAvatar'
 
 /** What a member's chat is doing, as the group chat says it. */
 type Activity = 'thinking' | 'writing' | 'working'

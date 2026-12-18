@@ -20,17 +20,21 @@ type View = 'menu' | 'rename' | 'move' | 'newGroup' | 'renameGroup' | 'icon'
  *  REAL measured menu size) is DOM-only and cannot be exercised by vitest --
  *  clampMenuPosition's own math is unit-tested in tests/renderer-lib.test.ts. */
 export function ChannelContextMenu({
-  channel, groups, x, y, onClose, onRename, onShowInExplorer, onManageMemory, onToggleStar, onMoveToGroup, onCreateGroup, onDeleteGroup,
-  onRenameGroup, onSetGroupIcon, onSetIcon, onToggleHidden, onDeleteChannel, onDeleteChat, sync, onSync
+  remote = false, ownName = null, channel, groups, x, y, onClose, onRename, onShowInExplorer = () => {}, onManageMemory = () => {}, onToggleStar, onMoveToGroup, onCreateGroup, onDeleteGroup,
+  onRenameGroup, onSetGroupIcon, onSetIcon, onToggleHidden, onDeleteChannel = () => {}, onDeleteChat = () => {}, sync = null, onSync = () => {}
 }: {
+  /** A session on another PC, with no folder here. */
+  remote?: boolean
+  /** Its name when the user hasn't given it one. */
+  ownName?: string | null
   channel: ChannelRow
   groups: ChannelGroup[]
   x: number
   y: number
   onClose: () => void
   onRename: (dirName: string, name: string | null) => void
-  onShowInExplorer: (channel: ChannelRow) => void
-  onManageMemory: (channel: ChannelRow) => void
+  onShowInExplorer?: (channel: ChannelRow) => void
+  onManageMemory?: (channel: ChannelRow) => void
   onToggleStar: (dirName: string, starred: boolean) => void
   onMoveToGroup: (dirName: string, groupId: number | null) => void
   onCreateGroup: (name: string) => Promise<number>
@@ -40,12 +44,12 @@ export function ChannelContextMenu({
   onSetIcon: (dirName: string, icon: ChannelIcon) => void
   onToggleHidden: (dirName: string, hidden: boolean) => void
   /** Opens the Delete wizard for the whole project (Claude's data only). */
-  onDeleteChannel: (dirName: string) => void
+  onDeleteChannel?: (dirName: string) => void
   /** Opens the Delete wizard for one chat (the open one, else the latest). */
-  onDeleteChat: (channel: ChannelRow) => void
+  onDeleteChat?: (channel: ChannelRow) => void
   /** Sync's state for this project; no value leaves the item out. */
-  sync: ProjectSyncState | null
-  onSync: (state: ProjectSyncState) => void
+  sync?: ProjectSyncState | null
+  onSync?: (state: ProjectSyncState) => void
 }) {
   const [view, setView] = useState<View>('menu')
   const [renameValue, setRenameValue] = useState(() => resolveChannelName(channel.meta, channel.cwd, channel.dirName))
@@ -83,7 +87,7 @@ export function ChannelContextMenu({
 
   function submitRename() {
     const trimmed = renameValue.trim()
-    onRename(channel.dirName, trimmed.length === 0 ? null : trimmed)
+    onRename(channel.dirName, trimmed.length === 0 || trimmed === ownName ? null : trimmed)
     onClose()
   }
 
@@ -127,10 +131,12 @@ export function ChannelContextMenu({
       {view === 'menu' && (
         <>
           <button type="button" className="ctx-item" role="menuitem" onClick={() => setView('rename')}>Rename</button>
+          {!remote && <>
           <button type="button" className="ctx-item" role="menuitem" disabled={channel.cwd === null}
             onClick={() => { onShowInExplorer(channel); onClose() }}>Show in Explorer</button>
           <button type="button" className="ctx-item" role="menuitem"
             onClick={() => { onManageMemory(channel); onClose() }}>Manage memory (CLAUDE.md)…</button>
+          </>}
           <button type="button" className="ctx-item" role="menuitem"
             onClick={() => { onToggleStar(channel.dirName, !channel.meta.starred); onClose() }}>
             {channel.meta.starred ? 'Unfavorite' : 'Favorite'}
@@ -147,6 +153,7 @@ export function ChannelContextMenu({
             onClick={() => { onToggleHidden(channel.dirName, !channel.meta.hidden); onClose() }}>
             {channel.meta.hidden ? 'Unhide' : 'Hide from list'}
           </button>
+          {!remote && <>
           <div className="ctx-sep" />
           <button type="button" className="ctx-item ctx-danger" role="menuitem"
             onClick={() => { onDeleteChat(channel); onClose() }}>
@@ -156,6 +163,7 @@ export function ChannelContextMenu({
             onClick={() => { onDeleteChannel(channel.dirName); onClose() }}>
             Delete project…
           </button>
+          </>}
         </>
       )}
 

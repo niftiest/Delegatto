@@ -1,3 +1,6 @@
+import { ChannelAvatar } from './ChannelAvatar'
+import { RemoteRow } from './RemoteRow'
+import type { RemoteRowActions, RemoteShown, RemotesArranged } from '../remote-list'
 import { StateRing } from './StateRing'
 import type { ActiveChat } from '../../shared/engine-types'
 import { RemoteBadge } from './RemoteBadge'
@@ -5,24 +8,7 @@ import { useSectionCollapsed } from '../section-collapse'
 import type { ProjectSyncState } from '../../shared/sync-types'
 import { useEffect, useState } from 'react'
 import type { ChannelRow } from '../../shared/types'
-import { plainPreview, resolveChannelName, resolveChannelIcon, relativeTime, type NavSection, type ResolvedIcon } from '../lib'
-
-/** Renders a single channel's circular avatar per its ResolvedIcon: the
- *  initials-default (deterministic text + background color, same look the
- *  pre-metadata nav always had), an emoji on a neutral background, a flat
- *  color swatch, or an uploaded image (cropped to fill the circle). */
-export function ChannelAvatar({ icon }: { icon: ResolvedIcon }) {
-  switch (icon.kind) {
-    case 'initials':
-      return <span className="ch-avatar" style={{ background: icon.color }} aria-hidden="true">{icon.text}</span>
-    case 'emoji':
-      return <span className="ch-avatar ch-avatar-emoji" aria-hidden="true">{icon.emoji}</span>
-    case 'color':
-      return <span className="ch-avatar" style={{ background: icon.color }} aria-hidden="true" />
-    case 'image':
-      return <span className="ch-avatar" aria-hidden="true"><img src={icon.dataUrl} alt="" /></span>
-  }
-}
+import { plainPreview, resolveChannelName, resolveChannelIcon, relativeTime, type NavSection } from '../lib'
 
 function RepoIcon({ repo }: { repo: string }) {
   const label = `Linked to GitHub: ${repo}`
@@ -79,7 +65,10 @@ function ChannelItem({ channel, selected, unread, remote, active, synced, showRe
 /** One collapsible section (Starred / a named group / Ungrouped). Section
  *  collapse state is purely local UI state (not persisted) -- reopening the
  *  app always shows every section expanded. */
-function Section({ reveal, section, selectedId, unread, remote, active, syncStates, showRepos, onSelect, onContextMenu, defaultCollapsed = false }: {
+function Section({ remotes, remoteActions, reveal, section, selectedId, unread, remote, active, syncStates, showRepos, onSelect, onContextMenu, defaultCollapsed = false }: {
+  /** Remote sessions put here, below the projects. */
+  remotes: RemoteShown[]
+  remoteActions: RemoteRowActions | null
   syncStates: ReadonlyMap<number, ProjectSyncState>
   reveal: number | null
   showRepos: boolean
@@ -104,16 +93,17 @@ function Section({ reveal, section, selectedId, unread, remote, active, syncStat
         <span className={`nav-section-caret${collapsed ? ' collapsed' : ''}`} aria-hidden="true">▾</span>
         {section.kind === 'starred' && <span className="nav-section-star" aria-hidden="true">★</span>}
         <span>{section.title}</span>
-        <span className="nav-sub" style={{ marginLeft: 'auto' }}>{section.channels.length}</span>
+        <span className="nav-sub" style={{ marginLeft: 'auto' }}>{section.channels.length + remotes.length}</span>
       </button>
       {!collapsed && (
-        section.channels.length === 0
+        section.channels.length + remotes.length === 0
           ? <div className="nav-section-empty">No chats here yet.</div>
           : section.channels.map(c => (
             <ChannelItem key={c.id} channel={c} selected={c.id === selectedId} unread={unread.has(c.id)} remote={remote.has(c.id)} active={active.get(c.id)} synced={syncStates.get(c.id)?.kind === 'on'} showRepo={showRepos}
               onSelect={onSelect} onContextMenu={onContextMenu} />
           ))
       )}
+      {!collapsed && remoteActions !== null && remotes.map(r => <RemoteRow key={r.chat.id} {...r} {...remoteActions} />)}
     </div>
   )
 }
@@ -123,7 +113,10 @@ function Section({ reveal, section, selectedId, unread, remote, active, syncStat
  *  and an Ungrouped section last -- exactly what `groupChannels`
  *  (src/renderer/lib.ts) computes. Right-clicking a row surfaces
  *  `onContextMenu`, which Nav.tsx wires to ChannelContextMenu. */
-export function GroupedNav({ reveal = null, sections, selectedId, unread, remote = new Set<number>(), active = new Map(), syncStates, showRepos = false, onSelect, onContextMenu }: {
+export function GroupedNav({ remotes = null, remoteActions = null, reveal = null, sections, selectedId, unread, remote = new Set<number>(), active = new Map(), syncStates, showRepos = false, onSelect, onContextMenu }: {
+  /** Remote sessions the user put in these sections. */
+  remotes?: RemotesArranged | null
+  remoteActions?: RemoteRowActions | null
   syncStates: ReadonlyMap<number, ProjectSyncState>
   reveal?: number | null
   /** Show which projects are linked to a GitHub repo: only when the GitHub CLI is ready. */
@@ -137,11 +130,18 @@ export function GroupedNav({ reveal = null, sections, selectedId, unread, remote
   onSelect: (channel: ChannelRow) => void
   onContextMenu: (channel: ChannelRow, x: number, y: number) => void
 }) {
+  // Favorites and Hidden are only there with a project in them, so these may have to make them.
+  const shown: NavSection[] = [
+    ...(remotes !== null && remotes.starred.length > 0 && !sections.some(s => s.kind === 'starred') ? [{ kind: 'starred' as const, title: 'Starred', channels: [] }] : []),
+    ...sections,
+    ...(remotes !== null && remotes.hidden.length > 0 && !sections.some(s => s.kind === 'hidden') ? [{ kind: 'hidden' as const, title: 'Hidden', channels: [] }] : [])
+  ]
+  const here = (s: NavSection): RemoteShown[] => (remotes === null ? [] : s.kind === 'starred' ? remotes.starred : s.kind === 'hidden' ? remotes.hidden : s.kind === 'group' ? remotes.groups.get(s.groupId) ?? [] : [])
   return (
     <>
-      {sections.map(s => (
+      {shown.map(s => (
         <Section key={s.kind === 'group' ? `group:${s.groupId}` : s.kind === 'time' ? `time:${s.bucket}` : s.kind}
-          reveal={reveal} section={s} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect} onContextMenu={onContextMenu}
+          remotes={here(s)} remoteActions={remoteActions} reveal={reveal} section={s} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect} onContextMenu={onContextMenu}
           defaultCollapsed={s.kind === 'hidden' || s.kind === 'archived'} />
       ))}
     </>

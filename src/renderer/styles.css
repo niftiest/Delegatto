@@ -248,10 +248,10 @@ body { margin:0; background:var(--bg); color:var(--tx);
 /* Create-Image dialog preview. */
 .ci-preview { margin:10px 0; display:flex; justify-content:center; }
 .ci-preview img { max-width:100%; max-height:300px; border-radius:8px; border:1px solid var(--line); }
-.crail-collapse, .crail-strip-expand { flex:none; background:none; border:0; color:var(--txt); cursor:pointer;
+.crail-collapse, .design-collapse, .crail-strip-expand { flex:none; background:none; border:0; color:var(--txt); cursor:pointer;
   border-radius:4px; font-size:12px; display:flex; align-items:center; justify-content:center; }
-.crail-collapse { width:24px; height:26px; }
-.crail-collapse:hover { background:var(--s2); }
+.crail-collapse, .design-collapse { width:24px; height:26px; }
+.crail-collapse:hover, .design-collapse:hover { background:var(--s2); }
 .crail-tab { flex:1; text-align:center; color:var(--mu); border:0; background:none; border-radius:4px;
   padding:6px 4px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; }
 .crail-tab:hover { color:var(--txt); }
@@ -1336,6 +1336,11 @@ main[data-theme="terminal"] { font-family:var(--mono); font-size:var(--t-fs); co
 /* The rail's top-right corner is the RC badge's; a starred project's star moves left. */
 .iconrail-item.has-rc .iconrail-star { right:auto; left:-3px; }
 .ch-avatar-wrap { position:relative; flex:none; display:inline-flex; }
+/* A session that can't be reached now. */
+.ch.offline .ch-avatar { filter:grayscale(1); opacity:.55; }
+.ch-offline { position:absolute; right:-4px; bottom:-4px; width:16px; height:16px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--s1); color:var(--amber); }
+.offline-mark { flex:none; width:11px; height:11px; }
+.remote-offline-bar .offline-mark { width:16px; height:16px; color:var(--amber); }
 /* Around an icon while a chat there is working (green, throbbing) or waits for an answer (amber, still). */
 .state-ring { --ring:var(--good); position:absolute; inset:-4px; border-radius:50%; border:2px solid var(--ring);
   box-shadow:0 0 8px 1px color-mix(in srgb, var(--ring) 65%, transparent); animation:state-ring 1.6s ease-in-out infinite; }
@@ -2051,6 +2056,7 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .side-send:disabled { opacity:.4; cursor:default; }
 .side-strip-name { border:0; padding:6px 0; background:none; color:var(--mu); font:inherit; font-size:12px; writing-mode:vertical-rl; cursor:pointer; }
 .side-strip-name:hover { color:var(--txt); }
+.design-strip-name { max-height:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .split-side-overlay { position:absolute; right:0; bottom:0; z-index:7; display:flex; max-width:100%; pointer-events:none; }
 .split-side-overlay > * { pointer-events:auto; }
 /* A wide pane's chat moves over for it; the header keeps the full width. */

@@ -143,6 +143,8 @@ describe('remote sessions in the split window', () => {
     await mountSplit()
     expect(within(pane(0)).getByText('Offline')).toBeTruthy()
     expect(within(pane(2)).queryByText('Offline')).toBeNull()
+    expect(within(pane(0)).getByText(/^This session is offline/)).toBeTruthy()
+    expect(within(pane(2)).queryByText(/^This session is offline/)).toBeNull()
     await act(async () => { fake.emit('onAppSettingsChanged', { ...settings, remoteChats: false }) })
     await flush()
     expect(page(0)).toBeNull()

@@ -144,6 +144,8 @@ export const ENGINE_IPC = {
   remoteChats: 'engine:remoteChats',
   /** invoke: the designs and pages on the user's claude.ai account. */
   designs: 'engine:designs',
+  /** invoke: the designs Claude made in a project's chats. */
+  projectDesigns: 'engine:projectDesigns',
   claudeWebSignOut: 'engine:claudeWebSignOut',
   claudeDesignTidy: 'engine:claudeDesignTidy',
   /** invoke: `claude update`. */
@@ -264,6 +266,8 @@ export type EngineApi = {
   /** Designs on the user's claude.ai account. Asking takes a very small Haiku request, so the
    *  answer is kept for ten minutes unless `refresh`. */
   designs(refresh: boolean): Promise<PanelResult<Design[]>>
+  /** Those Claude made in a project's chats, the newest first. Read from the chats on this PC. */
+  projectDesigns(projectId: number): Promise<{ url: string; title: string }[]>
   /** Signs the claude.ai page inside Delegatto out, and clears what it stored. */
   claudeWebSignOut(): Promise<void>
   /** Hides the designer's own tools in a design's page, by its webContents id, or gives them back. */

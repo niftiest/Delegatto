@@ -13,7 +13,8 @@ import { useFollowSelected, useRevealChannel } from './useRevealChannel'
 import { ChannelContextMenu } from './ChannelContextMenu'
 import { SavedPanels } from './SavedPanels'
 import { RemoteChatsSection, type RemoteList } from './RemoteChats'
-import type { RemoteChat } from '../../shared/remote-chats'
+import { bareRemoteId, remoteDirName, type RemoteChat } from '../../shared/remote-chats'
+import { arrangeRemotes, type RemoteRowActions } from '../remote-list'
 import type { ActiveChat } from '../../shared/engine-types'
 import type { RoomSummary } from '../../shared/rooms'
 
@@ -57,6 +58,13 @@ export function RoomsSection({ rooms, selectedRoomId, onSelectRoom, onNewRoom }:
 /** Chats running and elevation level, which used to fill the footer. Hidden for now,
  *  kept in case they're wanted later. */
 export const SHOW_NAV_STATUS: boolean = false
+
+/** A remote session as the project menu takes it. */
+function remoteAsChannel(chat: RemoteChat, list: RemoteList | null): ChannelRow {
+  const dirName = remoteDirName(chat.id)
+  const meta = list?.metas.find(m => m.id === bareRemoteId(chat.id))?.meta ?? { dirName, friendlyName: null, starred: false, groupId: null, icon: { kind: 'initials' as const }, hidden: false }
+  return { id: -1, dirName, cwd: null, sessionCount: 1, lastActivity: null, preview: null, meta: { ...meta, friendlyName: chat.title } }
+}
 
 /** Nothing to list, and why. Delegatto only shows Claude Code's chats, which a person using
  *  claude.ai or the desktop app has none of. Looks again when the window comes back, in case
@@ -157,6 +165,9 @@ export function Nav({
   const totalSessions = channels.reduce((sum, c) => sum + c.sessionCount, 0)
   const sections = useMemo(() => groupChannels(channels, groups), [channels, groups])
   const [contextMenu, setContextMenu] = useState<{ channel: ChannelRow; x: number; y: number } | null>(null)
+  const [remoteMenu, setRemoteMenu] = useState<{ chat: RemoteChat; x: number; y: number } | null>(null)
+  const remotes = useMemo(() => (remoteList === null ? null : arrangeRemotes(remoteList, groups, remoteList.chats !== null || remoteList.error !== null)), [remoteList?.chats, remoteList?.metas, remoteList?.error, groups])
+  const remoteActions: RemoteRowActions = { selectedId: selectedRemoteId, onSelect: onSelectRemote, onMenu: (chat, x, y) => setRemoteMenu({ chat, x, y }) }
   const listRef = useRef<HTMLDivElement>(null)
   useRevealChannel(listRef, reveal, onRevealed)
   useFollowSelected(listRef, sections, selectedId)
@@ -189,9 +200,9 @@ export function Nav({
       {channels.length === 0 && <EmptyProjects />}
       <div className="nav-list" ref={listRef}>
         <SavedPanels channels={channels} remote={remoteList} />
-        {remoteList !== null && <RemoteChatsSection list={remoteList} selectedId={selectedRemoteId} onSelect={onSelectRemote} />}
+        {remoteList !== null && <RemoteChatsSection list={remoteList} shown={remotes?.own ?? []} actions={remoteActions} />}
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
-        <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
+        <GroupedNav remotes={remotes} remoteActions={remoteActions} reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />
       </div>
       <button type="button" className="nav-foot" onClick={onOpenPool} title="Open the list of running Claude processes">
@@ -211,6 +222,13 @@ export function Nav({
         <button type="button" className="iconrail-btn" title="Manage Claude data (projects, notes, restore points)" aria-label="Manage" onClick={onOpenManage}>▤</button>
         <button type="button" className="iconrail-btn" title="Settings" aria-label="Settings" onClick={onOpenSettings}>⚙</button>
       </div>
+      {remoteMenu !== null && (
+        <ChannelContextMenu remote
+          channel={remoteAsChannel(remoteMenu.chat, remoteList)} ownName={remoteMenu.chat.ownTitle ?? remoteMenu.chat.title}
+          groups={groups} x={remoteMenu.x} y={remoteMenu.y} onClose={() => setRemoteMenu(null)}
+          onRename={onRename} onToggleStar={onToggleStar} onMoveToGroup={onMoveToGroup} onSetIcon={onSetIcon} onToggleHidden={onToggleHidden}
+          onCreateGroup={onCreateGroup} onDeleteGroup={onDeleteGroup} onRenameGroup={onRenameGroup} onSetGroupIcon={onSetGroupIcon} />
+      )}
       {contextMenu !== null && (
         <ChannelContextMenu
           channel={contextMenu.channel}

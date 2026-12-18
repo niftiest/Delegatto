@@ -310,3 +310,89 @@ describe('a design beside the chat', () => {
     expect(fake.fn('splitViewOpen')).toHaveBeenLastCalledWith('single', [other])
   })
 })
+
+describe("a project's design as a blade", () => {
+  const blade = (root: ParentNode = document): HTMLElement | null => root.querySelector('[aria-label="Design (collapsed)"]')
+  const found = (list: { url: string; title: string }[]): void => fake.override({ projectDesigns: (id: number) => Promise.resolve(id === 1 ? list : []) })
+  const press = async (name: string, root = pane()!): Promise<void> => { fireEvent.click(within(root).getByRole('button', { name })); await flush() }
+
+  it('collapses with its page still loaded, right before the Files blade, and opens again', async () => {
+    await openApp(); await project('PlantPal')
+    expect(blade()).toBeNull()
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    const page = pages()[0]
+    expect(blade()).toBeNull()
+    await press('Collapse the design')
+    expect(pane()).toBeNull()
+    expect(pages()).toEqual([page])
+    expect(blade()!.textContent).toContain('Landing')
+    const files = document.querySelector('.crail, .crail-collapsed[aria-label^="Files"]')!
+    expect(blade()!.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await press('Open Landing', blade()!)
+    expect(pane()!.querySelector('webview')).toBe(page)
+  })
+
+  it('is there for a design made in the project before, until it is closed', async () => {
+    setUp(true); found([{ url: URL_B, title: 'Old one' }])
+    await renderSettled(<App />); await flush(5); await project('PlantPal')
+    expect(pages()).toHaveLength(0)
+    await press('Open Old one', blade()!)
+    expect(pane()!.querySelector('webview')!.getAttribute('src')).toBe(URL_B)
+    await press('Close')
+    expect(blade()).toBeNull()
+    cleanup(); await renderSettled(<App />); await flush(5); await project('PlantPal')
+    expect(blade()).toBeNull()
+    // Its link in the chat brings it back.
+    items[11] = [says(`[Old one](${URL_B})`)]; await act(async () => { fake.emit('onIndexed', 11) }); await flush(5)
+    fireEvent.click(screen.getByText('Old one')); await flush(); await press('Collapse the design')
+    expect(blade()).not.toBeNull()
+  })
+
+  it("remembers one opened there, after a restart too, and isn't in other projects", async () => {
+    await openApp(); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush()
+    cleanup(); await openApp(); await project('PlantPal')
+    expect(blade()!.textContent).toContain('Landing')
+    await project('LedgerLite')
+    expect(blade()).toBeNull()
+  })
+
+  it('stays collapsed when Claude updates it', async () => {
+    const load = async (): Promise<void> => { await act(async () => { fake.emit('onIndexed', 11) }); await flush(5) }
+    await openApp(); await project('PlantPal')
+    items[11] = [...items[11]!, publish()]; await load()
+    await press('Collapse the design')
+    items[11] = [...items[11]!, { ...publish(), toolUseId: 't2', uuid: 'u2' }]; await load()
+    expect(pane()).toBeNull()
+    expect(blade()).not.toBeNull()
+  })
+
+  it('names each when there are several, the last one opened first', async () => {
+    setUp(true); found([{ url: URL_B, title: 'Old one' }])
+    await renderSettled(<App />); await flush(5); await project('PlantPal')
+    fireEvent.click(screen.getByText('Landing')); await flush(); await press('Collapse the design')
+    expect(within(blade()!).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Expand the design', 'Open Landing', 'Open Old one'])
+  })
+
+  it('is not there while the setting is off', async () => {
+    setUp(false); found([{ url: URL_B, title: 'Old one' }])
+    await renderSettled(<App />); await flush(5); await project('PlantPal')
+    expect(blade()).toBeNull()
+  })
+
+  it('is a button in the header of a split pane, as Files is', async () => {
+    split = { layout: 'halves', ratios: {}, bounds: null, maximized: false, minimized: false, open: true, panes: [{ sessionPk: 11, projectDir: plant.dirName }, { sessionPk: 22, projectDir: ledger.dirName }] }
+    setUp(true); found([{ url: URL_A, title: 'Landing' }])
+    await renderSettled(<SplitApp />); await flush(5)
+    const [first, second] = [...document.querySelectorAll<HTMLElement>('[data-pane]')]
+    const button = (root: HTMLElement): HTMLElement | null => within(root).queryByRole('button', { name: 'Design' })
+    expect(button(second!)).toBeNull()
+    expect(button(first!)!.title).toBe('Show the design: Landing')
+    await press('Design', first)
+    expect(button(first!)!.getAttribute('aria-pressed')).toBe('true')
+    expect(first!.querySelector('webview')!.getAttribute('src')).toBe(URL_A)
+    await press('Design', first)
+    expect(pane()).toBeNull()
+    expect(button(first!)!.getAttribute('aria-pressed')).toBe('false')
+  })
+})

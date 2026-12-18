@@ -19,7 +19,7 @@ import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
 import { remoteChatUrl, type RemoteChat } from '../shared/remote-chats'
 import { SplitLauncher } from './components/SplitLauncher'
-import { DesignPanes, popOutDesign, useDesignPages } from './components/DesignPane'
+import { DesignPanes, DesignStrip, popOutDesign, useDesignPages } from './components/DesignPane'
 import { bringPageBack, forgetAsking, RemoteChatView, useRemoteChats, useRemotePages } from './components/RemoteChats'
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
@@ -150,7 +150,7 @@ export function App() {
     setDesignWidth(w => clamp((now > 0 ? now : w ?? Math.round(window.innerWidth * DESIGN_SHARE)) - dx, DESIGN_MIN, max))
   }
   /** The claude.ai page beside each chat. */
-  const design = useDesignPages(session?.id ?? null, settings?.designs === true)
+  const design = useDesignPages(session?.id ?? null, project, settings?.designs === true)
   const [bladeWidth, setBladeWidth] = useState(() => readStoredWidth('blade', 216))
   // Command-deck redesign: the chat list is the expanded half of the sidebar;
   // collapsing it leaves just the 68px icon rail. Persisted window-local.
@@ -882,7 +882,7 @@ export function App() {
           const now = remoteList.chats?.find(c => c.id === opened.id)
           const gone = remoteList.chats !== null && now?.connected !== true
           const away = remoteChat?.id !== opened.id
-          return <RemoteChatView key={opened.id} chat={now ?? opened} away={away}
+          return <RemoteChatView key={opened.id} chat={now ?? opened} offline={gone && opened.id !== ''} away={away}
             tools={!away && opened.id !== '' && <SplitLauncher first={{ remoteId: opened.id, title: (now ?? opened).title }} channels={channels} settings={settings} />}
             copy={gone ? opened.local : null}
             fit={settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
@@ -922,8 +922,9 @@ export function App() {
         onPopOut={page => {
           if (session === null || project === null) return
           void api.splitViewGet().then(split => popOutDesign({ sessionPk: session.id, projectDir: project.dirName }, page, split))
-            .then(done => { if (done) design.close() }).catch((err: unknown) => noticeOpenChat(`The design couldn't pop out: ${err instanceof Error ? err.message : String(err)}`))
+            .then(done => { if (done) design.collapse(true) }).catch((err: unknown) => noticeOpenChat(`The design couldn't pop out: ${err instanceof Error ? err.message : String(err)}`))
         }} />
+      {!designHidden && <DesignStrip design={design} />}
       {/* The main pane's context rail goes here (see ChatPane's railSlot). Its box takes no
           part in the layout, so the rail sits in the window's row as before. */}
       <div ref={setRailSlot} style={{ display: 'contents' }} />

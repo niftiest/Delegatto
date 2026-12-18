@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useMemo, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { api } from '../api'
-import { bareRemoteId, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, hasStrayed, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { bareRemoteId, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, hasStrayed, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat, type RemoteMeta } from '../../shared/remote-chats'
 import { FIT_CSS, REMOTE_BAR_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../shared/claude-page-fit'
 import type { AppSettings } from '../../shared/shell-types'
-import { plainPreview, relativeTime, resolveIconValue, type ResolvedIcon } from '../lib'
-import { ChannelAvatar } from './GroupedNav'
-import { StateRing } from './StateRing'
+import { dressRemotes, type RemoteRowActions, type RemoteShown } from '../remote-list'
+import { OfflineMark, RemoteRow } from './RemoteRow'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -75,6 +74,8 @@ function ListProblem({ error, stale = false }: { error: string; stale?: boolean 
 export interface RemoteList {
   /** Null until the first answer. The last good list stays when asking again fails. */
   chats: RemoteChat[] | null
+  /** What the user set for them: already in `chats`, apart from where each goes. */
+  metas: RemoteMeta[]
   error: string | null
   /** Looking now because someone asked, and not just keeping up. */
   looking: boolean
@@ -117,46 +118,36 @@ export function useRemoteChats(enabled: boolean, fromLast = false): RemoteList {
     window.addEventListener(LOOK_AGAIN, asLooking)
     return () => { clearInterval(timer); window.removeEventListener('focus', ask); window.removeEventListener(LOOK_AGAIN, asLooking) }
   }, [enabled, ask])
-  return { chats, error, looking, refresh: lookAgain }
+  const [metas, setMetas] = useState<RemoteMeta[]>([])
+  useEffect(() => {
+    if (!enabled) return
+    void api.remoteMetas().then(setMetas).catch(() => { /* They keep claude.ai's names. */ })
+    return api.onRemoteMetasChanged(setMetas)
+  }, [enabled])
+  const dressed = useMemo(() => (chats === null ? null : dressRemotes(chats, metas)), [chats, metas])
+  return { chats: dressed, metas, error, looking, refresh: lookAgain }
 }
 
-const DOING = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle' } as const
-
-export function RemoteChatsSection({ list, selectedId, onSelect }: {
+export function RemoteChatsSection({ list, shown, actions }: {
   list: RemoteList
-  selectedId: string | null
-  onSelect: (chat: RemoteChat) => void
+  /** Those not put in another section. */
+  shown: RemoteShown[]
+  actions: RemoteRowActions
 }) {
+  const { onSelect } = actions
+  const row = (chat: RemoteChat, offline = false) => <RemoteRow key={chat.id} chat={chat} offline={offline} {...actions} />
   const [collapsed, setCollapsed] = useSectionCollapsed('remote')
   const [offlineCollapsed, setOfflineCollapsed] = useSectionCollapsed('remote-offline', true)
   const chats = list.chats ?? []
   const online = chats.filter(c => c.connected)
   const offline = chats.filter(c => !c.connected)
-  const row = (c: RemoteChat) => {
-    const doing = c.connected ? DOING[c.state] : 'Offline'
-    const said = c.detail === '' ? null : plainPreview(c.detail)
-    return (
-      <div key={c.id} className="ch room-row" role="option" tabIndex={0} aria-selected={c.id === selectedId} title={c.place === '' ? c.title : `${c.title}\n${c.place}`}
-        onClick={() => onSelect(c)}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c) } }}>
-        <span className="ch-avatar-wrap">
-          <ChannelAvatar icon={remoteIcon(c)} />
-          <StateRing state={c.connected && c.state !== 'idle' ? c.state : undefined} />
-        </span>
-        <div className="ch-body">
-          <div className="ch-top"><span className="ch-name">{c.title}</span><time className="ch-time">{relativeTime(c.lastEventAt)}</time></div>
-          <div className="ch-preview">{said === null ? [doing, c.place].filter(s => s !== '').join(' · ') : c.state === 'waiting' ? `${doing}: ${said}` : said}</div>
-        </div>
-      </div>
-    )
-  }
   return (
     <div className="nav-section nav-remote">
       <div className="nav-rooms-head">
         <button type="button" className="nav-section-head" aria-expanded={!collapsed} onClick={() => setCollapsed(c => !c)}>
           <span className={`nav-section-caret${collapsed ? ' collapsed' : ''}`} aria-hidden="true">▾</span>
           <span>Remote Sessions</span>
-          <span className="nav-sub" style={{ marginLeft: 'auto' }}>{online.length}</span>
+          <span className="nav-sub" style={{ marginLeft: 'auto' }}>{shown.length}</span>
         </button>
         <button type="button" className="nav-rooms-new" title="Look again" aria-busy={list.looking} aria-label="Refresh remote sessions" onClick={list.refresh}>↻</button>
       </div>
@@ -172,7 +163,8 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
           {list.error !== null && (
             <button type="button" className="btn-link remote-home" onClick={() => onSelect(CLAUDE_WEB_HOME)}>Open claude.ai</button>
           )}
-          {online.map(row)}
+          {online.length > 0 && shown.length === 0 && <div className="nav-section-empty">All of them are in your favorites, groups or Hidden.</div>}
+          {shown.map(s => row(s.chat))}
           {SHOW_OFFLINE && offline.length > 0 && (
             <button type="button" className="nav-section-head remote-offline" aria-expanded={!offlineCollapsed} onClick={() => setOfflineCollapsed(c => !c)}>
               <span className={`nav-section-caret${offlineCollapsed ? ' collapsed' : ''}`} aria-hidden="true">▾</span>
@@ -180,7 +172,7 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
               <span className="nav-sub" style={{ marginLeft: 'auto' }}>{offline.length}</span>
             </button>
           )}
-          {SHOW_OFFLINE && !offlineCollapsed && offline.map(row)}
+          {SHOW_OFFLINE && !offlineCollapsed && offline.map(c => row(c, true))}
         </>
       )}
     </div>
@@ -221,9 +213,6 @@ export function useRemoteOnline(list: RemoteList | null): ReadonlySet<string> | 
   return useMemo(() => (chats === null ? null : new Set(chats.filter(c => c.connected).map(c => bareRemoteId(c.id)))), [chats])
 }
 
-/** The project it's in, or claude.ai. */
-export const remoteProject = (place: string): string => place.split(' · ')[0] || 'claude.ai'
-export const remoteIcon = (chat: { title: string; place: string }): ResolvedIcon => resolveIconValue({ kind: 'initials' }, chat.place === '' ? chat.title : remoteProject(chat.place))
 
 /** Settings: what was found or why not, and the page's own sign-in. */
 export function RemoteChatsSettings() {
@@ -474,8 +463,10 @@ export function ClaudeBarButton({ shown, className = 'btn-secondary remote-btn',
 }
 
 /** The question about adjusting the page while it's unanswered, then the page. */
-export function RemotePage({ id, fit, bar, onFit, shown = true, takeFocus, ref }: {
+export function RemotePage({ id, offline = false, fit, bar, onFit, shown = true, takeFocus, ref }: {
   id: string
+  /** Its PC can't be reached now. */
+  offline?: boolean
   /** Whether Delegatto may adjust the page. */
   fit: AppSettings['remotePage']
   /** Claude.ai's own bar, wanted back for now. */
@@ -487,6 +478,11 @@ export function RemotePage({ id, fit, bar, onFit, shown = true, takeFocus, ref }
 }) {
   return (
     <>
+      {offline && (
+        <div className="remote-ask remote-offline-bar" role="status">
+          <OfflineMark /><span>This session is offline. You can read it, but Claude can't answer until Claude Code is open in it again on its PC.</span>
+        </div>
+      )}
       {fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
           <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
@@ -501,8 +497,9 @@ export function RemotePage({ id, fit, bar, onFit, shown = true, takeFocus, ref }
 }
 
 /** Claude.ai's page for a chat, in the chat area. */
-export function RemoteChatView({ chat, away, copy, tools, fit, onFit, onOpenCopy, onClose }: {
+export function RemoteChatView({ chat, offline, away, copy, tools, fit, onFit, onOpenCopy, onClose }: {
   chat: RemoteChat
+  offline: boolean
   /** Loaded, but something else is in the chat area. */
   away: boolean
   /** More for its header. */
@@ -529,7 +526,7 @@ export function RemoteChatView({ chat, away, copy, tools, fit, onFit, onOpenCopy
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
         <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
       </header>
-      <RemotePage ref={page} id={chat.id} fit={fit} bar={bar} onFit={onFit} shown={!away} />
+      <RemotePage ref={page} id={chat.id} offline={offline} fit={fit} bar={bar} onFit={onFit} shown={!away} />
     </section>
   )
 }

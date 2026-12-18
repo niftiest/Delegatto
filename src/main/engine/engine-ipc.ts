@@ -15,6 +15,7 @@ import { RoomReplyRelay } from '../rooms/relay'
 import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
 import { recapFor } from '../rooms/format'
 import type { AppSettings } from '../../shared/shell-types'
+import { noteRemoteChats } from '../catalog/remote-meta'
 import { getSettings, keepGroupChatsOn, updateSettings } from '../catalog/settings'
 import { claudeHome, claudeJsonPath } from '../indexer/discover'
 import { ENGINE_IPC, type RewindMode, type ClearChatOutcome, type EngineImageInput, type NewProjectOptions, type NewChatOutcome } from '../../shared/engine-ipc-contract'
@@ -28,6 +29,7 @@ import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates, PLAN_USAGE_ARGS } from './claude-info'
 import { RemoteChatsService } from '../remote-chats'
 import { DesignsService } from '../designs'
+import { projectDesigns } from '../project-designs'
 import { ArtifactGuard } from './artifact-guard'
 import { signOutOfClaudeWeb, tidyDesign } from '../claude-web'
 import { claudeUpdater, manifestUrl, sizeInManifest, updatesTurnedOff, watchDownload } from '../claude-update'
@@ -985,8 +987,12 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     liveIds: () => readLiveSessions(sessionsDir).flatMap(s => s.bridgeSessionId !== undefined && isPidAlive(s.pid) ? [s.bridgeSessionId] : []),
     chats: () => db.prepare("SELECT s.id AS pk, p.dir_name AS dirName, s.file_path AS filePath FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.kind = 'main'").all() as { pk: number; dirName: string; filePath: string }[]
   })
-  ipcMain.handle(ENGINE_IPC.remoteChats, (): PanelResult<RemoteChat[]> | Promise<PanelResult<RemoteChat[]>> =>
-    getSettings(db).remoteChats ? remoteChats.list() : { ok: true, value: [] })
+  ipcMain.handle(ENGINE_IPC.remoteChats, async (): Promise<PanelResult<RemoteChat[]>> => {
+    if (!getSettings(db).remoteChats) return { ok: true, value: [] }
+    const found = await remoteChats.list()
+    if (found.ok) noteRemoteChats(db, found.value)
+    return found
+  })
   const designs = new DesignsService({
     run: args => new Promise((done, fail) => {
       const child = defaultSpawn(claudeBin(), args, homedir(), ARTIFACTS_ON)
@@ -1002,6 +1008,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   })
   ipcMain.handle(ENGINE_IPC.designs, (_e, refresh: unknown): PanelResult<Design[]> | Promise<PanelResult<Design[]>> =>
     getSettings(db).designs ? designs.list(refresh === true) : { ok: true, value: [] })
+  ipcMain.handle(ENGINE_IPC.projectDesigns, (_e, projectId: number) => (getSettings(db).designs ? projectDesigns(db, projectId) : []))
   ipcMain.handle(ENGINE_IPC.claudeWebSignOut, () => signOutOfClaudeWeb())
   ipcMain.handle(ENGINE_IPC.claudeDesignTidy, (_e, id: number, on: boolean) => tidyDesign(id, on && getSettings(db).remotePage === 'on'))
   const updateClaude = claudeUpdater({
@@ -1423,7 +1430,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envNameOf, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
-      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.designs, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeDesignTidy, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.designs, ENGINE_IPC.projectDesigns, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeDesignTidy, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
       clearTimeout(launchUpdate)
       remoteChats.dispose()
       audits.dispose()
