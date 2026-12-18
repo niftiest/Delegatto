@@ -19,6 +19,9 @@ export interface LocalCopy { pk: number; dirName: string }
 export const WEB_PARTITION = 'persist:claude-web'
 export const CLAUDE_WEB = 'https://claude.ai/code'
 
+/** Claude Code before 2.1.327 or so. Both lists offer to update it when they see this. */
+export const CLAUDE_TOO_OLD = 'Claude Code on this PC is too old to say which chats are online.'
+
 /** Stands for claude.ai's own list of chats, for signing in or when there's no list here. */
 export const CLAUDE_WEB_HOME: RemoteChat = { id: '', title: 'claude.ai', place: '', state: 'idle', connected: true, lastEventAt: '', local: null }
 

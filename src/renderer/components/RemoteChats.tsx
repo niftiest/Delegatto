@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { api } from '../api'
-import { CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
+import { CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, remoteChatUrl, signedInAt, WEB_PARTITION, type LocalCopy, type RemoteChat } from '../../shared/remote-chats'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
+/** A quick answer still shows that it looked. */
+const LOOKING_MS = 600
 /** Asks every list showing to look again: the project list's and Settings'. */
 const LOOK_AGAIN = 'delegatto:remote-chats'
 const lookAgain = (): void => { window.dispatchEvent(new Event(LOOK_AGAIN)) }
@@ -11,10 +13,40 @@ const lookAgain = (): void => { window.dispatchEvent(new Event(LOOK_AGAIN)) }
 /** Chats whose PC is off or whose Claude Code has closed. Hidden for now, kept in case they're wanted later. */
 const SHOW_OFFLINE: boolean = false
 
+// Updating Claude Code from either place shows in both.
+let update: { busy: boolean; note: string | null } = { busy: false, note: null }
+const updateWatchers = new Set<() => void>()
+const setUpdate = (next: typeof update): void => { update = next; for (const w of updateWatchers) w() }
+const watchUpdate = (w: () => void): (() => void) => { updateWatchers.add(w); return () => { updateWatchers.delete(w) } }
+function startUpdate(): void {
+  if (update.busy) return
+  setUpdate({ busy: true, note: null })
+  void api.claudeUpdate()
+    .then(r => setUpdate({ busy: false, note: r.ok ? r.value : `Couldn't update: ${r.error}` }))
+    .catch((err: unknown) => setUpdate({ busy: false, note: `Couldn't update: ${err instanceof Error ? err.message : String(err)}` }))
+    .finally(lookAgain)
+}
+
+/** Why there's no list, and a button that fixes it when Delegatto can. */
+function ListProblem({ error, stale = false }: { error: string; stale?: boolean }) {
+  const { busy, note } = useSyncExternalStore(watchUpdate, () => update)
+  if (error !== CLAUDE_TOO_OLD) return <span>{stale ? `This list may be out of date. ${error}` : error}</span>
+  if (busy) return <span>Updating Claude Code. This can take a few minutes…</span>
+  return (
+    <>
+      <span>{error}</span>
+      {note !== null && note !== '' && <span className="remote-update-note">{note}</span>}
+      <button type="button" className="btn-primary remote-btn remote-update" onClick={startUpdate}>Update Claude Code</button>
+    </>
+  )
+}
+
 export interface RemoteList {
   /** Null until the first answer. The last good list stays when asking again fails. */
   chats: RemoteChat[] | null
   error: string | null
+  /** Looking now because someone asked, and not just keeping up. */
+  looking: boolean
   refresh: () => void
 }
 
@@ -23,7 +55,9 @@ export interface RemoteList {
 export function useRemoteChats(enabled: boolean): RemoteList {
   const [chats, setChats] = useState<RemoteChat[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [looking, setLooking] = useState(false)
   const asked = useRef(0)
+  const lookingSince = useRef(0)
   const ask = useCallback(() => {
     const turn = ++asked.current
     const failed = (message: string): void => { if (turn === asked.current) setError(message) }
@@ -32,18 +66,22 @@ export function useRemoteChats(enabled: boolean): RemoteList {
       if (turn !== asked.current) return
       setChats(r.value); setError(null)
     }).catch((err: unknown) => failed(err instanceof Error ? err.message : String(err)))
+      .finally(() => {
+        setTimeout(() => { if (turn === asked.current) setLooking(false) }, Math.max(0, lookingSince.current + LOOKING_MS - Date.now()))
+      })
   }, [])
   useEffect(() => {
-    if (!enabled) { asked.current++; setChats(null); setError(null); return }
+    if (!enabled) { asked.current++; setChats(null); setError(null); setLooking(false); return }
     ask()
     // Typing in the page counts as being in front, though this document isn't focused then.
     const inFront = (): boolean => document.visibilityState === 'visible' && (document.hasFocus() || document.activeElement?.tagName === 'WEBVIEW')
     const timer = setInterval(() => { if (inFront()) ask() }, EVERY_MS)
     window.addEventListener('focus', ask)
-    window.addEventListener(LOOK_AGAIN, ask)
-    return () => { clearInterval(timer); window.removeEventListener('focus', ask); window.removeEventListener(LOOK_AGAIN, ask) }
+    const asLooking = (): void => { lookingSince.current = Date.now(); setLooking(true); ask() }
+    window.addEventListener(LOOK_AGAIN, asLooking)
+    return () => { clearInterval(timer); window.removeEventListener('focus', ask); window.removeEventListener(LOOK_AGAIN, asLooking) }
   }, [enabled, ask])
-  return { chats, error, refresh: lookAgain }
+  return { chats, error, looking, refresh: lookAgain }
 }
 
 const DOING = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle' } as const
@@ -80,15 +118,15 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
           <span>Remote Control</span>
           <span className="nav-sub" style={{ marginLeft: 'auto' }}>{online.length}</span>
         </button>
-        <button type="button" className="nav-rooms-new" title="Look again" aria-label="Refresh Remote Control chats" onClick={list.refresh}>↻</button>
+        <button type="button" className="nav-rooms-new" title="Look again" aria-busy={list.looking} aria-label="Refresh Remote Control chats" onClick={list.refresh}>↻</button>
       </div>
       {!collapsed && (
         <>
-          {list.error !== null && (
-            <div className="nav-section-empty" role="status">{list.chats !== null ? `This list may be out of date. ${list.error}` : list.error}</div>
+          {list.error !== null && !list.looking && (
+            <div className="nav-section-empty" role="status"><ListProblem error={list.error} stale={list.chats !== null} /></div>
           )}
-          {list.error === null && list.chats === null && <div className="nav-section-empty">Looking for chats…</div>}
-          {list.error === null && list.chats !== null && online.length === 0 && (
+          {(list.looking ? online.length === 0 : list.error === null && list.chats === null) && <div className="nav-section-empty" role="status">Looking for chats…</div>}
+          {list.error === null && !list.looking && list.chats !== null && online.length === 0 && (
             <div className="nav-section-empty">No chats under Remote Control on your other PCs. Type /rc in a chat there to add it.</div>
           )}
           {list.error !== null && (
@@ -124,11 +162,11 @@ export function RemoteChatsSettings() {
     void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
   }
   const online = list.chats?.filter(c => c.connected).length ?? 0
-  const found = list.chats === null ? 'Looking for chats…' : `Found ${online} online.`
+  const found = list.looking || list.chats === null ? 'Looking for chats…' : online === 0 ? 'Found none online. Type /rc in a chat on another PC to add it.' : `Found ${online} online. They're under Remote Control in the project list.`
   return (
     <>
       <div className="settings-row">
-        <div className="settings-row-label">Chats on your other PCs<span className="settings-hint" role="status">{list.error ?? found}</span>
+        <div className="settings-row-label">Chats on your other PCs<span className="settings-hint" role="status">{list.error !== null && !list.looking ? <ListProblem error={list.error} /> : found}</span>
           <span className="settings-hint">This list uses Claude Code's sign-in on this PC, which has to be the same account as your other PCs.</span></div>
         <button type="button" className="btn-secondary" onClick={list.refresh}>Refresh</button>
       </div>
@@ -141,7 +179,7 @@ export function RemoteChatsSettings() {
       </div>
       {signingIn && (
         <SignInDialog onClose={() => setSigningIn(false)}
-          onDone={() => { setSigningIn(false); setSignedIn(true); setNote('Signed in. Your chats are under Remote Control in the project list.'); lookAgain() }} />
+          onDone={() => { setSigningIn(false); setSignedIn(true); setNote('Signed in.'); lookAgain() }} />
       )}
     </>
   )

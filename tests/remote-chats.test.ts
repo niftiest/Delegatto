@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { bareRemoteId, parseRemoteChats, popupMayOpen, remoteChatUrl, viewMayOpen, WEB_PARTITION } from '../src/shared/remote-chats'
+import { bareRemoteId, CLAUDE_TOO_OLD, parseRemoteChats, popupMayOpen, remoteChatUrl, viewMayOpen, WEB_PARTITION } from '../src/shared/remote-chats'
 import { attachAllowed } from '../src/main/claude-web'
 import { remoteIdInTranscript, RemoteChatsService } from '../src/main/remote-chats'
 import { PLAN_USAGE_ARGS } from '../src/main/engine/claude-info'
@@ -117,7 +117,7 @@ describe('RemoteChatsService', () => {
   it('says to update a Claude Code too old to know the request', async () => {
     const { service } = make(s => { if (s !== 'initialize') throw new Error('Unsupported control request subtype: list_cloud_sessions'); return {} })
     const r = await service.list()
-    expect(!r.ok && r.error).toContain('claude update')
+    expect(!r.ok && r.error).toBe(CLAUDE_TOO_OLD)
   })
 
   it('says to update when Claude Code lists chats without saying which are online', async () => {
@@ -125,7 +125,7 @@ describe('RemoteChatsService', () => {
     const old = { id: 'session_a', title: 'A', environment_kind: 'bridge', status: 'idle', updated_at: '2026-12-18T08:00:00Z' }
     const { service } = make(s => s === 'initialize' ? {} : { status: 'ok', sessions: [old, { ...old, id: 'session_b' }] })
     const r = await service.list()
-    expect(!r.ok && r.error).toContain('claude update')
+    expect(!r.ok && r.error).toBe(CLAUDE_TOO_OLD)
   })
 
   it('starts afresh after a process that failed', async () => {

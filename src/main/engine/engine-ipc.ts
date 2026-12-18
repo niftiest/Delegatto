@@ -28,6 +28,7 @@ import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates, PLAN_USAGE_ARGS } from './claude-info'
 import { RemoteChatsService } from '../remote-chats'
 import { signOutOfClaudeWeb } from '../claude-web'
+import { claudeUpdater, updatesTurnedOff } from '../claude-update'
 import type { RemoteChat } from '../../shared/remote-chats'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
@@ -211,6 +212,10 @@ const PLAN_CHECK_DELAY_MS = 3000
 /** /hooks and /diff: a big diff takes Claude Code a while to gather. */
 const PANEL_TIMEOUT_MS = 45_000
 const PLUGIN_CLI_TIMEOUT_MS = 60_000
+/** A whole new Claude Code, perhaps on a slow connection. */
+const CLAUDE_UPDATE_TIMEOUT_MS = 60 * 60_000
+/** After the window has opened, and after Delegatto's own update has had its chance to restart it. */
+const CLAUDE_UPDATE_DELAY_MS = 10_000
 /** Installing clones the plugin's repo. */
 const PLUGIN_INSTALL_TIMEOUT_MS = 5 * 60_000
 
@@ -968,6 +973,23 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.remoteChats, (): PanelResult<RemoteChat[]> | Promise<PanelResult<RemoteChat[]>> =>
     getSettings(db).remoteChats ? remoteChats.list() : { ok: true, value: [] })
   ipcMain.handle(ENGINE_IPC.claudeWebSignOut, () => signOutOfClaudeWeb())
+  const updateClaude = claudeUpdater({
+    run: args => new Promise((done, fail) => {
+      execFile(claudeBin(), args, { cwd: homedir(), windowsHide: true, timeout: CLAUDE_UPDATE_TIMEOUT_MS }, (err, stdout, stderr) => {
+        if (err !== null) fail(new Error((String(stderr).trim() || String(stdout).trim() || err.message).split('\n').slice(-4).join('\n')))
+        else done(String(stdout))
+      })
+    }),
+    // The process kept for the list is still the old version.
+    updated: () => { remoteChats.dispose(); checkLiveDetail() }
+  })
+  const launchUpdate = setTimeout(() => {
+    let own: string | null = null
+    try { own = readFileSync(join(claudeHome(), 'settings.json'), 'utf8') } catch { /* none yet */ }
+    if (!getSettings(db).updateClaudeOnStart || updatesTurnedOff(process.env, own)) return
+    void updateClaude().then(r => console.log(`[claude] update at launch: ${r.ok ? r.value : `failed: ${r.error}`}`))
+  }, CLAUDE_UPDATE_DELAY_MS)
+  ipcMain.handle(ENGINE_IPC.claudeUpdate, () => updateClaude())
   ipcMain.handle(ENGINE_IPC.pluginsList, async (_e, cwd: string | null): Promise<PanelResult<PluginsState>> => {
     try {
       const [list, markets] = await Promise.all([runPluginCli(cwd, ['list', '--json', '--available']), runPluginCli(cwd, ['marketplace', 'list', '--json'])])
@@ -1352,7 +1374,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envNameOf, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
-      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.claudeWebSignOut]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.remoteChats, ENGINE_IPC.claudeWebSignOut, ENGINE_IPC.claudeUpdate]) ipcMain.removeHandler(channel)
+      clearTimeout(launchUpdate)
       remoteChats.dispose()
       audits.dispose()
       userEnv.dispose()

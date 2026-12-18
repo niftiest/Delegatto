@@ -127,6 +127,8 @@ export type AppSettings = {
   groupChats: boolean
   /** Remote Control chats on other PCs are listed, and open as claude.ai's own page. */
   remoteChats: boolean
+  /** Claude Code itself is updated each time Delegatto starts. */
+  updateClaudeOnStart: boolean
   /** Ask before sending a message with a key or password in it. */
   keyWarning: boolean
 }

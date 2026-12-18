@@ -257,6 +257,7 @@ const api: DelegattoApi & EngineApi = {
   exportChat: (sessionPk: number, mode: string, fileName?: string) => ipcRenderer.invoke(ENGINE_IPC.exportChat, sessionPk, mode, fileName),
   remoteChats: () => ipcRenderer.invoke(ENGINE_IPC.remoteChats),
   claudeWebSignOut: () => ipcRenderer.invoke(ENGINE_IPC.claudeWebSignOut),
+  claudeUpdate: () => ipcRenderer.invoke(ENGINE_IPC.claudeUpdate),
   pluginsList: (cwd: string | null) => ipcRenderer.invoke(ENGINE_IPC.pluginsList, cwd),
   pluginAction: (cwd: string | null, args: string[]) => ipcRenderer.invoke(ENGINE_IPC.pluginAction, cwd, args),
   mcpCheck: (cwd: string | null) => ipcRenderer.invoke(ENGINE_IPC.mcpCheck, cwd),

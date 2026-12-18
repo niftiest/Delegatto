@@ -1,5 +1,5 @@
 import { open as openFile, stat } from 'node:fs/promises'
-import { bareRemoteId, parseRemoteChats, type LocalCopy, type RemoteChat } from '../shared/remote-chats'
+import { bareRemoteId, CLAUDE_TOO_OLD, parseRemoteChats, type LocalCopy, type RemoteChat } from '../shared/remote-chats'
 import type { PanelResult } from '../shared/command-panels-types'
 
 /** Long enough to span the window's 30-second refreshes. */
@@ -8,8 +8,6 @@ const KEEP_MS = 75_000
 const MAX_PAGES = 3
 /** Claude Code writes the id again and again as a chat goes on, so the end has it. */
 const TAIL_BYTES = 256 * 1024
-
-const TOO_OLD = 'Claude Code on this PC is too old to say which chats are online. Run claude update in a terminal, then refresh.'
 
 export interface ControlPipe { request(subtype: string, body?: object): Promise<unknown>; close(): void }
 
@@ -65,19 +63,19 @@ export class RemoteChatsService {
       let cursor: string | undefined
       for (let page = 0; page < MAX_PAGES; page++) {
         const a = await control.request('list_cloud_sessions', cursor === undefined ? {} : { cursor }) as { status?: unknown; message?: unknown; sessions?: unknown; next_cursor?: unknown } | undefined
-        if (a?.status !== 'ok') return { ok: false, error: typeof a?.message === 'string' ? a.message : TOO_OLD }
+        if (a?.status !== 'ok') return { ok: false, error: typeof a?.message === 'string' ? a.message : CLAUDE_TOO_OLD }
         if (Array.isArray(a.sessions)) sessions.push(...a.sessions as unknown[])
         if (typeof a.next_cursor !== 'string' || a.next_cursor === '') break
         cursor = a.next_cursor
       }
       // Up to 2.1.325 it lists them without this. Reading that as offline would hide every chat.
       const rows = sessions.filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null && (s as Record<string, unknown>).environment_kind === 'bridge')
-      if (rows.length > 0 && rows.every(r => r.connection_status === undefined)) return { ok: false, error: TOO_OLD }
+      if (rows.length > 0 && rows.every(r => r.connection_status === undefined)) return { ok: false, error: CLAUDE_TOO_OLD }
       return { ok: true, value: parseRemoteChats({ sessions }, { live: new Set(this.deps.liveIds().map(bareRemoteId)), local: await this.localCopies() }) }
     } catch (err) {
       this.dispose()
       const error = err instanceof Error ? err.message : String(err)
-      return { ok: false, error: error.startsWith('Unsupported control request') ? TOO_OLD : error }
+      return { ok: false, error: error.startsWith('Unsupported control request') ? CLAUDE_TOO_OLD : error }
     } finally {
       if (this.pipe !== null) this.cancelClose = (this.deps.after ?? later)(KEEP_MS, () => this.dispose())
     }

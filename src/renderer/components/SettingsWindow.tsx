@@ -271,6 +271,8 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                 value={settings.autoCheckUpdates} on={v => patch({ autoCheckUpdates: v })} />
               <Toggle label="Install updates automatically" hint="Once you've downloaded an update, restarts into it when nothing is running, no message is unsent, and you've been away for a few minutes. Off: it waits for you to click Restart to update."
                 value={settings.autoInstallUpdates} on={v => patch({ autoInstallUpdates: v })} />
+              <Toggle label="Update Claude Code when Delegatto starts" hint="In the background. Chats already running keep the version they started with."
+                value={settings.updateClaudeOnStart} on={v => patch({ updateClaudeOnStart: v })} />
             </Group>
           )}
           {section === 'claude' && (

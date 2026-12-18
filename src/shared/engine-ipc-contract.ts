@@ -142,6 +142,8 @@ export const ENGINE_IPC = {
   /** invoke: the account's Remote Control chats on other PCs; and forgetting claude.ai's sign-in. */
   remoteChats: 'engine:remoteChats',
   claudeWebSignOut: 'engine:claudeWebSignOut',
+  /** invoke: `claude update`. */
+  claudeUpdate: 'engine:claudeUpdate',
   /** invoke: start a folder's MCP servers in a brief process and report on them. */
   mcpCheck: 'engine:mcpCheck',
   /** invoke: open `claude mcp login` in a terminal. */
@@ -252,6 +254,8 @@ export type EngineApi = {
   remoteChats(): Promise<PanelResult<RemoteChat[]>>
   /** Signs the claude.ai page inside Delegatto out, and clears what it stored. */
   claudeWebSignOut(): Promise<void>
+  /** Updates Claude Code itself, and says what it said. May take minutes. */
+  claudeUpdate(): Promise<PanelResult<string>>
   /** Runs `claude plugin <args>` in the folder, then has running chats reload their plugins. */
   pluginAction(cwd: string | null, args: string[]): Promise<PluginActionResult>
   /** Starts the folder's MCP servers briefly, as a chat would. Uses no tokens. */
