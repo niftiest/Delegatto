@@ -45,8 +45,11 @@ function useVariables(): { vars: EnvVar[] | null; error: string | null; take: (r
   }
   useEffect(() => {
     let alive = true
-    void api.envList().then(r => { if (alive) take(r) }).catch(err => { if (alive) take({ ok: false, error: String(err) }) })
-    return () => { alive = false }
+    const read = (): void => { void api.envList().then(r => { if (alive) take(r) }).catch(err => { if (alive) take({ ok: false, error: String(err) }) }) }
+    read()
+    // Back from Windows' own dialog, perhaps.
+    window.addEventListener('focus', read)
+    return () => { alive = false; window.removeEventListener('focus', read) }
   }, [])
   return { vars, error, take }
 }

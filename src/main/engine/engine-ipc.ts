@@ -171,6 +171,8 @@ export type EngineIpcHandle = {
   activeWork(): number
   /** Prompt audits and fixes waiting or running (Settings > Audits). */
   activeAudits(): number
+  /** Windows announced a settings change, which can be an environment variable. */
+  variablesMayHaveChanged(): void
   /** Lower-cased session ids of chats with a turn or background task running. */
   busySessionIds(): string[]
   /** OS pids of Delegatto's own pooled `claude` processes, by session id. */
@@ -1232,6 +1234,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       return this.busySessionIds().length + audits.active()
     },
     activeAudits: () => audits.active(),
+    variablesMayHaveChanged: () => { userEnv.mayHaveChanged() },
     busySessionIds() {
       const turns = pool.snapshot().filter(e => e.busy || e.background > 0).map(e => sessionIdOf(e.sessionKey).toLowerCase())
       // A `!` still running is work too: quitting would stop it.
@@ -1298,6 +1301,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.auditFix, ENGINE_IPC.auditUndo, ENGINE_IPC.envList, ENGINE_IPC.envReveal, ENGINE_IPC.envSet, ENGINE_IPC.envRemove]) ipcMain.removeHandler(channel)
       audits.dispose()
+      userEnv.dispose()
       shellRunner.dispose()
       ipcMain.removeHandler(ENGINE_IPC.killEngine)
       clearInterval(reapInterval)

@@ -38,6 +38,47 @@ describe('the list', () => {
   })
 })
 
+describe('changed in Windows while Delegatto runs', () => {
+  it('chats get an edit, a new one and a deletion, and nothing happens without a change', async () => {
+    const s = setup({ KEY: 'old', GONE: '1', BOTH: 'mine', STAY: 'x' }, { machine: { BOTH: 'all' } })
+    await s.env.list()
+    expect(s.changed()).toBe(0)
+    s.reg.set('KEY', 'new'); s.reg.set('ADDED', '1'); s.reg.delete('GONE'); s.reg.delete('BOTH')
+    await s.env.list(); await s.env.list()
+    const env = childEnv({ KEY: 'old', GONE: '1', BOTH: 'mine', STAY: 'x' })
+    expect(env).toMatchObject({ KEY: 'new', ADDED: '1', BOTH: 'all', STAY: 'x' })
+    expect(env.GONE).toBeUndefined()
+    expect(s.changed()).toBe(1)
+  })
+  it('one changed there is noticed even when another is being saved here', async () => {
+    const s = setup({ KEY: 'old' })
+    await s.env.list()
+    s.reg.set('KEY', 'new')
+    await s.env.set('OTHER', '1')
+    expect(childEnv({ KEY: 'old' })).toMatchObject({ KEY: 'new', OTHER: '1' })
+    await s.env.list()
+    expect(s.changed()).toBe(1)
+  })
+  it('leaves a value Delegatto was started with that Windows never had', async () => {
+    const s = setup({ KEY: 'windows' }, { env: { KEY: 'from the shell' } })
+    await s.env.list(); await s.env.list()
+    expect(childEnv({ KEY: 'from the shell' }).KEY).toBe('from the shell')
+  })
+  it('a burst of announcements is read once', async () => {
+    const s = setup({ KEY: 'old' })
+    await s.env.list()
+    const before = s.asked.length
+    s.reg.set('KEY', 'new')
+    for (let i = 0; i < 5; i++) s.env.mayHaveChanged(10)
+    await new Promise(r => setTimeout(r, 60))
+    expect(s.asked.length).toBe(before + 1)
+    expect(childEnv({ KEY: 'old' }).KEY).toBe('new')
+    s.env.mayHaveChanged(10); s.env.dispose()
+    await new Promise(r => setTimeout(r, 40))
+    expect(s.asked.length).toBe(before + 1)
+  })
+})
+
 describe('changing one', () => {
   it('saves it, and the next chat process has it', async () => {
     const s = setup({})

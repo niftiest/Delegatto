@@ -58,6 +58,8 @@ function preloadPath(): string {
   return join(__dirname, '../preload/index.js')
 }
 
+const WM_SETTINGCHANGE = 0x001a
+
 /** Window icon for dev runs; a packaged build uses the icon embedded in the exe. */
 function devIcon(): string | undefined {
   const p = join(app.getAppPath(), 'resources', 'icon.png')
@@ -360,6 +362,12 @@ function createWindow(): void {
   win.on('closed', () => manage.dispose())
   win.on('closed', () => { sync?.dispose(); sync = null })
   win.on('closed', () => engine?.dispose())
+  if (process.platform === 'win32') {
+    // Windows' own Environment Variables dialog announces each save with this message.
+    win.hookWindowMessage(WM_SETTINGCHANGE, () => { engine?.variablesMayHaveChanged() })
+    // A first look now, to compare with later.
+    engine.variablesMayHaveChanged()
+  }
 
   loadRenderer(win)
 }

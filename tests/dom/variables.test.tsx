@@ -105,6 +105,12 @@ describe('Settings > Environment variables', () => {
     expect(copied).toHaveBeenCalledWith('STRIPE_KEY')
     expect([...row('Path').querySelectorAll('button')].map(b => b.textContent)).toEqual(['Show', 'Copy name'])
   })
+  it('reads them again when you come back to the window', async () => {
+    await open()
+    fake.override({ envList: () => Promise.resolve({ ok: true as const, vars: [v('FROM_WINDOWS')] }) })
+    fireEvent.focus(window); await flush()
+    expect(row('FROM_WINDOWS')).toBeTruthy()
+  })
   it('edits and, after asking, deletes', async () => {
     await open()
     press('STRIPE_KEY', 'Edit'); await flush()

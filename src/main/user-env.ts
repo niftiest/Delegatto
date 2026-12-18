@@ -64,6 +64,9 @@ export class UserEnv {
   private readonly key: string
   private readonly env: NodeJS.ProcessEnv
   private readonly overlay: Record<string, string | null> = {}
+  /** The variables at the last look, to notice what Windows' own dialog changes. Null before the first. */
+  private known: Map<string, { name: string; expanded: string }> | null = null
+  private timer: ReturnType<typeof setTimeout> | undefined
   private queue: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly opts: {
@@ -78,16 +81,37 @@ export class UserEnv {
   list(): Promise<EnvResult> {
     return this.inTurn('Windows didn’t give its list of variables.', async () => {
       const state = await this.ask({ op: 'list' })
-      let fresh = false
-      for (const v of state.vars) {
-        // Added in Windows since Delegatto started, or changed there after being changed here.
-        const held = this.heldAs(v.name)
-        const missing = held === undefined ? !Object.keys(this.env).some(k => same(k, v.name)) : this.overlay[held] !== v.expanded
-        if (missing && this.hand(v.name, v.expanded)) fresh = true
-      }
-      if (fresh) this.opts.onChanged?.()
+      if (await this.takeIn(state)) this.opts.onChanged?.()
       return { ok: true, vars: this.named(state) }
     })
+  }
+
+  /** Windows says some setting changed, which can be a variable. It often says so several
+   *  times at once, so this waits for it to finish. */
+  mayHaveChanged(delayMs = 700): void {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => { void this.list() }, delayMs)
+    this.timer.unref?.()
+  }
+  dispose(): void { clearTimeout(this.timer) }
+
+  /** Hands chats whatever changed in Windows since the last look. True if anything did. */
+  private async takeIn(state: EnvState, except?: string): Promise<boolean> {
+    const before = this.known
+    this.known = new Map(state.vars.map(v => [v.name.toLowerCase(), v]))
+    let any = false
+    for (const v of state.vars) {
+      if (except !== undefined && same(v.name, except)) continue
+      const was = before?.get(v.name.toLowerCase())
+      // The first look has nothing to compare with, but can tell what Delegatto started without.
+      const changed = before === null ? !Object.keys(this.env).some(k => same(k, v.name)) : was?.expanded !== v.expanded
+      if (changed && this.hand(v.name, v.expanded)) any = true
+    }
+    for (const [key, { name }] of before ?? []) {
+      if (this.known.has(key) || (except !== undefined && same(name, except))) continue
+      if (this.hand(name, (await this.ask({ op: 'list', name })).machine)) any = true
+    }
+    return any
   }
 
   async reveal(name: string): Promise<string | null> {
@@ -104,6 +128,7 @@ export class UserEnv {
         return { ok: false, error: 'Use letters, numbers and underscores for the name, starting with a letter or underscore.' }
       }
       const state = await this.ask({ op: 'set', name, value })
+      await this.takeIn(state, name)
       const saved = state.vars.find(v => same(v.name, name))
       this.changed(saved?.name ?? name, saved?.expanded ?? value)
       return { ok: true, vars: this.named(state) }
@@ -114,6 +139,7 @@ export class UserEnv {
     return this.inTurn(`Windows didn’t delete ${name}.`, async () => {
       if (LOCKED.has(name.toUpperCase())) return this.lockedError(name)
       const state = await this.ask({ op: 'delete', name })
+      await this.takeIn(state, name)
       this.changed(name, state.machine)
       return { ok: true, vars: this.named(state) }
     })
