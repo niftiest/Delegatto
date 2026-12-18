@@ -98,7 +98,7 @@ describe('Enter in the / menu', () => {
       expect(onSend, typed).not.toHaveBeenCalled()
       expect(box.value, typed).toBe(`please use ${pick} ${after.trimStart()}`)
     }
-  })
+  }, 30_000) // every part of every name: about 1 s here, over 5 s on CI
   it('sends on the next Enter, once the skill is in', async () => {
     const { type, key, onSend } = mount()
     await type('please use /cleanup'); await key('Enter')
