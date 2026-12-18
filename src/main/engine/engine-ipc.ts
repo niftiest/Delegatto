@@ -57,6 +57,7 @@ import { addHook, removeHook } from '../claude-settings/hooks-edit'
 import { hookEdit, runCliEdit } from '../claude-settings/cli-edit'
 import { loadTranscript } from '../ipc'
 import { exportFileName, exportText } from '../export-chat'
+import { AuditService } from '../audits'
 import {
   parseHooksListing, parsePlugins, parseWorkspaceDiff, pluginArgsAllowed,
   type ExportChatResult, type HookEntry, type HookScope, type HooksListing, type PanelResult, type PluginActionResult, type PluginsState, type WorkspaceDiff
@@ -166,6 +167,8 @@ export type EngineIpcHandle = {
   dispose(): void
   /** Chats with a turn or background task running: a restart now would cut them off. */
   activeWork(): number
+  /** Prompt audits waiting or running (Settings > Audits). */
+  activeAudits(): number
   /** Lower-cased session ids of chats with a turn or background task running. */
   busySessionIds(): string[]
   /** OS pids of Delegatto's own pooled `claude` processes, by session id. */
@@ -424,6 +427,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const isFolderTrusted = (cwd: string): boolean => {
     if (!existsSync(cwd)) return true // creating the chat reports this properly
     if (isHome(cwd)) return homeTrusted
+    // Claude Code's own folder, which it loads from in every project (an audit's fixes run there).
+    if (sameFolder(cwd, claudeHome())) return true
     if (listTrusts(cwd, getSettings(db).trustedFolders) !== null) return true
     if ((countChats.get(cwdToProjectDir(cwd)) as { n: number }).n > 0) return true
     return claudeTrusts(cwd, readClaudeJson())
@@ -726,6 +731,14 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const planUsage = new PlanUsageTracker(join(app.getPath('userData'), 'plan-usage.json'))
   planUsage.onChange(u => { hub.send(ENGINE_IPC.planUsageChanged, u) })
   ipcMain.handle(ENGINE_IPC.planUsage, () => planUsage.get())
+  const audits = new AuditService({ storePath: join(app.getPath('userData'), 'audits.json'), claudeDir: claudeHome, claudeBin, model: () => getSettings(db).defaultModel })
+  audits.onChange(runs => { hub.send(ENGINE_IPC.auditsChanged, runs) })
+  ipcMain.handle(ENGINE_IPC.auditRows, (_e, projects: Array<{ cwd: string; dirName: string }>) => audits.rows(projects))
+  ipcMain.handle(ENGINE_IPC.auditRuns, () => audits.runs())
+  ipcMain.handle(ENGINE_IPC.auditStart, (_e, keys: string[]) => { audits.start(keys) })
+  ipcMain.handle(ENGINE_IPC.auditStop, (_e, keys: string[]) => { audits.stop(keys) })
+  ipcMain.handle(ENGINE_IPC.auditReport, (_e, key: string) => audits.report(key))
+  ipcMain.handle(ENGINE_IPC.claudeDir, () => claudeHome())
   /** Claude Code's name for the plan ("Ultra"), which get_usage doesn't give. */
   const planName = (): string | null => {
     try { return planDisplayName(readFileSync(claudeJsonPath(), 'utf8')) } catch { return null }
@@ -1205,8 +1218,9 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       return pool.snapshot().map(e => ({ sessionId: sessionIdOf(e.sessionKey), pid: e.pid }))
     },
     activeWork() {
-      return this.busySessionIds().length
+      return this.busySessionIds().length + audits.active()
     },
+    activeAudits: () => audits.active(),
     busySessionIds() {
       const turns = pool.snapshot().filter(e => e.busy || e.background > 0).map(e => sessionIdOf(e.sessionKey).toLowerCase())
       // A `!` still running is work too: quitting would stop it.
@@ -1271,6 +1285,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       for (const channel of [ENGINE_IPC.showProjectFolder, ENGINE_IPC.memoryList, ENGINE_IPC.memoryRead, ENGINE_IPC.memorySave]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.folderSettings, ENGINE_IPC.contextUsage, ENGINE_IPC.projectInstructions, ENGINE_IPC.getProjectSettings, ENGINE_IPC.setProjectSettings, ENGINE_IPC.addProjectDir]) ipcMain.removeHandler(channel)
       for (const channel of [ENGINE_IPC.shellRun, ENGINE_IPC.shellStop, ENGINE_IPC.shellDismiss, ENGINE_IPC.shellList, ENGINE_IPC.folderTrust, ENGINE_IPC.trustFolder]) ipcMain.removeHandler(channel)
+      for (const channel of [ENGINE_IPC.auditRows, ENGINE_IPC.auditRuns, ENGINE_IPC.auditStart, ENGINE_IPC.auditStop, ENGINE_IPC.auditReport, ENGINE_IPC.claudeDir]) ipcMain.removeHandler(channel)
+      audits.dispose()
       shellRunner.dispose()
       ipcMain.removeHandler(ENGINE_IPC.killEngine)
       clearInterval(reapInterval)

@@ -13,6 +13,7 @@ import { OpenSubagentContext, SubagentViewer } from './SubagentViewer'
 import { LiveIndicator } from './LiveIndicator'
 import { ChatHeaderControls } from './ChatHeaderControls'
 import type { SettingsSection } from './SettingsWindow'
+import { USER_AUDIT } from '../../shared/audit-types'
 import { SyncChatBanner, type useSyncChat } from './SyncChat'
 import type { ProjectSyncState } from '../../shared/sync-types'
 import { RemoteBadge } from './RemoteBadge'
@@ -81,8 +82,8 @@ export type AppActions = {
   /** `/clear`: a new chat in the same folder, which the window opens. Answers an error to show. */
   /** `name`: the new chat's name (/clear <name>). */
   clearChat(sessionPk: number, name?: string | null): Promise<string | null>
-  /** Runs Claude Code's prompt audit (`/doctor prompt-audit`) in a new chat in this folder. */
-  auditInstructions(cwd: string): void
+  /** Runs Claude Code's prompt audit in Settings > Audits, for USER_AUDIT or a project's folder. */
+  auditInstructions(key: string): void
 }
 
 /** Sync for the chat on screen. The window owns it, so a conflict shows once whichever chat
@@ -1337,7 +1338,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               }
               if (recommendation.kind === 'compact') { onSend('/compact', [], [], undefined, false); return }
               putOffAudit(recommendation.load)
-              if (project.cwd !== null) app.auditInstructions(project.cwd)
+              if (project.cwd !== null) app.auditInstructions(recommendation.load.scope === 'user' ? USER_AUDIT : project.cwd)
             }}
             onLater={() => {
               if (recommendation.kind === 'settings') { for (const e of heldSettings) settingsPutOff.add(e.toolUseId); setPutOffTick(t => t + 1); return }

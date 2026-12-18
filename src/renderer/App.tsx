@@ -37,7 +37,8 @@ import { ChatPane, type AppActions, type ChatPaneHandle, type PaneSync } from '.
 import { useAppData } from './app-data'
 import { readStoredBool, useProjectRail } from './project-rail'
 import { paneBus } from './pane-bus'
-import { PROMPT_AUDIT_COMMAND } from './recommend'
+import { fixAuditPrompt } from './recommend'
+import { newFixChat } from './fix-audit'
 import {
   resolveChannelName, isStaleResponse, clamp,
   firstBlockedElsewhere, projectDirFromSessionKey,
@@ -461,17 +462,24 @@ export function App() {
     }
   }
 
-  // The prompt audit runs in a chat of its own, so its report doesn't fill a working chat.
-  // It starts with the folder's saved permission choice, as the New chat dialog would.
-  async function auditInstructions(cwd: string): Promise<void> {
-    if (creatingChatRef.current) return
+  // The prompt audit runs in the background and shows in Settings > Audits, never as a chat.
+  function auditInstructions(key: string): void {
+    void api.auditStart([key])
+    setSettingsSection('audits')
+    setSettingsOpen(true)
+  }
+
+  // Making an audit's changes is a normal chat, in Ask first so each edit is approved.
+  async function fixAudit(key: string, report: string): Promise<string | null> {
+    if (creatingChatRef.current) return null
     creatingChatRef.current = true
     try {
-      const saved = await api.folderSettings(cwd)
-      const outcome = await api.newChat({ cwd, skipPermissions: saved.skipPermissions ?? settings?.defaultSkipPermissions ?? true, name: 'Prompt audit' })
-      if (!outcome.ok) { noticeOpenChat(`The prompt audit couldn't start: ${outcome.error}`); return }
-      await openCreatedChat(cwd, outcome.sessionId)
-      api.send(outcome.sessionPk, PROMPT_AUDIT_COMMAND, [], crypto.randomUUID(), true)
+      const chat = await newFixChat(key, settings?.defaultSkipPermissions ?? true)
+      if (!chat.ok) return chat.error
+      setSettingsOpen(false)
+      await openCreatedChat(chat.cwd, chat.sessionId)
+      api.send(chat.sessionPk, fixAuditPrompt(report), [], crypto.randomUUID(), true)
+      return null
     } finally {
       creatingChatRef.current = false
     }
@@ -690,7 +698,7 @@ export function App() {
     syncProject: onSyncProject,
     signIn: reason => setSignIn(reason),
     clearChat,
-    auditInstructions: cwd => { void auditInstructions(cwd) }
+    auditInstructions
   }
 
   // What a split pane asked of this window: main has brought it to the front already.
@@ -707,7 +715,7 @@ export function App() {
       }
       case 'delete': setDeleteTarget(action.target); return
       case 'syncProject': setStartingSync({ workingDir: action.workingDir, name: action.name }); return
-      case 'auditInstructions': void auditInstructions(action.cwd); return
+      case 'auditInstructions': auditInstructions(action.key); return
       case 'signIn': setSignIn(action.reason); return
     }
   }
@@ -917,7 +925,7 @@ export function App() {
         />
       )}
       {memoryChannel !== null && <MemoryDialog projectId={memoryChannel.id} title={resolveChannelName(memoryChannel.meta, memoryChannel.cwd, memoryChannel.dirName)} onClose={() => setMemoryChannel(null)}
-        onAudit={memoryChannel.cwd !== null ? () => { void auditInstructions(memoryChannel.cwd!) } : undefined} />}
+        onAudit={memoryChannel.cwd !== null ? () => auditInstructions(memoryChannel.cwd!) : undefined} />}
       {syncChat.conflict !== null && (
         <SyncConflictDialog key={syncChat.conflict.sessionId} conflict={syncChat.conflict} heldMessage={syncHeld !== null}
           onLater={() => { syncChat.dismiss(syncChat.conflict!.sessionId); setSyncHeld(null) }}
@@ -925,7 +933,7 @@ export function App() {
           onOpenChat={(pk, dir) => openChatRef.current(pk, dir)} />
       )}
       {settingsOpen && <SettingsWindow onClose={() => setSettingsOpen(false)} onSettingsChanged={setSettings}
-        projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection}
+        projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection} onFixAudit={fixAudit}
         projects={channels.map(c => ({ dirName: c.dirName, cwd: c.cwd, name: resolveChannelName(c.meta, c.cwd, c.dirName) }))} />}
       {poolOpen && <EnginePool onClose={() => setPoolOpen(false)}
         channelNameFor={(sessionKey) => {

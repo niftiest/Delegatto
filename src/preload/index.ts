@@ -1,3 +1,4 @@
+import type { AuditRuns } from '../shared/audit-types'
 import type { TextMenuRequest } from '../shared/text-menu'
 import type { PlanUsage } from '../shared/plan-usage'
 import type { AppDialogRequest } from '../shared/app-dialog'
@@ -155,6 +156,17 @@ const api: DelegattoApi & EngineApi = {
     ipcRenderer.on(ENGINE_IPC.planUsageChanged, listener)
     return () => { ipcRenderer.off(ENGINE_IPC.planUsageChanged, listener) }
   },
+  auditRows: (projects: Array<{ cwd: string; dirName: string }>) => ipcRenderer.invoke(ENGINE_IPC.auditRows, projects),
+  auditRuns: () => ipcRenderer.invoke(ENGINE_IPC.auditRuns),
+  auditStart: (keys: string[]) => ipcRenderer.invoke(ENGINE_IPC.auditStart, keys),
+  auditStop: (keys: string[]) => ipcRenderer.invoke(ENGINE_IPC.auditStop, keys),
+  auditReport: (key: string) => ipcRenderer.invoke(ENGINE_IPC.auditReport, key),
+  onAuditsChanged: cb => {
+    const listener = (_e: unknown, runs: AuditRuns): void => cb(runs)
+    ipcRenderer.on(ENGINE_IPC.auditsChanged, listener)
+    return () => { ipcRenderer.off(ENGINE_IPC.auditsChanged, listener) }
+  },
+  claudeDir: () => ipcRenderer.invoke(ENGINE_IPC.claudeDir),
   loginState: () => ipcRenderer.invoke(ENGINE_IPC.loginState),
   loginStart: () => ipcRenderer.invoke(ENGINE_IPC.loginStart),
   loginSubmitCode: (code: string) => ipcRenderer.invoke(ENGINE_IPC.loginSubmitCode, code),

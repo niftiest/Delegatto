@@ -5,6 +5,7 @@ import type { AppSettings, SettingsSection } from '../../shared/shell-types'
 import { McpSettings } from './McpSettings'
 import { SkillsSettings } from './SkillsSettings'
 import { PluginsSettings } from './PluginsSettings'
+import { AuditsSettings } from './AuditsSettings'
 import { EFFORTS } from '../../shared/models'
 import { modelOption, useClaudeModels } from './useClaudeModels'
 import { IconPicker } from './IconPicker'
@@ -28,6 +29,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'mcp', label: 'MCP servers' },
   { id: 'skills', label: 'Skills & commands' },
   { id: 'plugins', label: 'Plugins' },
+  { id: 'audits', label: 'Audits' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'engine', label: 'Engine' },
   { id: 'updates', label: 'Updates' }
@@ -42,7 +44,7 @@ const IS_WINDOWS = navigator.userAgent.includes('Windows')
  *  new settings (so an invalid value is silently reverted to what stuck).
  *  The "MCP & Skills" section is read-only (lists configured servers/skills for
  *  the user + the open project). */
-export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [] }: {
+export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [], onFixAudit = () => {} }: {
   onClose: () => void
   /** The open chat, so MCP servers can show what it sees and act on them. */
   sessionPk?: number | null
@@ -51,6 +53,8 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
   initialSection?: SettingsSection
   /** Projects for the Claude Code / Chat history per-project choices. */
   projects?: ProjectChoice[]
+  /** Audits: opens a chat to make the changes a report proposed. */
+  onFixAudit?: (key: string, report: string) => Promise<string | null> | void
 }) {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const models = useClaudeModels()
@@ -194,6 +198,11 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
           {section === 'mcp' && (
             <Group title="MCP servers">
               <McpSettings projectCwd={projectCwd} sessionPk={sessionPk} ignored={settings.mcpWarnIgnore} onIgnoredChange={next => void patch({ mcpWarnIgnore: next })} />
+            </Group>
+          )}
+          {section === 'audits' && (
+            <Group title="Audits">
+              <AuditsSettings projects={projects} onFix={onFixAudit} />
             </Group>
           )}
           {section === 'skills' && (

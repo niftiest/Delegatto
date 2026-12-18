@@ -273,7 +273,10 @@ function createWindow(): void {
     autoInstall: () => getSettings(db).autoInstallUpdates,
     updateOnStart: () => getSettings(db).updateOnStart,
     activeWork: () => engine?.activeWork() ?? 0,
-    activeChats: updaterChats,
+    activeChats: () => {
+      const n = engine?.activeAudits() ?? 0
+      return n === 0 ? updaterChats() : [...updaterChats(), n === 1 ? 'A prompt audit (Settings > Audits)' : `${n} prompt audits (Settings > Audits)`]
+    },
     resumedChat: resumed?.chat ?? null,
     saveForRestart: chat => {
       if (win.isDestroyed()) return

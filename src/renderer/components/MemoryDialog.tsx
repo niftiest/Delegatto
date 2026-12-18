@@ -101,7 +101,7 @@ export function MemoryDialog({ projectId, title, onClose, onAudit }: { projectId
                 <button type="button" className="btn-primary" onClick={() => { if (pendingSwitch === 'close') onClose(); else void open(pendingSwitch) }}>Discard</button>
               </>
             : <>
-                {onAudit !== undefined && <button type="button" className="btn-secondary memory-audit" disabled={dirty} title={dirty ? 'Save or undo your changes first' : "Runs Claude Code's prompt audit (/doctor prompt-audit) in a new chat"} onClick={() => { onAudit(); onClose() }}>Audit instructions</button>}
+                {onAudit !== undefined && <button type="button" className="btn-secondary memory-audit" disabled={dirty} title={dirty ? 'Save or undo your changes first' : "Runs Claude Code's prompt audit, in Settings > Audits"} onClick={() => { onAudit(); onClose() }}>Audit instructions</button>}
                 <button type="button" className="btn-secondary" onClick={() => request('close')}>Close</button>
                 <button type="button" className="btn-primary" disabled={!dirty && current?.exists !== false || loaded === null || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
               </>}

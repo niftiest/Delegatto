@@ -115,7 +115,7 @@ export type MainAction =
   | { kind: 'delete'; target: DeleteTarget }
   | { kind: 'syncProject'; workingDir: string; name: string }
   | { kind: 'signIn'; reason: 'expired' | 'asked' }
-  | { kind: 'auditInstructions'; cwd: string }
+  | { kind: 'auditInstructions'; key: string }
 
 export type DelegattoApi = {
   listProjects(): Promise<ProjectSummary[]>

@@ -1022,6 +1022,13 @@ details[open] > .shell-output-summary .shell-output-preview { visibility:hidden;
 .theme-message { margin:8px 0; overflow-wrap:anywhere; }
 .theme-message.bad { color:var(--bad); }
 
+/* Settings > Audits. */
+.audit-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0; }
+.audit-report .audit-bar .btn-primary { margin-left:auto; }
+.audit-progress { margin:0 0 14px; }
+.audit-step { margin-top:5px; font-size:13px; color:var(--accent); overflow-wrap:anywhere; }
+.audit-report { overflow-wrap:anywhere; }
+
 /* MCP & Skills panel list (reuses the settings-window chrome). */
 .ms-list { display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
 .ms-item { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:var(--s2); }
