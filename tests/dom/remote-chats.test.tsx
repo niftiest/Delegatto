@@ -38,12 +38,14 @@ afterEach(() => { vi.useRealTimers() })
 describe('Remote Control chats', () => {
   it('are neither asked for nor shown while turned off', async () => {
     await openApp(false)
-    expect(screen.queryByText('Remote Control')).toBeNull()
+    expect(screen.queryByText('Remote Sessions')).toBeNull()
     expect(fake.fn('remoteChats')).not.toHaveBeenCalled()
   })
 
   it('lists only the ones online, with what they are doing', async () => {
+    // Claude Code calls the feature Remote Control; the section has its own name.
     await openApp()
+    expect(screen.getByText('Remote Sessions')).toBeTruthy()
     expect(row('Remote A').textContent).toContain('Waiting for you')
     expect(screen.queryByText('Remote B')).toBeNull()
     expect(screen.queryByText(/offline/i)).toBeNull()
@@ -147,15 +149,14 @@ describe('Remote Control chats', () => {
     expect(asked()).toBeNull()
   })
 
-  it('has Reload, Open in browser and Close', async () => {
+  it('has Reload and Close, and nothing that leaves Delegatto', async () => {
     await openApp()
     fireEvent.click(row('Remote A')); await flush()
     const bar = within(screen.getByRole('region', { name: 'Remote A' }))
     const reload = vi.fn(); (view() as unknown as { reload: () => void }).reload = reload
     fireEvent.click(bar.getByRole('button', { name: 'Reload' }))
     expect(reload).toHaveBeenCalled()
-    fireEvent.click(bar.getByRole('button', { name: 'Open in browser' }))
-    expect(fake.fn('openLink').mock.calls).toEqual([['https://claude.ai/code/session_A']])
+    expect(bar.queryByRole('button', { name: /browser/ })).toBeNull()
     fireEvent.click(bar.getByRole('button', { name: 'Close' })); await flush()
     expect(view()).toBeNull()
   })
@@ -259,7 +260,7 @@ describe('Remote Control chats', () => {
 
   it('shows that it is looking when asked to', async () => {
     await openApp()
-    const button = screen.getByRole('button', { name: 'Refresh Remote Control chats' })
+    const button = screen.getByRole('button', { name: 'Refresh remote sessions' })
     expect(button.getAttribute('aria-busy')).toBe('false')
     let done: (r: typeof answer) => void = () => {}
     fake.override({ remoteChats: () => new Promise(r => { done = r }) })
@@ -275,7 +276,7 @@ describe('Remote Control chats', () => {
     answer = { ok: false, error: 'No internet.' }
     await openApp()
     expect(screen.getByText('No internet.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Remote Control chats' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh remote sessions' })); await flush()
     expect(screen.getByText('Looking for chats…')).toBeTruthy()
     expect(screen.queryByText('No internet.')).toBeNull()
     await vi.waitFor(() => expect(screen.getByText('No internet.')).toBeTruthy(), { timeout: 2000 })
@@ -366,7 +367,7 @@ describe('Remote Control chats', () => {
     fake.override({ getSettings: () => Promise.resolve(settings), updateSettings: p => { settings = { ...settings, ...p }; return Promise.resolve(settings) } })
     await renderSettled(<SettingsWindow onClose={() => {}} initialSection="experimental" />)
     expect(screen.queryByRole('button', { name: /^Sign / })).toBeNull()
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Remote Control chats/ })); await flush()
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Remote Sessions/ })); await flush()
     expect(settings.remoteChats).toBe(true)
     expect(screen.getByText('Too old.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()

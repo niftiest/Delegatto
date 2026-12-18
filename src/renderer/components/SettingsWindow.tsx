@@ -207,7 +207,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <p className="settings-note">Features still being worked out. They may change a lot, or go away.</p>
               <Toggle label="Group chats" hint="Agents in different projects share one chat and hand work to each other when tagged. Turning this off pauses and hides your group chats; they're kept for when you turn it back on."
                 value={settings.groupChats} on={v => patch({ groupChats: v })} />
-              <Toggle label="Remote Control chats" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto doesn't read what you type in that page, so it can't warn you about keys or passwords there."
+              <Toggle label="Remote Sessions" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto doesn't read what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
               {settings.remoteChats && (
                 <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides its sidebar and title, which Delegatto already shows, and tells you when claude.ai wants you to sign in again. To do that it checks the page for that one notice. Off, Delegatto doesn't touch or look at the page."

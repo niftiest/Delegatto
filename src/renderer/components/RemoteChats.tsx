@@ -144,10 +144,10 @@ export function RemoteChatsSection({ list, selectedId, onSelect }: {
       <div className="nav-rooms-head">
         <button type="button" className="nav-section-head" aria-expanded={!collapsed} onClick={() => setCollapsed(c => !c)}>
           <span className={`nav-section-caret${collapsed ? ' collapsed' : ''}`} aria-hidden="true">▾</span>
-          <span>Remote Control</span>
+          <span>Remote Sessions</span>
           <span className="nav-sub" style={{ marginLeft: 'auto' }}>{online.length}</span>
         </button>
-        <button type="button" className="nav-rooms-new" title="Look again" aria-busy={list.looking} aria-label="Refresh Remote Control chats" onClick={list.refresh}>↻</button>
+        <button type="button" className="nav-rooms-new" title="Look again" aria-busy={list.looking} aria-label="Refresh remote sessions" onClick={list.refresh}>↻</button>
       </div>
       {!collapsed && (
         <>
@@ -191,7 +191,7 @@ export function RemoteChatsSettings() {
     void api.claudeWebSignOut().then(() => { rememberSignedIn(false); setSignedIn(false); setNote('Signed out.') }).catch((err: unknown) => setNote(`Couldn't sign out: ${err instanceof Error ? err.message : String(err)}`))
   }
   const online = list.chats?.filter(c => c.connected).length ?? 0
-  const found = list.looking || list.chats === null ? 'Looking for chats…' : online === 0 ? 'Found none online. Type /rc in a chat on another PC to add it.' : `Found ${online} online. They're under Remote Control in the project list.`
+  const found = list.looking || list.chats === null ? 'Looking for chats…' : online === 0 ? 'Found none online. Type /rc in a chat on another PC to add it.' : `Found ${online} online. They're under Remote Sessions in the project list.`
   return (
     <>
       <div className="settings-row">
@@ -394,7 +394,6 @@ export function RemoteChatView({ chat, away, copy, fit, onFit, onOpenCopy, onClo
         </div>
         {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
-        <button type="button" className="btn-secondary remote-btn" onClick={() => { void api.openLink(url) }}>Open in browser</button>
         <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
       </header>
       {fit === 'ask' && (
