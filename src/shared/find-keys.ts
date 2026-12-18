@@ -122,7 +122,7 @@ export function findKeys(text: string): FoundKey[] {
   const add = (value: string, what: string, at: number): void => {
     if (PLACEHOLDER.test(value) && what !== 'Private key') return
     if (found.some(f => f.value.includes(value) || value.includes(f.value))) return
-    found.push({ value, what, masked: maskKey(value), suggested: nameBefore(text, at) ?? NAMES[what] ?? 'MY_KEY' })
+    found.push({ value, what, masked: value.length < 16 ? `${value[0]}…${value.at(-1)}` : maskKey(value), suggested: nameBefore(text, at) ?? NAMES[what] ?? 'MY_KEY' })
   }
   for (const rule of [...MORE_RULES, ...KEY_RULES]) {
     if (rule.name === 'Password or key') continue

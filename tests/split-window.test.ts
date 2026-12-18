@@ -136,6 +136,19 @@ describe('split window across restarts', () => {
     expect(loadSplitState(db)?.panes.map(p => p?.sessionPk)).toEqual([a, b])
   })
 
+  it('stays closed when its own page closes it, which skips the close event', async () => {
+    const { db, a, b } = seed()
+    const first = start(db)
+    await openSplit(a, b)
+    const win = fake.windows[0] as Win & { destroyed: boolean; emit(e: string): void }
+    win.destroyed = true
+    win.emit('closed')
+    expect(loadSplitState(db)?.open).toBe(false)
+    first.dispose()
+    start(db).restore()
+    expect(fake.windows).toHaveLength(1)
+  })
+
   it('sizes the window for every column and row at its minimum', () => {
     expect(splitMinSize('halves')).toEqual({ width: 720, height: 320 })
     expect(splitMinSize('thirds')).toEqual({ width: 1080, height: 320 })

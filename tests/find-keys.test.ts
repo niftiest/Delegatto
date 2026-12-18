@@ -42,6 +42,10 @@ describe('finding keys in a message', () => {
     expect(findKeys(`postgres://bob:${pw}@db.local/app`).map(f => f.value)).toEqual([pw])
   })
 
+  it('shows little of a short one', () => {
+    expect(findKeys('password: hunter' + '2Blue')[0]!.masked).toBe('h…e')
+  })
+
   it('takes the whole of a private key', () => {
     const key = ['-----BEGIN', 'RSA PRIVATE', `KEY-----\n${body(64)}\n${body(64)}\n-----END`, 'RSA PRIVATE KEY-----'].join(' ')
     expect(findKeys(`here:\n${key}\nthanks`).map(f => f.value)).toEqual([key])

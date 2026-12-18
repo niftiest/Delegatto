@@ -208,7 +208,10 @@ export function registerSplitWindow(db: Catalog, hub: WindowHub, opts: SplitWind
     w.on('closed', () => {
       if (win === w) win = null
       opts.onClosed?.(contents)
-      if (!disposed) announce()
+      if (disposed) return
+      // An empty pane's ✕ closes the window from its page, which skips 'close' above.
+      if (state?.open === true) { state = { ...state, open: false }; saveNow() }
+      announce()
     })
 
     w.once('ready-to-show', () => {
