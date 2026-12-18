@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { PermissionRequest } from '../../shared/engine-types'
 import { DiffLines } from './DiffLines'
+import { ToolInput } from './ToolCode'
 import { summarizePermissionRequest, previewAllowAlwaysRule, parseEditedInput, suggestionLabel, permissionDiff } from '../lib'
 import { onlyForSession, outsideFolder } from '../../shared/permission-scope'
 
@@ -32,7 +33,6 @@ export function PermissionCard({ req, onResolve }: {
   const [denyNote, setDenyNote] = useState('')
 
   const disabled = resolved !== null
-  const inputJson = JSON.stringify(req.input, null, 2) ?? ''
   const diff = permissionDiff(req.tool, req.input)
   const rulePreview = suggestionLabel(req.suggestions ?? []) ?? previewAllowAlwaysRule(req.tool, req.input)
   const folder = outsideFolder(req)
@@ -68,7 +68,7 @@ export function PermissionCard({ req, onResolve }: {
       {req.blockedPath !== undefined && <div className="perm-why">Path: <code>{req.blockedPath}</code></div>}
       {diff !== null
         ? <DiffLines diff={diff} hidePath={req.blockedPath ?? null} />
-        : <pre className="perm-input">{inputJson.slice(0, 8000)}</pre>}
+        : <ToolInput tool={req.tool} input={req.input} className="perm-input" />}
 
       {editing && !disabled && (
         <div className="perm-edit">

@@ -752,12 +752,18 @@ body { margin:0; background:var(--bg); color:var(--tx);
 .md-code-head button:hover { background:var(--s3); color:var(--tx); }
 .md-code pre { margin:0; padding:9px 10px; overflow-x:auto; }
 .md-code pre code { background:none; padding:0; font-size:12.5px; line-height:1.45; white-space:pre; overflow-wrap:normal; }
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-type { color:var(--hl-keyword); }
-.hljs-string, .hljs-regexp, .hljs-symbol, .hljs-attribute { color:var(--hl-string); }
-.hljs-number { color:var(--hl-number); }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-doctag, .hljs-template-tag { color:var(--hl-keyword); }
+.hljs-string, .hljs-regexp, .hljs-symbol, .hljs-addition, .hljs-code { color:var(--hl-string); }
+.hljs-deletion { color:var(--danger-text); }
+/* One tool call's lines: the numbers beside a file Claude read. */
+.code-line-no { color:var(--dim); user-select:none; }
+.tool-note { padding:7px 12px 0; font-size:12.5px; color:var(--mu); background:var(--sunk); border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.tool-note + pre.tool-command { border-top:0; }
+.tool-command-prompt { color:var(--mu); user-select:none; }
+.hljs-number, .hljs-bullet, .hljs-link { color:var(--hl-number); }
 .hljs-comment, .hljs-quote, .hljs-meta { color:var(--mu); font-style:italic; }
-.hljs-title, .hljs-section, .hljs-name, .hljs-function .hljs-title { color:var(--hl-title); }
-.hljs-variable, .hljs-attr, .hljs-params, .hljs-template-variable { color:var(--hl-variable); }
+.hljs-title, .hljs-built_in, .hljs-section, .hljs-name, .hljs-selector-class, .hljs-selector-id { color:var(--hl-title); }
+.hljs-variable, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-template-variable, .hljs-selector-attr, .hljs-selector-pseudo { color:var(--hl-variable); }
 .bubble-claude.streaming .md { display:inline; }
 /* The caret follows the last line of text. Only a paragraph can run on to it: a list, quote or
    heading made inline loses its indent and markers, which then hang outside the bubble. */

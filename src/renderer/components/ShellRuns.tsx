@@ -1,4 +1,5 @@
 import { api } from '../api'
+import { Code } from '../code-color'
 import type { ShellRun } from '../../shared/shell-run-types'
 
 /** `!` commands above the composer, until Claude has their output and they become part
@@ -12,7 +13,7 @@ export function ShellRuns({ runs }: { runs: ShellRun[] }) {
       {runs.map(run => (
         <div key={run.id} className={`shell-run shell-run-${run.state}`}>
           <div className="shell-run-head">
-            <code className="shell-run-cmd">!{run.command}</code>
+            <code className="shell-run-cmd">!<Code code={run.command} lang="bash" /></code>
             <span className="shell-run-status">{status(run)}</span>
             <span className="shell-run-actions">
               {run.state === 'running'

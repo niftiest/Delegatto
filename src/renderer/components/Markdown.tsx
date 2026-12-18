@@ -2,12 +2,8 @@ import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode 
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import rehypeHighlight from 'rehype-highlight'
-import { common } from 'lowlight'
-import apache from 'highlight.js/lib/languages/apache'
-import dos from 'highlight.js/lib/languages/dos'
-import powershell from 'highlight.js/lib/languages/powershell'
 import { api } from '../api'
+import { Code, guessLanguage } from '../code-color'
 import { bareLinkHref, splitBareLinks, splitLinks, userTextParts } from '../lib'
 import type { ClaudeCommand } from '../../shared/claude-info-types'
 import { PinBadge } from './PinBadge'
@@ -19,8 +15,7 @@ import { PinBadge } from './PinBadge'
  *  - remark-breaks: Claude's single newlines are meant as line breaks.
  *  - Raw HTML stays visible text: replies mention tags like <summary> as words, and
  *    nothing in a transcript should be able to inject markup.
- *  - Images aren't fetched: opening a chat shouldn't contact whatever a reply names.
- *  - The highlight languages are the ones replies use, on top of the common set. */
+ *  - Images aren't fetched: opening a chat shouldn't contact whatever a reply names. */
 
 type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] }
 const NO_BARE_LINKS = new Set(['link', 'linkReference', 'inlineCode', 'code', 'definition', 'html'])
@@ -42,7 +37,6 @@ function linkBareAddresses(node: MdNode): void {
 const remarkBareLinks = () => linkBareAddresses
 
 const REMARK = [[remarkGfm, { singleTilde: false }], remarkBareLinks, remarkBreaks] as ComponentProps<typeof ReactMarkdown>['remarkPlugins']
-const REHYPE = [[rehypeHighlight, { languages: { ...common, apache, dos, bat: dos, powershell, ps1: powershell }, detect: false }]] as ComponentProps<typeof ReactMarkdown>['rehypePlugins']
 
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -51,20 +45,25 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+/** While a reply is being written, its last block changes with every word, so a long one waits. */
+const MAX_STREAMING = 8_000
+
+function CodeBlock({ children, streaming }: { children?: ReactNode; streaming: boolean }) {
   const [copied, setCopied] = useState(false)
-  const language = /language-([\w+#-]+)/.exec(String((children as { props?: { className?: string } } | undefined)?.props?.className ?? ''))?.[1] ?? null
+  const named = /language-([\w+#.-]+)/.exec(String((children as { props?: { className?: string } } | undefined)?.props?.className ?? ''))?.[1] ?? null
+  const code = textOf(children)
+  const language = named ?? (streaming ? null : guessLanguage(code))
   return (
     <div className="md-code">
       <div className="md-code-head">
-        <span>{language ?? ''}</span>
+        <span>{named ?? ''}</span>
         <button type="button" onClick={() => {
-          void navigator.clipboard.writeText(textOf(children).replace(/\n$/, ''))
+          void navigator.clipboard.writeText(code.replace(/\n$/, ''))
           setCopied(true)
           setTimeout(() => setCopied(false), 1500)
         }}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
-      <pre>{children}</pre>
+      <pre><code><Code code={code} lang={streaming && code.length > MAX_STREAMING ? null : language} /></code></pre>
     </div>
   )
 }
@@ -90,7 +89,7 @@ function Table({ children }: { children?: ReactNode }) {
 }
 
 const COMPONENTS: Components = {
-  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  pre: ({ children }) => <CodeBlock streaming={false}>{children}</CodeBlock>,
   table: ({ children }) => <Table>{children}</Table>,
   // Inline code that is just an address opens it, and right-clicking it can copy it. A code
   // block's text ends in a newline, so it never counts.
@@ -109,6 +108,8 @@ const COMPONENTS: Components = {
   ),
   img: ({ src, alt }) => <span className="md-image-ref">🖼 {alt !== undefined && alt !== '' ? alt : typeof src === 'string' ? src : 'image'}</span>
 }
+
+const STREAMING: Components = { ...COMPONENTS, pre: ({ children }) => <CodeBlock streaming>{children}</CodeBlock> }
 
 /** A message of the user's: their text as typed, with any web addresses as working links. */
 export function TextWithLinks({ text }: { text: string }) {
@@ -131,14 +132,14 @@ export const Markdown = memo(function Markdown({ text, highlight = true, classNa
   text: string
   /** The message this is, so the chat can scroll to it. */
   anchor?: string
-  /** Off while streaming: colouring half a code block on every token isn't worth it. */
+  /** Off while streaming: a block that doesn't name its language waits for its end to be colored. */
   highlight?: boolean
   className?: string
 }) {
   return (
     <div className={`md ${className}`} data-msg={anchor}>
       <PinBadge uuid={anchor} />
-      <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={highlight ? REHYPE : []} components={COMPONENTS}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={REMARK} components={highlight ? COMPONENTS : STREAMING}>{text}</ReactMarkdown>
     </div>
   )
 })

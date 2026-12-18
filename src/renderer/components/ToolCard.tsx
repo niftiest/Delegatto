@@ -1,8 +1,9 @@
-import { useContext } from 'react'
+import { useContext, useMemo } from 'react'
 import type { RenderItem } from '../../shared/types'
 import { OpenSubagentContext, isAgentTool } from './SubagentViewer'
 import { ChatImage } from './ChatImage'
 import { DiffLines } from './DiffLines'
+import { ToolInput, ToolResultText } from './ToolCode'
 import { permissionDiff } from '../lib'
 
 type ToolItem = Extract<RenderItem, { kind: 'tool' }>
@@ -24,11 +25,7 @@ export function ToolCard({ item, defaultOpen = false, pending = false }: { item:
         .map(([k, v]) => `${k}=${String(v).slice(0, 60)}`)
         .join(' ')
     : ''
-  // Some tool calls (Write, Edit) can carry megabytes of file content in the
-  // input payload; an unbounded JSON.stringify + <pre> would stall the
-  // renderer on those. Cap it the same way the result text already is.
-  const diff = permissionDiff(item.name, item.input)
-  const inputJson = diff !== null ? '' : JSON.stringify(item.input, null, 2) ?? ''
+  const diff = useMemo(() => permissionDiff(item.name, item.input), [item.name, item.input])
   return (
     <details className={isError ? 'tool err' : 'tool'} open={defaultOpen || undefined}>
       <summary>
@@ -40,8 +37,8 @@ export function ToolCard({ item, defaultOpen = false, pending = false }: { item:
       {isAgentTool(item.name) && openSubagent !== null && (
         <button type="button" className="btn-secondary tool-open-agent" onClick={() => openSubagent(item.toolUseId)}>View what it did</button>
       )}
-      {diff !== null ? <DiffLines diff={diff} /> : <pre>{inputJson.slice(0, 8000)}</pre>}
-      {item.result !== null && item.result.text.length > 0 && <pre>{item.result.text.slice(0, 8000)}</pre>}
+      {diff !== null ? <DiffLines diff={diff} /> : <ToolInput tool={item.name} input={item.input} />}
+      {item.result !== null && item.result.text.length > 0 && <ToolResultText tool={item.name} input={item.input} text={item.result.text} />}
       {item.result?.images !== undefined && (
         <div className="tool-card-images">{item.result.images.map((source, i) => <ChatImage key={i} source={source} />)}</div>
       )}
