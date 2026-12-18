@@ -95,7 +95,10 @@ export function App() {
     const load = (): void => { void api.listRooms().then(setRooms).catch(() => {}) }
     load()
     return api.onRoomChanged(load)
-  }, [])
+  }, [settings?.groupChats])
+  // Turned off in Settings: nothing of theirs stays open.
+  const groupChatsOff = settings !== null && !settings.groupChats
+  useEffect(() => { if (groupChatsOff) { setRoomId(null); setNewRoomOpen(false) } }, [groupChatsOff])
   // A folder to start in: only from an empty project's own New chat button.
   const [newChatCwd, setNewChatCwd] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -246,7 +249,7 @@ export function App() {
   // A group chat post's notification opens its room; the room shown here doesn't notify.
   const openRoomRef = useRef<(roomId: number) => void>(() => {})
   useEffect(() => api.onOpenRoom(id => openRoomRef.current(id)), [])
-  openRoomRef.current = id => { setManageOpen(false); openRoom(id) }
+  openRoomRef.current = id => { if (groupChatsOff) return; setManageOpen(false); openRoom(id) }
   useEffect(() => { api.roomShown(roomId) }, [roomId])
 
   async function openSearchResult(sessionPk: number, projectDir: string, jump: SearchJump | null = null) {
@@ -746,7 +749,7 @@ export function App() {
             onManageMemory={setMemoryChannel}
             onOpenManage={() => setManageOpen(true)} onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
             onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={roomId !== null ? null : project?.id ?? null} width={navWidth}
-            rooms={rooms} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
+            rooms={settings?.groupChats === true ? rooms : null} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
             unread={unread} remote={remoteProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
             onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}

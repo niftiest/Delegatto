@@ -82,8 +82,8 @@ export function Nav({
   onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject,
   rooms = [], selectedRoomId = null, onSelectRoom = () => {}, onNewRoom = () => {}
 }: {
-  /** Group chats, listed above the projects. */
-  rooms?: RoomSummary[]
+  /** Group chats, listed above the projects. Null while they're turned off. */
+  rooms?: RoomSummary[] | null
   selectedRoomId?: number | null
   onSelectRoom?: (roomId: number) => void
   onNewRoom?: () => void
@@ -177,7 +177,7 @@ export function Nav({
       )}
       {channels.length === 0 && <EmptyProjects />}
       <div className="nav-list" ref={listRef}>
-        <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />
+        {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
         <GroupedNav reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />
       </div>

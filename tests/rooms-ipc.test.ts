@@ -17,7 +17,7 @@ function setup(opts: { missing?: string[] } = {}) {
     projectName: id => String(id), cwdOf: () => null
   })
   const api = createRoomsApi({
-    db, service,
+    db, service, enabled: () => true,
     startChat: projectId => {
       const pk = upsertSession(db, { projectId, sessionId: `chat-${projectId}-${++n}`, kind: 'main', filePath: `/f/${projectId}-${n}.jsonl`, fileSize: 0, fileMtimeMs: 0 })
       return { ok: true, sessionPk: pk }

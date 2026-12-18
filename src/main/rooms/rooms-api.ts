@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { Catalog } from '../catalog/db'
-import { addMember, createRoom, deleteRoom, getMember, listMembers, listPosts, listRooms, removeMember } from '../catalog/rooms'
-import { RESERVED_TAGS, type RoomMemberView, type RoomPost, type RoomSummary } from '../../shared/rooms'
+import { addMember, createRoom, deleteRoom, getMember, listMembers, listPosts, listRooms, removeMember, searchRoomPosts } from '../catalog/rooms'
+import { RESERVED_TAGS, type RoomMemberView, type RoomPost, type RoomPostHit, type RoomSummary } from '../../shared/rooms'
 import type { RoomService } from './service'
 
 export type NewMember = { projectId: number; tag: string; role: string }
@@ -10,6 +10,8 @@ export type RoomsResult<T extends object = object> = ({ ok: true } & T) | { ok: 
 export type RoomsApiDeps = {
   db: Catalog
   service: RoomService
+  /** Group chats are turned on in Settings > Experimental features. */
+  enabled(): boolean
   /** Starts a new chat in a project, for one member: its own chat in its own folder. */
   startChat(projectId: number): { ok: true; sessionPk: number } | { ok: false; error: string }
   /** The folder exists (and can be worked in). */
@@ -65,7 +67,21 @@ export function createRoomsApi(deps: RoomsApiDeps) {
       for (const room of listRooms(db)) for (const m of listMembers(db, room.id)) nameChat(room.name, m.sessionPk, m.tag)
     },
 
+    /** The setting was switched. Off pauses every room, so posts from agents still working are
+     *  kept instead of handed on; back on, each stays paused until the user resumes it. */
+    switched(on: boolean): void {
+      for (const room of listRooms(db)) {
+        if (!on && !room.paused) deps.service.pause(room.id)
+        restartAll(room.id)
+      }
+    },
+
+    searchRooms(query: string): RoomPostHit[] {
+      return deps.enabled() ? searchRoomPosts(db, query) : []
+    },
+
     listRooms(): RoomSummary[] {
+      if (!deps.enabled()) return []
       return listRooms(db).map(r => ({ ...r, memberCount: listMembers(db, r.id).length }))
     },
 

@@ -34,6 +34,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'variables', label: 'Environment variables' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'engine', label: 'Engine' },
+  { id: 'experimental', label: 'Experimental features' },
   { id: 'updates', label: 'Updates' }
 ]
 
@@ -198,6 +199,13 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
           {section === 'mcp' && (
             <Group title="MCP servers">
               <McpSettings projectCwd={projectCwd} sessionPk={sessionPk} ignored={settings.mcpWarnIgnore} onIgnoredChange={next => void patch({ mcpWarnIgnore: next })} />
+            </Group>
+          )}
+          {section === 'experimental' && (
+            <Group title="Experimental features">
+              <p className="settings-note">Features still being worked out. They may change a lot, or go away.</p>
+              <Toggle label="Group chats" hint="Agents in different projects share one chat and hand work to each other when tagged. Turning this off pauses and hides your group chats; they're kept for when you turn it back on."
+                value={settings.groupChats} on={v => patch({ groupChats: v })} />
             </Group>
           )}
           {section === 'audits' && (

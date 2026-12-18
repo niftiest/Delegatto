@@ -10,7 +10,7 @@ A new UI/UX experience for Claude Code on Windows. Every project in one list, ev
 
 - Every project and chat in one list, found automatically, with favorites, groups, custom names and icons
 - Split view, with two, three or four chats side by side that you can drag to rearrange
-- Group chats, where Claude agents working in different projects hand work to each other when you @-tag them
+- Group chats, where Claude agents working in different projects hand work to each other when you @-tag them (experimental: turn it on in Settings > Experimental features)
 - Live replies, with Claude's thinking, tool calls and subagents as they happen
 - Search across every conversation you've ever had (Ctrl+K)
 - Skills, slash commands, `@` file mentions and `!` shell commands, typed anywhere in a message

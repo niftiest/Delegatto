@@ -8,13 +8,14 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Catalog } from '../catalog/db'
 import { getEngineSessionInfo } from '../catalog/repos'
-import { getRoom, listMembers, listPosts, memberBySession, searchRoomPosts } from '../catalog/rooms'
+import { getRoom, listMembers, listPosts, memberBySession } from '../catalog/rooms'
 import { RoomService } from '../rooms/service'
 import { createRoomsApi } from '../rooms/rooms-api'
 import { RoomReplyRelay } from '../rooms/relay'
 import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
 import { recapFor } from '../rooms/format'
-import { getSettings, updateSettings } from '../catalog/settings'
+import type { AppSettings } from '../../shared/shell-types'
+import { getSettings, keepGroupChatsOn, updateSettings } from '../catalog/settings'
 import { claudeHome, claudeJsonPath } from '../indexer/discover'
 import { ENGINE_IPC, type RewindMode, type ClearChatOutcome, type EngineImageInput, type NewProjectOptions, type NewChatOutcome } from '../../shared/engine-ipc-contract'
 import { EngineCoordinator, type EngineDefaults, type RulesStore, type SessionInfo } from './coordinator'
@@ -173,6 +174,8 @@ export type EngineIpcHandle = {
   activeAudits(): number
   /** Windows announced a settings change, which can be an environment variable. */
   variablesMayHaveChanged(): void
+  /** The settings were saved. */
+  settingsChanged(s: AppSettings): void
   /** Lower-cased session ids of chats with a turn or background task running. */
   busySessionIds(): string[]
   /** OS pids of Delegatto's own pooled `claude` processes, by session id. */
@@ -257,6 +260,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     trustToAttest: cwd => trustToAttest(cwd),
     // A group chat member's chat is told about the room tools when it starts.
     sdkServersFor: sessionKey => {
+      if (!getSettings(db).groupChats) return []
       const row = db.prepare('SELECT id FROM sessions WHERE file_path = ?').get(sessionKey) as { id: number } | undefined
       return row !== undefined && memberBySession(db, row.id) !== null ? [ROOM_TOOL_SERVER] : []
     },
@@ -669,7 +673,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const postAsMember = (member: { id: number; roomId: number; tag: string }, text: string): ReturnType<typeof rooms.post> => {
     const post = rooms.post(member.roomId, { memberId: member.id }, text)
     const room = post === null ? null : getRoom(db, member.roomId)
-    if (room !== null) hooks.onRoomPost?.(room.id, room.name, member.tag, text)
+    if (room !== null && getSettings(db).groupChats) hooks.onRoomPost?.(room.id, room.name, member.tag, text)
     return post
   }
   const roomTools: RoomTools = {
@@ -699,6 +703,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const roomsApi = createRoomsApi({
     db,
     service: rooms,
+    enabled: () => getSettings(db).groupChats,
     startChat: projectId => {
       const cwd = projectInfo(projectId)?.cwd ?? null
       if (cwd === null) return { ok: false, error: "That project's folder isn't known." }
@@ -715,6 +720,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
   roomsApi.nameMemberChats()
+  keepGroupChatsOn(db)
+  let groupChatsOn = getSettings(db).groupChats
   // Empty projects an older version made when a new chat's folder ended in a slash.
   for (const dir of removeSlashShells(db, existsSync)) console.log(`[catalog] removed the empty project ${dir}, a twin of the real one`)
   ipcMain.handle(ENGINE_IPC.listRooms, () => roomsApi.listRooms())
@@ -727,7 +734,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.pauseRoom, (_e, roomId: number) => roomsApi.pauseRoom(roomId))
   ipcMain.handle(ENGINE_IPC.deleteRoom, (_e, roomId: number) => { roomsApi.deleteRoom(roomId); hub.send(ENGINE_IPC.roomChanged, roomId) })
   ipcMain.handle(ENGINE_IPC.resumeRoom, (_e, roomId: number) => roomsApi.resumeRoom(roomId))
-  ipcMain.handle(ENGINE_IPC.searchRooms, (_e, query: unknown) => (typeof query === 'string' ? searchRoomPosts(db, query) : []))
+  ipcMain.handle(ENGINE_IPC.searchRooms, (_e, query: unknown) => (typeof query === 'string' ? roomsApi.searchRooms(query) : []))
   const chromeOn = (): boolean => chromeEnabledFor(getSettings(db).chromeIntegration, () => claudeChromeDefault())
   const claudeInfo = new ClaudeInfoService({ claudeBin, chromeEnabled: chromeOn })
   const planUsage = new PlanUsageTracker(join(app.getPath('userData'), 'plan-usage.json'))
@@ -1235,6 +1242,11 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     },
     activeAudits: () => audits.active(),
     variablesMayHaveChanged: () => { userEnv.mayHaveChanged() },
+    settingsChanged: s => {
+      if (s.groupChats === groupChatsOn) return
+      groupChatsOn = s.groupChats
+      roomsApi.switched(groupChatsOn)
+    },
     busySessionIds() {
       const turns = pool.snapshot().filter(e => e.busy || e.background > 0).map(e => sessionIdOf(e.sessionKey).toLowerCase())
       // A `!` still running is work too: quitting would stop it.

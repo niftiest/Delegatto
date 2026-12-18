@@ -36,7 +36,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   alwaysSendNow: false,
   extraDirInstructions: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
-  mcpWarnIgnore: [], trustedFolders: []
+  mcpWarnIgnore: [], trustedFolders: [],
+  groupChats: false
 }
 
 // Pre-theme builds stored 'dark' | 'light' | 'system' (never applied); those
@@ -118,6 +119,13 @@ export function getSettings(db: Catalog): AppSettings {
     if (coerced !== undefined) (result as Record<string, unknown>)[key] = coerced
   }
   return result
+}
+
+/** At startup: someone who made a group chat before they were an experiment keeps them on,
+ *  saved so that deleting the last one doesn't turn them off. */
+export function keepGroupChatsOn(db: Catalog): void {
+  if (db.prepare("SELECT 1 FROM settings_kv WHERE key = 'groupChats'").get() !== undefined) return
+  if (db.prepare('SELECT 1 FROM rooms LIMIT 1').get() !== undefined) updateSettings(db, { groupChats: true })
 }
 
 /** Apply a partial patch: each valid field is validated and persisted; invalid

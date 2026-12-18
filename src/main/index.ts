@@ -246,6 +246,7 @@ function createWindow(): void {
     onIndexProgress: p => { if (!startupUpdating) splash?.showIndexProgress(p) },
     onSettingsChanged: s => {
       desktop?.syncTray()
+      engine?.settingsChanged(s)
       // Every window follows, so the split window keeps the main window's theme and sizes.
       hub.send(IPC.settingsChanged, s)
     },
