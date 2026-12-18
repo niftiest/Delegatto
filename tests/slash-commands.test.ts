@@ -12,7 +12,7 @@ import { mcpLoginCommand } from '../src/main/engine/terminal'
 import { ClaudeInfoService, INFO_ARGS, parseAgents, parseCommands } from '../src/main/engine/claude-info'
 import type { ChildLike } from '../src/main/engine/transport'
 import { listProjectFiles } from '../src/main/project-files'
-import { agentMention, agentOptions, keywordRanges, sendsAsTyped, applyCompletion, hideAnsweredCommands, commandTokenLength, commandTokenRanges, completionAt, midMessageCommands, rankMentions, fileMention, filterCommands, isClearCommand, matchesCommandName, mcpCommandOf, appCommandOf, nthLatestReply, mcpProblems, rankFiles, sideQuestionOf, renameCommandOf, addDirCommandOf, terminalOnlyCommand, isForkCommand, isRewindCommand } from '../src/renderer/lib'
+import { agentMention, agentOptions, keywordRanges, sendsAsTyped, applyCompletion, hideAnsweredCommands, commandTokenLength, commandTokenRanges, completionAt, midMessageCommands, rankMentions, fileMention, filterCommands, isClearCommand, enterFillsIn, mcpCommandOf, appCommandOf, nthLatestReply, mcpProblems, rankFiles, sideQuestionOf, renameCommandOf, addDirCommandOf, terminalOnlyCommand, isForkCommand, isRewindCommand } from '../src/renderer/lib'
 import type { ClaudeCommand, McpServerStatus } from '../src/shared/claude-info-types'
 
 class FakeProcess extends EventEmitter {
@@ -395,12 +395,19 @@ describe('composer completion', () => {
     expect(filterCommands(all, 'comp').map(c => c.name)).toEqual(['compact', 'computer-use', 'marketing:competitor'])
   })
 
-  it('tells a real name match from a word in the description', () => {
+  it('Enter fills in the highlighted command unless what\'s typed works by itself', () => {
     const c = cmd('update-config', 'builtin', 'Configure hooks and settings')
-    expect(matchesCommandName(c, 'hooks')).toBe(false)
-    expect(matchesCommandName(c, 'upd')).toBe(true)
-    expect(matchesCommandName(c, 'config')).toBe(true)
-    expect(matchesCommandName(c, '')).toBe(true)
+    const enter = (typed: string, navigated = false): boolean => enterFillsIn(c, completionAt(typed, typed.length)!, navigated)
+    expect(enter('/')).toBe(true)
+    expect(enter('/upd')).toBe(true)
+    expect(enter('/hook')).toBe(true)
+    expect(enter('/update-config')).toBe(false)
+    // Delegatto answers /hooks, so it mustn't become a command that mentions hooks, unless chosen.
+    expect(enter('/hooks')).toBe(false)
+    expect(enter('/hooks', true)).toBe(true)
+    expect(enter('see /upd')).toBe(true)
+    expect(enter('see /config')).toBe(false)
+    expect(enter('see /')).toBe(false)
   })
 
   it('ranks commands: exact, prefix, plugin part, anywhere, description', () => {

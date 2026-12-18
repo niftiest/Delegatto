@@ -1703,9 +1703,9 @@ const PATH_ARG_COMMANDS = /^\/(add-dir|cd|resume|plugin|plugins|marketplace)(\s|
 
 export function completionAt(text: string, caret: number): CompletionContext | null {
   const before = text.slice(0, caret)
-  const command = /^\/([^\s/]*)$/.exec(before)
+  const command = /^(\s*)\/([^\s/]*)$/.exec(before)
   if (command !== null && /^\S*(\s|$)/.test(text.slice(caret))) {
-    return { kind: 'command', query: command[1]!, start: 0, end: caret + /^\S*/.exec(text.slice(caret))![0].length }
+    return { kind: 'command', query: command[2]!, start: command[1]!.length, end: caret + /^\S*/.exec(text.slice(caret))![0].length }
   }
   const mid = MID_COMMAND.exec(before)
   // A `!` line is a shell command, where a / is a path or a flag.
@@ -1733,6 +1733,8 @@ export function midMessageCommands(commands: ClaudeCommand[], skills: readonly s
 
 const SOURCE_ORDER: Record<CommandSource, number> = { project: 0, user: 1, plugin: 2, synced: 3, builtin: 4, mcp: 5 }
 
+/** Up to this score, what's typed is how the name, an alias, or the part after "plugin:" begins. */
+const STARTS_WITH = 3
 const DESCRIPTION_ONLY = 5
 
 function commandScore(c: ClaudeCommand, q: string): number {
@@ -1762,12 +1764,25 @@ export function filterCommands(commands: ClaudeCommand[], query: string, limit =
     .map(x => x.c)
 }
 
-/** Whether what's typed is really this command's name, not just a word in its
- *  description. Only then may Enter complete it unasked: "/hooks" must not turn
- *  into some other command that merely mentions hooks. */
-export function matchesCommandName(c: ClaudeCommand, query: string): boolean {
-  const q = query.toLowerCase()
-  return q === '' || (commandScore(c, q) >= 0 && commandScore(c, q) < DESCRIPTION_ONLY)
+/** Whether this works here, listed or not: one Delegatto answers, or one it offers the
+ *  terminal for. */
+function isKnownCommand(text: string): boolean {
+  return appCommandOf(text) !== null || mcpCommandOf(text) !== null || terminalOnlyCommand(text) !== null
+    || isRewindCommand(text) || isClearCommand(text) || isForkCommand(text)
+}
+
+/** Whether Enter fills in the highlighted command. It sends only what's typed in full, so
+ *  narrowing the list and pressing Enter never sends half a name. `navigated`: the user
+ *  chose it with the arrows. */
+export function enterFillsIn(c: ClaudeCommand, at: CompletionContext, navigated: boolean): boolean {
+  if (c.name === at.query) return false
+  if (navigated) return true
+  const q = at.query.toLowerCase()
+  const starts = commandScore(c, q) <= STARTS_WITH
+  // Mid-message a / can be a path, so there it takes more than a word found somewhere in it.
+  if (at.mid === true) return q !== '' && starts
+  // "/login" isn't in the list but does something, so it mustn't become one that mentions it.
+  return starts || !isKnownCommand(`/${at.query}`)
 }
 
 function isSubsequence(query: string, text: string): boolean {

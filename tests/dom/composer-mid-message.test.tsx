@@ -82,13 +82,13 @@ describe('the / menu mid-message', () => {
     expect(onSend).toHaveBeenCalledWith('please run /probe-hi now', [], [], undefined, true)
   })
 
-  // A mid-message / is often a path: Enter sends, as in the terminal.
-  it('Enter with the menu open mid-message sends the message as typed', async () => {
+  // A mid-message / can be a path, so a name that only contains it isn't enough for Enter.
+  it('Enter mid-message sends as typed when no name starts with it', async () => {
     const { box, type, menu, onSend } = mount()
-    await type('fix /docs')
+    await type('fix /obe')
     expect(menu()).not.toBeNull()
     act(() => { fireEvent.keyDown(box, { key: 'Enter' }) })
-    expect(onSend).toHaveBeenCalledWith('fix /docs', [], [], undefined, true)
+    expect(onSend).toHaveBeenCalledWith('fix /obe', [], [], undefined, true)
   })
 
   it('Enter takes the item after the user arrows into the list, and Tab takes it straight away', async () => {

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { api } from '../api'
 import {
   collapsePastedText, queueReducer, imageFromDataUrl, buildOutgoingText, isRewindCommand,
-  agentMention, agentOptions, applyCompletion, commandTokenRanges, completionAt, fileMention, filterCommands, keywordRanges, isVariablesCommand, matchesCommandName,
+  agentMention, agentOptions, applyCompletion, commandTokenRanges, completionAt, fileMention, filterCommands, keywordRanges, isVariablesCommand, enterFillsIn,
   midMessageCommands, rankMentions, sendsAsTyped,
   type ComposerImage, type PastedTextChip, type QueueAction, type QueuedMessage
 } from '../lib'
@@ -273,6 +273,21 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     updateText(next.text)
     textareaRef.current?.focus()
   }
+
+  /** Enter pressed before the list had loaded, and on what text. */
+  const enterWaiting = useRef<string | null>(null)
+  function enterInMenu(): void {
+    if (loading) { enterWaiting.current = text; return }
+    const command = matches.found[selected]
+    if (completion !== null && matches.items.length > 0 && (command === undefined || enterFillsIn(command, completion, navigated.current))) pick(selected)
+    else attemptSend()
+  }
+  useEffect(() => {
+    if (loading || enterWaiting.current === null) return
+    const same = enterWaiting.current === text
+    enterWaiting.current = null
+    if (same) enterInMenu()
+  }, [loading, text]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     onQueueLengthChange?.(queue.length)
@@ -638,14 +653,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
       if (count > 0 && e.key === 'ArrowDown') { e.preventDefault(); navigated.current = true; setSelected(s => (s + 1) % count); return }
       if (count > 0 && e.key === 'ArrowUp') { e.preventDefault(); navigated.current = true; setSelected(s => (s - 1 + count) % count); return }
       if (count > 0 && e.key === 'Tab') { e.preventDefault(); pick(selected); return }
-      // A command typed out in full sends on Enter; otherwise Enter fills it in.
-      const current = matches.found[selected]
-      const typedInFull = completion?.kind === 'command' && matches.values[selected] === `/${completion.query}`
-      const offNameOnly = completion?.kind === 'command' && current !== undefined && !matchesCommandName(current, completion.query)
-      // Mid-message a / is often a path, so Enter sends, as in the terminal, unless the
-      // user went into the list with the arrows. Tab still takes the item.
-      const enterTakes = completion?.mid === true ? navigated.current : !typedInFull && (navigated.current || !offNameOnly)
-      if (count > 0 && e.key === 'Enter' && !e.shiftKey && enterTakes) { e.preventDefault(); pick(selected); return }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enterInMenu(); return }
     }
     if (e.key === 'Tab' && showSuggestion) { e.preventDefault(); useSuggestion(); return }
     if (e.key === 'Enter' && !e.shiftKey) {
