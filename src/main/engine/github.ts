@@ -9,7 +9,7 @@ export type { GithubRepo, GithubRepoOption, GithubStatus, PrepareRepoOutcome } f
  *  command runs without a shell. Node-only, like the rest of src/main/engine. */
 
 export type RunResult = { code: number; stdout: string; stderr: string }
-export type Runner = (file: string, args: string[], opts?: { cwd?: string; timeoutMs?: number; onStderr?: (text: string) => void }) => Promise<RunResult>
+export type Runner = (file: string, args: string[], opts?: { cwd?: string; timeoutMs?: number; onStderr?: (text: string) => void; input?: string }) => Promise<RunResult>
 
 const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_][A-Za-z0-9._-]*$/
 const CLONE_TIMEOUT_MS = 10 * 60_000
@@ -54,6 +54,11 @@ export const realRunner: Runner = (file, args, opts) => new Promise((done, fail)
   })
   const onStderr = opts?.onStderr
   if (onStderr !== undefined) child.stderr?.on('data', (chunk: Buffer | string) => onStderr(chunk.toString()))
+  if (opts?.input !== undefined) {
+    // A program that quits before reading it all closes the pipe; its exit code says why.
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(opts.input)
+  }
 })
 
 /** `owner/name` for a remote on github.com itself, else null. Credentials in the URL are ignored. */

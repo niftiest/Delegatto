@@ -3,7 +3,7 @@ import { api } from './api'
 import type { AppSettings } from '../shared/shell-types'
 import type { LocalTheme } from '../shared/themes'
 import { FONT_SCALE_DEFAULT, fontStack, stepFontScale } from '../shared/font-settings'
-import { applyTheme, applyThemeColors, cachedTheme, type ThemeChoice } from './theme'
+import { applyTheme, applyThemeColors, cachedTheme, chatLook, type ThemeChoice } from './theme'
 
 /** How far the wheel travels for one step of text size. A mouse's notch is more than this. */
 const WHEEL_NOTCH = 50
@@ -90,7 +90,8 @@ export function useAppearance(settings: AppSettings | null, setSettings: Dispatc
     if (settings === null) return
     applyTheme(themeChoice, localThemes ?? [])
     applyThemeColors(settings.themeColors)
-  }, [themeChoice.theme, themeChoice.scope, localThemes, JSON.stringify(settings?.themeColors ?? {})]) // eslint-disable-line react-hooks/exhaustive-deps
+    void api.claudePageLook(settings.remotePage === 'on' ? chatLook(themeChoice) : null)
+  }, [themeChoice.theme, themeChoice.scope, localThemes, JSON.stringify(settings?.themeColors ?? {}), settings?.remotePage]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return { themeChoice, chatScaleNote }
 }

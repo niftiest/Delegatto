@@ -123,6 +123,8 @@ type ChatPaneProps = {
   ref?: Ref<ChatPaneHandle>
   /** This chat is open on another PC over Remote Control. */
   remoteUse?: RemoteUse | null
+  /** Shows this project's session on another PC, when one is online. */
+  onSwitchToRemote?: (() => void) | null
   /** The chat shown. The window keeps it, since its nav footer and chat list read it too. */
   session: SessionSummary
   project: ChannelRow
@@ -176,7 +178,7 @@ type ChatPaneProps = {
 /** One open chat: its header, transcript, live turn, composer and rail. The main window shows
  *  one; it stays mounted while the user moves between chats, and opening a chat resets what
  *  belongs to the last one (see openSession). */
-export function ChatPane({ ref, remoteUse = null, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, designOpen = false, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
+export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, designOpen = false, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
   const split = variant === 'split'
   const { settings, setSettings, channels, planUsage, incoming, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
   const refreshNavRef = useRef(data.refreshNav)
@@ -1329,6 +1331,7 @@ export function ChatPane({ ref, remoteUse = null, session, project, sessions, da
   )
   const headerTools = (
     <>
+      {onSwitchToRemote !== null && <button type="button" className="btn-secondary remote-btn" title="The session on the other PC, on claude.ai" onClick={onSwitchToRemote}>Switch to: Remote Session</button>}
       <ProjectSearchBox ref={findInputRef} value={findQuery} onChange={setFindQuery} />
       {!split && <SplitLauncher first={{ sessionPk: session.id, projectDir: project.dirName }} channels={channels} settings={settings} />}
       {!archived && (

@@ -23,7 +23,7 @@ import { LayoutMenu } from './components/LayoutMenu'
 import { SavePanel, useSavedPanels } from './components/SavedPanels'
 import { remoteIcon, remoteProject } from './components/RemoteRow'
 import type { RemoteUse } from './components/InUseBar'
-import { remoteUseOf } from './remote-list'
+import { remoteBeside, remoteUseOf } from './remote-list'
 import { ClaudeBarButton, RemotePage, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
@@ -579,7 +579,7 @@ export function SplitApp() {
                   onGripPointerDown={e => startPaneDrag(i, e)} onFocus={() => setFocusedIndex(i)}
                   onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
                   onOpenSettings={() => focusMain({ kind: 'settings', section: 'experimental' })}
-                  onShow={next => setPane(i, next)} onReplace={() => onPickSlot(i)}
+                  onShow={next => setPane(i, next)} onShowLocal={pane => setPane(i, pane)} onReplace={() => onPickSlot(i)}
                   onClose={button => { rememberClose(i, button); setPane(i, null) }} />
               )
             }
@@ -602,7 +602,8 @@ export function SplitApp() {
           return {
             order: [0, project.id],
             node: (
-            <SplitPaneView key={`pane-${project.id}`} remoteUse={(use => use === null ? null : { chat: use, refresh: remote.refresh, open: () => setPane(i, { remoteId: use.id, title: use.title }) })(remoteUseOf(remote.chats, session.id))} alone={layout === 'single'} index={i} project={project} session={session}
+            <SplitPaneView key={`pane-${project.id}`} remoteUse={(use => use === null ? null : { chat: use, refresh: remote.refresh, open: () => setPane(i, { remoteId: use.id, title: use.title }) })(remoteUseOf(remote.chats, session.id))}
+              onSwitchToRemote={(to => to === null || shownProjects(panes, i).includes(remoteKey(to.id)) ? null : () => setPane(i, { remoteId: to.id, title: to.title }))(remoteBeside(remote.chats, session.id, project.dirName))} alone={layout === 'single'} index={i} project={project} session={session}
               dragging={paneDrag?.from === i} dropLabel={drop} onGripPointerDown={e => startPaneDrag(i, e)}
               sessions={sessionsByProject.get(project.id) ?? [session]}
               data={data} themeChoice={themeChoice} focused={i === focusedIndex} onFocus={() => setFocusedIndex(i)}
@@ -659,8 +660,9 @@ export function SplitApp() {
 }
 
 /** One filled slot: the pane's header around a ChatPane, and its context rail as an overlay. */
-function SplitPaneView({ remoteUse, alone, index, project, session, dragging, dropLabel, onGripPointerDown, sessions, data, themeChoice, focused, onFocus, actions, onRail, onShow, onShowPk, onNewChat, onSessionUpdated, onSessionsChanged, onReplace, onClose }: {
+function SplitPaneView({ remoteUse, onSwitchToRemote, alone, index, project, session, dragging, dropLabel, onGripPointerDown, sessions, data, themeChoice, focused, onFocus, actions, onRail, onShow, onShowPk, onNewChat, onSessionUpdated, onSessionsChanged, onReplace, onClose }: {
   remoteUse: RemoteUse | null
+  onSwitchToRemote: (() => void) | null
   /** The window's only pane, so a design can have most of it. */
   alone: boolean
   index: number
@@ -786,7 +788,7 @@ function SplitPaneView({ remoteUse, alone, index, project, session, dragging, dr
       className={`split-pane${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}${dropLabel !== null ? ' drop-target' : ''}${sideRoom ? ' side-room' : ''}`}
       onPointerDownCapture={onFocus}>
       <main className="main split-pane-main" data-theme={chatPaneTheme(themeChoice)}>
-        <ChatPane remoteUse={remoteUse} session={session} project={project} sessions={listed}
+        <ChatPane remoteUse={remoteUse} onSwitchToRemote={onSwitchToRemote} session={session} project={project} sessions={listed}
           data={data} rail={rail} sync={sync} railSlot={railSlot} sideSlot={sideSlot} railShown={railOpen && showRail} onSideOpened={() => setRailOpen(false)} hidden={false}
           onOpenDesign={designsOn ? design.open : undefined}
           variant="split" focused={focused} onFocus={onFocus}
@@ -826,7 +828,7 @@ function ReplaceAndClose({ onReplace, onClose }: { onReplace: () => void; onClos
 }
 
 /** One slot with a session on another PC: a project pane's header around claude.ai's page. */
-function RemotePaneView({ index, pane, list, settings, others, dragging, dropLabel, focused, onGripPointerDown, onFocus, onFit, onOpenSettings, onShow, onReplace, onClose }: {
+function RemotePaneView({ index, pane, list, settings, others, dragging, dropLabel, focused, onGripPointerDown, onFocus, onFit, onOpenSettings, onShow, onShowLocal, onReplace, onClose }: {
   index: number
   pane: RemotePane
   list: RemoteList
@@ -842,6 +844,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
   onFit: (choice: 'on' | 'off') => void
   onOpenSettings: () => void
   onShow: (pane: RemotePane) => void
+  onShowLocal: (pane: LocalPane) => void
   onReplace: () => void
   onClose: (button: HTMLElement) => void
 }) {
@@ -851,6 +854,8 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
   const title = now?.title ?? pane.title
   const place = now?.place ?? ''
   const name = remoteProject(place)
+  // A project fills one pane at most.
+  const here = now?.local == null || others.includes(now.local.dirName) ? null : now.local
   const options = (list.chats ?? []).filter(c => c !== now && c.connected && !others.includes(remoteKey(c.id)))
   return (
     <section data-pane={index} style={{ gridArea: `p${index + 1}` }} aria-label={title}
@@ -875,6 +880,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
               {list.chats !== null && now?.connected !== true && <span className="nav-sub">Offline</span>}
             </div>
           </div>
+          {here !== null && <button type="button" className="btn-secondary remote-btn" title="This PC’s copy of the chat" onClick={() => onShowLocal({ sessionPk: here.pk, projectDir: here.dirName })}>Switch to: Local Session</button>}
           <div className="split-pane-buttons">
             {settings?.remoteChats === true && settings.remotePage === 'on' && <ClaudeBarButton className={`split-pane-btn${bar ? ' on' : ''}`} shown={bar} onToggle={() => setBar(b => !b)} />}
             <button type="button" className="split-pane-btn" title="Reload the page" aria-label="Reload the page" onClick={() => page.current?.reload()}>

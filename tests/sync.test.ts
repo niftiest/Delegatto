@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodePath } from '../src/main/manage/paths'
 import { realRunner, type Runner } from '../src/main/engine/github'
-import { syncOffer, type EnableProgress, type SyncIncoming } from '../src/shared/sync-types'
-import { pushProgressReader } from '../src/main/sync/git'
+import { syncOffer, transferLabel, type EnableProgress, type SyncIncoming, type SyncTransfer } from '../src/shared/sync-types'
+import { transferReader, type GitProgress } from '../src/main/sync/git'
 import { SyncService, type KeyStore, type SyncHub } from '../src/main/sync/service'
 import { deriveKey, keyCheck, newKdf, newRecoveryKey, SyncCodec, verifyKeyCheck, WrongKeyError } from '../src/main/sync/crypto'
 import { fingerprintOf, redactSecrets, scanText } from '../src/main/sync/secret-scan'
@@ -52,6 +52,7 @@ type Pc = {
   run: Runner
   titles: Map<string, string>
   incoming: SyncIncoming[][]
+  transfers: Array<SyncTransfer | null>
   keys: ReturnType<typeof memoryKeys>
 }
 
@@ -67,6 +68,7 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
   const stopped: string[] = []
   const titles = new Map<string, string>()
   const incoming: SyncIncoming[][] = []
+  const transfers: Array<SyncTransfer | null> = []
   const run = opts.run ?? realRunner
   const service = new SyncService({
     paths: tree.paths, run, hub, keys, dataDir, hostname: name,
@@ -82,9 +84,10 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
     trustFolder: () => {},
     onChange: () => {},
     onIncoming: list => { incoming.push(list) },
+    onTransfer: t => { transfers.push(t) },
     sleep: () => Promise.resolve()
   })
-  return { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, keys }
+  return { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, keys }
 }
 
 function userRow(cwd: string, sessionId: string, text: string): string {
@@ -546,12 +549,63 @@ describe('syncing between two PCs', () => {
     expect(seen.findIndex(p => p.phase === 'upload')).toBeGreaterThan(seen.findIndex(p => p.phase === 'pack'))
   })
 
-  it('reads git\'s push progress even when a line arrives in pieces', () => {
-    const got: number[] = []
-    const read = pushProgressReader(p => got.push(p))
+  it('reads how much git has moved and how fast, even when a line arrives in pieces', () => {
+    const got: GitProgress[] = []
+    const read = transferReader(p => got.push(p))
     read('Enumerating objects: 5, done.\nWriting objects:  4')
-    read('0% (2/5)\rWriting objects:  40% (2/5)\rWriting objects: 100% (5/5), 1.2 KiB | 1.2 MiB/s, done.\n')
-    expect(got).toEqual([40, 100])
+    read('0% (2/5)\rWriting objects:  40% (2/5)\rWriting objects: 100% (5/5), 1.5 KiB | 2.00 MiB/s, done.\n')
+    read('remote: Counting objects:  50% (1/2)\rReceiving objects:  83% (5/6), 24.00 MiB | 123.00 KiB/s\r')
+    read('Receiving objects:  83% (5/6), 25.00 MiB | 512 bytes/s\r')
+    expect(got).toEqual([
+      { percent: 40, bytes: 0, perSecond: null },
+      { percent: 100, bytes: 1536, perSecond: 2 * 2 ** 20 },
+      { percent: 83, bytes: 24 * 2 ** 20, perSecond: 123 * 1024 },
+      { percent: 83, bytes: 25 * 2 ** 20, perSecond: 512 }
+    ])
+  })
+
+  it('puts what is moving in one line', () => {
+    const t: SyncTransfer = { direction: 'download', name: 'HotspotProxy', index: 1, count: 2, percent: 75, bytes: 12.25 * 2 ** 20, perSecond: 123 * 1024 }
+    expect(transferLabel(t)).toBe('Syncing 1 of 2: HotspotProxy · ↓ 123 KB/s · 12.3 MB · 75%')
+    expect(transferLabel({ ...t, direction: 'upload', perSecond: 2.5 * 2 ** 20 })).toBe('Syncing 1 of 2: HotspotProxy · ↑ 2.5 MB/s · 12.3 MB · 75%')
+    expect(transferLabel({ ...t, percent: null, bytes: 0, perSecond: null })).toBe('Syncing 1 of 2: HotspotProxy · ↓ starting')
+    expect(transferLabel(t, true)).toBe('Syncing 1 of 2: HotspotProxy · ↓ waiting for GitHub · 12.3 MB · 75%')
+  })
+
+  it('says which project is moving, one at a time, both ways', async () => {
+    git(bare, 'config', 'uploadpack.allowFilter', 'true')
+    git(bare, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
+    const a = makePc('PC-A')
+    const made = await a.service.setupNew({ name: 'delegatto-sync', encrypted: true })
+    if (!made.ok) throw new Error(made.error)
+    const roots = ['Alpha', 'Beta'].map(n => a.tree.workDir(n))
+    const sids = roots.map(() => randomUUID())
+    roots.forEach((root, i) => a.tree.addSessionRaw(root, sids[i]!, userRow(root, sids[i]!, 'one'), assistantRow(root, sids[i]!, 'two')))
+    for (const root of roots) await ok(a.service.enableProject(root, NO_DECISIONS))
+    expect(a.transfers.find(t => t !== null)).toMatchObject({ direction: 'upload', name: 'Alpha', index: 1, count: 1 })
+    expect(a.transfers.some(t => t?.name === 'Alpha' && t.percent === 100)).toBe(true)
+    expect(a.transfers.at(-1)).toBeNull()
+
+    const b = makePc('PC-B')
+    await ok(b.service.setupExisting({ name: 'delegatto-sync', recoveryKey: made.recoveryKey! }))
+    const remote = (await b.service.status()).remoteProjects
+    for (const p of remote) {
+      b.transfers.length = 0
+      expect((await b.service.linkProject(p.projectId, b.tree.workDir(p.name))).ok).toBe(true)
+      expect(b.transfers.find(t => t !== null)).toMatchObject({ direction: 'download', name: p.name, index: 1, count: 1 })
+    }
+
+    roots.forEach((root, i) => appendFileSync(chatFile(a, root, sids[i]!), userRow(root, sids[i]!, 'three') + '\n'))
+    a.transfers.length = 0
+    await ok(a.service.syncNow())
+    expect(a.transfers.find(t => t !== null)).toMatchObject({ direction: 'upload', name: 'Alpha and Beta', index: 1, count: 1 })
+    b.transfers.length = 0
+    await ok(b.service.syncNow())
+    const down = b.transfers.filter(t => t?.direction === 'download').map(t => `${t!.index} of ${t!.count}`)
+    expect([...new Set(down)]).toEqual(['1 of 2', '2 of 2'])
+    expect(new Set(b.transfers.filter(t => t?.direction === 'download').map(t => t!.name))).toEqual(new Set(['Alpha', 'Beta']))
+    expect(b.service.currentTransfer()).toBeNull()
+    for (const [i, p] of ['Alpha', 'Beta'].entries()) expect(linesOf(chatFile(b, b.tree.workDir(p), sids[i]!))).toHaveLength(3)
   })
 
   it('points paths into Claude’s own folder for the project at this PC’s, whose name follows the project’s folder', async () => {

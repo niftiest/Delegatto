@@ -1,6 +1,7 @@
 import { DEFAULT_THEME, type AppTheme, type AppThemeScope } from '../shared/shell-types'
 import { validThemeId, isLocalTheme, type LocalTheme } from '../shared/themes'
-import { THEME_COLOR_VARS, parseColor, themeColorVars, toHex, type SurfaceSelectors, type ThemeBase, type ThemeColors } from '../shared/theme-colors'
+import type { PageLook } from '../shared/claude-page-fit'
+import { THEME_COLOR_VARS, isDark, parseColor, themeColorVars, toHex, type SurfaceSelectors, type ThemeBase, type ThemeColors } from '../shared/theme-colors'
 
 // The persisted source of truth is the `theme` / `themeScope` settings
 // (settings_kv). This localStorage copy only exists so the theme can be applied
@@ -104,6 +105,17 @@ export function themeBaseColors(): ThemeBase {
   const base: ThemeBase = { rail: read('rail'), s1: read('s1'), bg: read('bg'), accent: read('accent'), tx: read('tx'), txt: read('txt'), mu: read('mu'), dim: read('dim') }
   for (const [v, value] of saved) if (value !== '') root.style.setProperty(v, value)
   return base
+}
+
+/** The background chats have now, with your colours. Null for one that can't be read. */
+export function chatLook(c: ThemeChoice): PageLook | null {
+  // Terminal can cover the chat alone, which then has its own.
+  const theme = chatPaneTheme(c)
+  const probe = theme === undefined ? document.documentElement : document.body.appendChild(Object.assign(document.createElement('div'), { hidden: true }))
+  if (theme !== undefined) probe.dataset.theme = theme
+  const color = parseColor(getComputedStyle(probe).getPropertyValue('--bg'))
+  if (theme !== undefined) probe.remove()
+  return color === null ? null : { color: toHex(color), dark: isDark(color) }
 }
 
 function setColorsStyle(text: string): void {

@@ -14,7 +14,7 @@ import type { StreamedRow } from '../main/jsonl/stream'
 import { MANAGE_IPC, type ContentSearchEvent, type ManageApi } from '../shared/manage-types'
 import { UPDATE_IPC, type UpdateApi, type UpdateStatus } from '../shared/update-types'
 import { CLAUDE_SETTINGS_IPC, type AutoCleanResult, type ClaudeSettingsApi } from '../shared/claude-settings-types'
-import { SYNC_IPC, type EnableProgress, type SyncIncoming, type ScanProgress, type SyncApi, type SyncStatus } from '../shared/sync-types'
+import { SYNC_IPC, type EnableProgress, type SyncIncoming, type ScanProgress, type SyncApi, type SyncStatus, type SyncTransfer } from '../shared/sync-types'
 import type { LoginState } from '../shared/login-types'
 import type { AppSettings } from '../shared/shell-types'
 import type { ClaudeUpdateState } from '../shared/remote-chats'
@@ -266,6 +266,7 @@ const api: DelegattoApi & EngineApi = {
   remoteChats: () => ipcRenderer.invoke(ENGINE_IPC.remoteChats),
   projectDesigns: projectId => ipcRenderer.invoke(ENGINE_IPC.projectDesigns, projectId),
   designs: refresh => ipcRenderer.invoke(ENGINE_IPC.designs, refresh),
+  claudePageLook: look => ipcRenderer.invoke(ENGINE_IPC.claudePageLook, look),
   claudeDesignTidy: (id, on) => ipcRenderer.invoke(ENGINE_IPC.claudeDesignTidy, id, on),
   claudeWebSignOut: () => ipcRenderer.invoke(ENGINE_IPC.claudeWebSignOut),
   claudeUpdate: () => ipcRenderer.invoke(ENGINE_IPC.claudeUpdate),
@@ -431,6 +432,12 @@ const sync: SyncApi = {
     return () => { ipcRenderer.off(SYNC_IPC.scanProgress, listener) }
   },
   syncEnableProject: (dir, decisions) => ipcRenderer.invoke(SYNC_IPC.enableProject, dir, decisions),
+  syncTransfer: () => ipcRenderer.invoke(SYNC_IPC.transferNow),
+  onSyncTransfer: cb => {
+    const listener = (_e: IpcRendererEvent, t: SyncTransfer | null) => cb(t)
+    ipcRenderer.on(SYNC_IPC.transfer, listener)
+    return () => { ipcRenderer.off(SYNC_IPC.transfer, listener) }
+  },
   syncIncoming: () => ipcRenderer.invoke(SYNC_IPC.incomingNow),
   onSyncIncoming: cb => {
     const listener = (_e: IpcRendererEvent, list: SyncIncoming[]) => cb(list)

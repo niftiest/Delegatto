@@ -47,7 +47,7 @@ export function InUseBar({ sessionPk, use, paused, onMoved }: {
         {failed !== null && <span className="composer-lock-error"> {failed.error}{failed.behind && ' Continuing without them splits the chat in two.'}</span>}
       </span>
       <span className="composer-lock-actions">
-        <button type="button" className="btn-secondary" onClick={use.open}>Open remote</button>
+        <button type="button" className="btn-secondary" onClick={use.open}>Switch to: Remote Session</button>
         {step === 'waiting' && <button type="button" className="btn-secondary" onClick={() => setStep(null)}>Cancel</button>}
         {step === null && (paused === undefined
           ? <button type="button" className="btn-secondary" onClick={onMoved}>Continue here anyway</button>

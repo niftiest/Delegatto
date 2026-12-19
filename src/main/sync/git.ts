@@ -29,14 +29,14 @@ export class SyncGit {
     private readonly credentialArgs: string[]
   ) {}
 
-  private async git(args: string[], opts: { network?: boolean; cwd?: string; allowFail?: boolean; onStderr?: (text: string) => void } = {}): Promise<RunResult> {
+  private async git(args: string[], opts: { network?: boolean; cwd?: string; allowFail?: boolean; onStderr?: (text: string) => void; input?: string } = {}): Promise<RunResult> {
     const result = await this.run('git', [
       ...this.credentialArgs,
       '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '-c', 'core.hooksPath=NUL',
       '-c', 'user.name=Delegatto Sync', '-c', 'user.email=sync@delegatto.invalid',
       '-c', 'gc.auto=0', '-c', 'commit.gpgsign=false',
       ...args
-    ], { cwd: opts.cwd ?? this.dir, timeoutMs: opts.network === true ? NETWORK_TIMEOUT_MS : QUICK_TIMEOUT_MS, onStderr: opts.onStderr })
+    ], { cwd: opts.cwd ?? this.dir, timeoutMs: opts.network === true ? NETWORK_TIMEOUT_MS : QUICK_TIMEOUT_MS, onStderr: opts.onStderr, input: opts.input })
     if (result.code !== 0 && opts.allowFail !== true) {
       throw new GitError(cleanOutput(result.stderr) || `git ${args[0]} failed.`, result)
     }
@@ -106,8 +106,9 @@ export class SyncGit {
 
   /** Makes the local copy exactly what's on GitHub. Nothing of value lives only here.
    *  `onIncoming` hears which files are about to change, and which PC changed them last, before
-   *  their contents download: the fetch only brings what changed, the reset brings the bytes. */
-  async pull(onIncoming?: (paths: string[], lastBy: string | null) => void): Promise<string | null> {
+   *  their contents download: the fetch only brings what changed. `contents` then brings the bytes,
+   *  with progress; the reset would download anything still missing, but says nothing meanwhile. */
+  async pull(onIncoming?: (paths: string[], lastBy: string | null) => void, contents?: () => Promise<void>): Promise<string | null> {
     const main = await this.remoteMain()
     if (main === null) return null
     await this.fetch(['origin', '+refs/heads/main:refs/remotes/origin/main'])
@@ -119,9 +120,44 @@ export class SyncGit {
         onIncoming(paths, subject.code === 0 ? subject.stdout.trim() : null)
       }
     }
+    await contents?.()
     await this.git(['reset', '-q', '--hard', 'origin/main'], { network: true })
     await this.git(['clean', '-fdq'])
     return main
+  }
+
+  /** Downloads what these projects have on GitHub and this PC doesn't, one project at a time, so
+   *  one that's done stays done if the next fails. `without` is as for setProjects. */
+  async fetchContents(projectIds: string[], without: string[],
+    onProgress: (projectId: string, index: number, count: number, p: GitProgress | null) => void): Promise<void> {
+    const listed = await this.git(['rev-list', '--objects', '--missing=print', '--no-walk', 'origin/main'], { allowFail: true })
+    if (listed.code !== 0) return
+    const missing = new Set(listed.stdout.split('\n').filter(l => l.startsWith('?')).map(l => l.slice(1).trim()))
+    if (missing.size === 0) return
+    const tree = await this.git(['ls-tree', '-r', '-z', 'origin/main', '--', 'data/'])
+    const wanted = new Map<string, Set<string>>()
+    for (const entry of tree.stdout.split('\0')) {
+      const [info, path] = entry.split('\t')
+      const sha = info?.split(' ')[2]
+      const id = path?.split('/')[1]
+      if (sha === undefined || path === undefined || id === undefined) continue
+      if (!missing.has(sha) || !projectIds.includes(id) || without.some(w => path.startsWith(`${w}/`))) continue
+      wanted.set(id, (wanted.get(id) ?? new Set()).add(sha))
+    }
+    let index = 0
+    for (const [id, shas] of wanted) {
+      index++
+      onProgress(id, index, wanted.size, null)
+      // Asked for by name, as git does itself when a checkout needs a file it doesn't have.
+      const got = await this.git(['-c', 'fetch.negotiationAlgorithm=noop', 'fetch', '--progress', '--no-tags', '--no-write-fetch-head',
+        '--filter=blob:none', '--stdin', 'origin'], {
+        network: true, allowFail: true, input: [...shas].join('\n') + '\n', onStderr: transferReader(p => onProgress(id, index, wanted.size, p))
+      })
+      if (got.code === 0) continue
+      // A git too old for these options: the checkout downloads them without progress.
+      if (got.code === 129) return
+      throw new GitError(cleanOutput(got.stderr.split(/[\r\n]+/).filter(l => /^(fatal|error):/.test(l)).join('\n')) || 'git fetch failed.', got)
+    }
   }
 
   /** `without`: folders inside those projects to leave on GitHub. Their contents aren't downloaded,
@@ -148,13 +184,13 @@ export class SyncGit {
   }
 
   /** Commits and pushes. False when another PC got there first; nothing is lost, the caller redoes it.
-   *  `onPercent` gets how much of the upload git has sent so far. */
-  async commitAndPush(message: string, onPercent?: (percent: number) => void): Promise<boolean> {
+   *  `onProgress` gets how much of the upload git has sent so far. */
+  async commitAndPush(message: string, onProgress?: (p: GitProgress) => void): Promise<boolean> {
     await this.git(['add', '-A', '--sparse'])
     await this.git(['commit', '-q', '-m', message])
-    const pushed = onPercent === undefined
+    const pushed = onProgress === undefined
       ? await this.git(['push', '-q', 'origin', 'HEAD:refs/heads/main'], { network: true, allowFail: true })
-      : await this.git(['push', '--progress', 'origin', 'HEAD:refs/heads/main'], { network: true, allowFail: true, onStderr: pushProgressReader(onPercent) })
+      : await this.git(['push', '--progress', 'origin', 'HEAD:refs/heads/main'], { network: true, allowFail: true, onStderr: transferReader(onProgress) })
     if (pushed.code === 0) return true
     const text = pushed.stderr
     if (/non-fast-forward|fetch first|rejected|cannot lock ref/i.test(text)) return false
@@ -195,20 +231,31 @@ export class SyncGit {
   }
 }
 
-/** Turns git's push progress into one percent for the whole upload. Git prints
- *  "Writing objects:  42% (21/50)" lines; the chunks can split a line anywhere. */
-export function pushProgressReader(onPercent: (percent: number) => void): (text: string) => void {
+/** How far one upload or download has got. `bytes` counts what has moved so far; git doesn't say
+ *  how many there will be, so the percent counts files. */
+export type GitProgress = { percent: number; bytes: number; perSecond: number | null }
+
+const UNIT: Record<string, number> = { bytes: 1, KiB: 2 ** 10, MiB: 2 ** 20, GiB: 2 ** 30 }
+
+/** Reads git's progress lines, such as "Receiving objects:  83% (5/6), 24.01 MiB | 1.20 MiB/s".
+ *  The chunks can split a line anywhere. */
+export function transferReader(onProgress: (p: GitProgress) => void): (text: string) => void {
   let buffer = ''
-  let last = -1
+  let last = ''
   return text => {
     buffer += text
     const parts = buffer.split(/[\r\n]/)
     buffer = parts.pop() ?? ''
     for (const line of parts) {
-      const m = /Writing objects:\s+(\d+)%/.exec(line)
+      const m = /^(?:Writing|Receiving|Unpacking) objects:\s+(\d+)%[^,]*(?:, ([\d.]+) (bytes|[KMG]iB)(?: \| ([\d.]+) (bytes|[KMG]iB)\/s)?)?/.exec(line)
       if (m === null) continue
-      const percent = Math.min(100, Number(m[1]))
-      if (percent !== last) { last = percent; onPercent(percent) }
+      const p: GitProgress = {
+        percent: Math.min(100, Number(m[1])),
+        bytes: m[2] === undefined ? 0 : Math.round(Number(m[2]) * UNIT[m[3]!]!),
+        perSecond: m[4] === undefined ? null : Math.round(Number(m[4]) * UNIT[m[5]!]!)
+      }
+      const key = `${p.percent} ${p.bytes} ${p.perSecond}`
+      if (key !== last) { last = key; onProgress(p) }
     }
   }
 }

@@ -221,7 +221,7 @@ function DesignPane({ page, away, style, fit, onFit, onBuild, onPopOut, onCollap
       </header>
       {signedIn && fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
-          <span>Let Delegatto fit claude.ai's pages in? It hides claude.ai's bar here and in Remote Sessions, and a design's own tools, with a button to bring them back. For Remote Sessions it also hides the sidebar, and checks for the sign-in notice. Change it any time in Settings &gt; Experimental.</span>
+          <span>Let Delegatto fit claude.ai's pages in? It hides claude.ai's bar here and in Remote Sessions, and a design's own tools, with a button to bring them back, and gives them your theme's background. For Remote Sessions it also hides the sidebar, and checks for the sign-in notice. Change it any time in Settings &gt; Experimental.</span>
           <button type="button" className="btn-secondary remote-btn" onClick={() => onFit('off')}>Keep it as it is</button>
           <button type="button" className="btn-primary remote-btn" onClick={() => onFit('on')}>Allow</button>
         </div>

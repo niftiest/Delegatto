@@ -6,7 +6,8 @@ import { modelOption, useClaudeModels } from './useClaudeModels'
 import type { FolderTrust } from '../../shared/shell-run-types'
 import type { GithubRepoOption, GithubStatus } from '../../shared/github-types'
 import type { RemoteProject, SyncStatus } from '../../shared/sync-types'
-import { ProgressBar, SyncKeyEntry, setupLabel } from './SyncSettings'
+import { SyncKeyEntry, setupLabel } from './SyncSettings'
+import { ProgressBar, SyncTransferBar, useSyncTransfer } from './SyncTransferBar'
 import type { EnableProgress } from '../../shared/sync-types'
 
 /** Modal for starting a brand-new chat (Plan 2 Task 8): a working directory
@@ -96,6 +97,7 @@ export function NewChatDialog({ defaults, onCancel, onCreate, onOpenProject, con
   const [preparing, setPreparing] = useState(false)
   // Setting up a synced project here: cloning it, then bringing in its chats.
   const [setup, setSetup] = useState<EnableProgress | null>(null)
+  const moving = useSyncTransfer()
   // The repo + folder already cloned or pulled, so a second Create (after a prompt) doesn't repeat it.
   const [prepared, setPrepared] = useState<string | null>(null)
   const [repoWarning, setRepoWarning] = useState<string | null>(null)
@@ -336,8 +338,10 @@ export function NewChatDialog({ defaults, onCancel, onCreate, onOpenProject, con
         {error !== null && <div className="modal-error">{error}</div>}
         {preparing && picked?.sync != null && (
           <div className="field" role="status">
-            <p className="field-note">{setupLabel(setup, picked.repo)}</p>
-            <ProgressBar fraction={setup !== null && setup.phase === 'pack' && setup.total > 0 ? setup.done / setup.total : null} />
+            {setup?.phase === 'download' && moving !== null ? <SyncTransferBar now={moving} /> : <>
+              <p className="field-note">{setupLabel(setup, picked.repo)}</p>
+              <ProgressBar fraction={setup !== null && setup.phase === 'pack' && setup.total > 0 ? setup.done / setup.total : null} />
+            </>}
           </div>
         )}
         {linked?.warnings.map(w => <div key={w} className="sync-warn-text" role="alert">{w}</div>)}

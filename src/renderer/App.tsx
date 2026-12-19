@@ -17,7 +17,7 @@ import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
-import { remotesInProjects, remoteUseOf } from './remote-list'
+import { remoteBeside, remotesInProjects, remoteUseOf } from './remote-list'
 import { remoteChatUrl, type RemoteChat } from '../shared/remote-chats'
 import { SplitLauncher } from './components/SplitLauncher'
 import { DesignPanes, DesignStrip, popOutDesign, useDesignPages } from './components/DesignPane'
@@ -796,6 +796,7 @@ export function App() {
     else void openProject(p).then(focusComposer)
   }
   const openUse = session === null ? null : remoteUseOf(remoteList.chats, session.id)
+  const beside = session === null || project === null ? null : remoteBeside(remoteList.chats, session.id, project.dirName)
   const chatOpen = session !== null && project !== null && !elsewhere
   const designHidden = !chatOpen || manageOpen
 
@@ -899,10 +900,10 @@ export function App() {
             tools={!away && opened.id !== '' && <SplitLauncher first={{ remoteId: opened.id, title: (now ?? opened).title }} channels={channels} settings={settings} />}
             copy={gone ? opened.local : null} here={gone ? null : now?.local ?? null}
             fit={settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
-            onOpenCopy={c => { remotePages.close(opened.id); void openSearchResult(c.pk, c.dirName).then(focusComposer) }} onClose={() => { setRemoteChat(null); remotePages.close(opened.id) }} />
+            onOpenCopy={c => { if (gone) remotePages.close(opened.id); void openSearchResult(c.pk, c.dirName).then(focusComposer) }} onClose={() => { setRemoteChat(null); remotePages.close(opened.id) }} />
         })}
         {elsewhere ? null : chatOpen
-          ? <ChatPane ref={paneRef} remoteUse={openUse === null ? null : { chat: openUse, open: () => openRemote(openUse), refresh: remoteList.refresh }} session={session} project={project} sessions={sessions}
+          ? <ChatPane ref={paneRef} remoteUse={openUse === null ? null : { chat: openUse, open: () => openRemote(openUse), refresh: remoteList.refresh }} onSwitchToRemote={beside === null ? null : () => openRemote(beside)} session={session} project={project} sessions={sessions}
               data={data} rail={rail} sync={paneSync} railSlot={railSlot} hidden={manageOpen}
               variant="main" focused={true} onFocus={() => {}}
               onOpenSession={(pk, dir) => void openSearchResult(pk, dir)}

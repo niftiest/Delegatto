@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
+import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, tintScript } from '../../src/shared/claude-page-fit'
 
 // Claude.ai runs these, so here they run as text too.
 const run = (script: string): unknown => (0, eval)(script)
@@ -23,6 +23,37 @@ describe("claude.ai's sign-in notice", () => {
     document.body.innerHTML = `<main><article>It said "Sign in again to verify this device". ${'More talk. '.repeat(60)}</article><footer><button>Sign in</button></footer></main>`
     expect(run(NOTICE_SHOWN)).toBe(false)
     expect(run(PRESS_NOTICE)).toBe(false)
+  })
+})
+
+describe("the background of claude.ai's pages", () => {
+  const root = document.documentElement
+  const surface = (): string => /--cds-surface-1: ?([^ ;]+)/.exec(document.adoptedStyleSheets.flatMap(s => [...s.cssRules].map(r => r.cssText)).join(' '))?.[1] ?? ''
+  afterEach(() => { run(tintScript(null)); root.removeAttribute('style') })
+
+  it("is the chat's, and goes back to claude.ai's own", () => {
+    root.style.colorScheme = 'dark'
+    run(tintScript({ color: '#1b241f', dark: true }))
+    expect(surface()).toBe('#1b241f')
+    run(tintScript({ color: '#1f2630', dark: true }))
+    expect(surface()).toBe('#1f2630')
+    run(tintScript(null))
+    expect(surface()).toBe('')
+  })
+
+  it('is left alone while the page is light and the theme dark, whose text would not show', async () => {
+    root.style.colorScheme = 'light'
+    run(tintScript({ color: '#1b241f', dark: true }))
+    expect(surface()).toBe('')
+    root.style.colorScheme = 'dark'
+    await vi.waitFor(() => expect(surface()).toBe('#1b241f'))
+    root.style.colorScheme = 'light'
+    await vi.waitFor(() => expect(surface()).toBe(''))
+  })
+
+  it('only takes a plain color', () => {
+    expect(isPageLook({ color: '#1b241f', dark: true })).toBe(true)
+    for (const bad of [null, {}, { color: 'red;x', dark: true }, { color: '#1b241f', dark: 'yes' }]) expect(isPageLook(bad)).toBe(false)
   })
 })
 

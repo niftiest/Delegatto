@@ -212,7 +212,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <Toggle label="Remote Sessions" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto doesn't read what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
               {(settings.remoteChats || settings.designs) && (
-                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. Also tells you when claude.ai wants you to sign in again. To do that it checks a remote session's page for that one notice. Off, Delegatto doesn't touch or look at the page."
+                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. Its pages also get your theme's background. Also tells you when claude.ai wants you to sign in again. To do that it checks a remote session's page for that one notice. Off, Delegatto doesn't touch or look at the page."
                   value={settings.remotePage === 'on'} on={v => patch({ remotePage: v ? 'on' : 'off' })} />
               )}
               {settings.remoteChats && <RemoteChatsSettings />}

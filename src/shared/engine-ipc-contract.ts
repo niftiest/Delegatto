@@ -12,6 +12,7 @@ import type { SessionSummary } from './types'
 import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
 import type { ClaudeUpdateState, RemoteChat } from './remote-chats'
 import type { Design } from './designs'
+import type { PageLook } from './claude-page-fit'
 import type { Elicitation, ElicitationAnswer, LiveEvent, PermissionRequest, PermissionDecision, EngineSnapshot, ExternalLock, RemoteSession, ActiveChat, TurnInfo, BackgroundTask } from './engine-types'
 export type { EngineSnapshot, ExternalLock, RemoteSession, ActiveChat } from './engine-types'
 // Type-only import: StreamedRow's home module reads real files (node:fs), but
@@ -148,6 +149,7 @@ export const ENGINE_IPC = {
   projectDesigns: 'engine:projectDesigns',
   claudeWebSignOut: 'engine:claudeWebSignOut',
   claudeDesignTidy: 'engine:claudeDesignTidy',
+  claudePageLook: 'engine:claudePageLook',
   /** invoke: `claude update`. */
   claudeUpdate: 'engine:claudeUpdate',
   /** main→renderer push: how far `claude update` is. */
@@ -272,6 +274,8 @@ export type EngineApi = {
   claudeWebSignOut(): Promise<void>
   /** Hides the designer's own tools in a design's page, by its webContents id, or gives them back. */
   claudeDesignTidy(id: number, on: boolean): Promise<void>
+  /** The chat's background, for claude.ai's pages to have too. Null leaves them as they are. */
+  claudePageLook(look: PageLook | null): Promise<void>
   /** Updates Claude Code itself, and says what it said. May take minutes. */
   claudeUpdate(): Promise<PanelResult<string>>
   /** Also for an update started at launch. */

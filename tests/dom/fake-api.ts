@@ -58,6 +58,8 @@ const DEFAULTS: { [K in Name]?: () => FullApi[K] extends (...args: never[]) => i
   resumeRoom: () => undefined,
   searchRooms: () => [],
   syncIncoming: () => [],
+  syncTransfer: () => null,
+  claudePageLook: () => undefined,
   syncStatus: () => SYNC_OFF,
   syncChatInfo: () => ({ synced: false, elsewhere: null, conflict: null, pendingSecrets: 0, codeNote: null }),
   getProjectSettings: () => ({}),

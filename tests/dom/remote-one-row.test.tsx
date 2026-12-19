@@ -22,7 +22,7 @@ async function openApp(): Promise<void> {
   fake.override({
     getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, remoteChats: true, remotePage: 'off' }),
     listChannels: () => Promise.resolve([plant, shop]),
-    listSessions: () => Promise.resolve([session(11, 'Water schedule')]),
+    listSessions: id => Promise.resolve([id === 1 ? session(11, 'Water schedule') : session(22, 'Invoices')]),
     retentionStatus: () => Promise.resolve({ claudeDays: 30, overrides: [] } as never),
     githubStatus: () => Promise.resolve({ state: 'signed-out' } as never),
     getProjectSettings: () => Promise.resolve({} as never),
@@ -42,7 +42,7 @@ const bar = (): HTMLElement | null => screen.queryByRole('status', { name: 'In u
 const page = (): Element | null => document.querySelector('.remote-view:not(.away) webview')
 const openCopy = async (): Promise<void> => {
   fireEvent.click(row('PlantPal')); await flush()
-  fireEvent.click(screen.getByRole('button', { name: 'This PC’s copy' })); await flush()
+  fireEvent.click(screen.getByRole('button', { name: 'Switch to: Local Session' })); await flush()
 }
 
 describe('a project in use over Remote Control, with a copy here', () => {
@@ -79,8 +79,37 @@ describe('a project in use over Remote Control, with a copy here', () => {
     expect(bar()!.textContent).toContain('In use on OFFICE. Syncing to this PC is paused.')
     expect(bar()!.textContent).toContain('OFFICE has 2 changed files that aren’t on GitHub.')
     expect(document.querySelector<HTMLTextAreaElement>('.composer-input')!.disabled || document.querySelector<HTMLTextAreaElement>('.composer-input')!.readOnly).toBe(true)
-    fireEvent.click(within(bar()!).getByRole('button', { name: 'Open remote' })); await flush()
+    fireEvent.click(within(bar()!).getByRole('button', { name: 'Switch to: Remote Session' })); await flush()
     expect(page()).toBeTruthy()
+  })
+
+  it('switches back and forth from the header, keeping the remote page loaded', async () => {
+    await openApp()
+    await openCopy()
+    const loaded = document.querySelector('.remote-view webview')
+    expect(loaded).toBeTruthy()
+    const toRemote = (): HTMLElement => screen.getAllByRole('button', { name: 'Switch to: Remote Session' }).find(b => b.closest('.in-use') === null)!
+    fireEvent.click(toRemote()); await flush()
+    expect(page()).toBe(loaded)
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to: Local Session' })); await flush()
+    expect(page()).toBeNull()
+    expect(toRemote()).toBeTruthy()
+  })
+
+  it('still leads back from another chat of the project, and once the chat moved here', async () => {
+    list = [{ ...list[0]!, movedHere: true, local: { pk: 99, dirName: plant.dirName } }]; info = INFO
+    await openApp()
+    fireEvent.click(row('PlantPal')); await flush()
+    expect(bar()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to: Remote Session' })); await flush()
+    expect(page()!.getAttribute('src')).toBe('https://claude.ai/code/session_A')
+  })
+
+  it('offers no switch in a project that is only here', async () => {
+    await openApp()
+    fireEvent.click(row('Shop')); await flush(5)
+    expect(document.querySelector('.chead h1')!.textContent).toBe('Shop')
+    expect(screen.queryByRole('button', { name: /Switch to:/ })).toBeNull()
   })
 
   it('moves here once Claude has finished there', async () => {

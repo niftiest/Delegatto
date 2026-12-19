@@ -10,6 +10,7 @@ import { composeStore, nextHeld, shellCommandOf } from '../compose-store'
 import { filterHistory, stepHistory } from '../prompt-history'
 import type { ExternalLock } from '../../shared/engine-types'
 import type { SyncIncoming } from '../../shared/sync-types'
+import { SyncTransferBar, useSyncTransfer } from './SyncTransferBar'
 import { HIJACK_WORKING_TEXT, hijackBlock } from '../../shared/hijack'
 import type { ClaudeAgent, ClaudeCommand, CommandSource } from '../../shared/claude-info-types'
 import { CompletionMenu, useClaudeInfo, useProjectFiles, type MenuItem } from './ComposerMenu'
@@ -201,6 +202,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   const [hijacking, setHijacking] = useState(false)
   const [hijackError, setHijackError] = useState<string | null>(null)
   const hijackState = lock === null ? null : hijackBlock(lock)
+  const moving = useSyncTransfer()
   const blocked = lock !== null || syncing !== null || inUse !== null
   useEffect(() => { if (hijackState !== null) setHijackConfirm(false) }, [hijackState])
   useEffect(() => { if (lock === null) { setHijackConfirm(false); setHijackError(null) } }, [lock])
@@ -814,10 +816,10 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
               ? `Getting new messages from ${syncing.from}…`
               : `Adding ${syncing.total} new message${syncing.total === 1 ? '' : 's'} from ${syncing.from}: ${syncing.done} of ${syncing.total}`}
               {' '}You can type again once they’re in.</span>
-            <span className={`sync-progress${syncing.phase === 'download' || syncing.total === 0 ? ' busy' : ''}`} role="progressbar" aria-label="Syncing this chat"
+            {syncing.phase === 'download' && moving?.transfer.direction === 'download' ? <SyncTransferBar now={moving} /> : <span className={`sync-progress${syncing.phase === 'download' || syncing.total === 0 ? ' busy' : ''}`} role="progressbar" aria-label="Syncing this chat"
               aria-valuemin={0} aria-valuemax={100} aria-valuenow={syncing.total > 0 ? Math.round(syncing.done / syncing.total * 100) : undefined}>
               <i style={syncing.phase === 'write' && syncing.total > 0 ? { width: `${Math.round(syncing.done / syncing.total * 100)}%` } : undefined} />
-            </span>
+            </span>}
           </span>
         </div>
       )}

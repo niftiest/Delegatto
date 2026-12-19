@@ -49,6 +49,13 @@ export function remotesInProjects(chats: RemoteChat[], channels: ChannelRow[]): 
 export const remoteUseOf = (chats: RemoteChat[] | null, sessionPk: number): RemoteChat | null =>
   chats?.find(c => c.connected && c.movedHere !== true && c.local?.pk === sessionPk) ?? null
 
+/** The session to switch to from a chat here: its own, or else the newest in its project. One
+ *  moved to this PC still counts, as its page is there until it goes offline. */
+export const remoteBeside = (chats: RemoteChat[] | null, sessionPk: number, projectDir: string): RemoteChat | null => {
+  const mine = chats?.filter(c => c.connected && c.local?.dirName === projectDir) ?? []
+  return mine.find(c => c.local?.pk === sessionPk) ?? mine[0] ?? null
+}
+
 /** Where each goes: favorites, its group, Hidden, or Remote Sessions, which has only those online.
  *  `looked` is false until the first answer, when nobody knows what's offline. */
 export function arrangeRemotes(list: { chats: RemoteChat[] | null; metas: RemoteMeta[] }, groups: ChannelGroup[], looked: boolean): RemotesArranged {

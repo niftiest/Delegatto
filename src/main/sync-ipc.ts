@@ -147,6 +147,7 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
       if (!current.includes(folder)) updateSettings(db, { trustedFolders: [...current, folder] })
     },
     onIncoming: list => send(SYNC_IPC.incoming, list),
+    onTransfer: t => send(SYNC_IPC.transfer, t),
     onChange: () => {
       // Coalesced: the status walks the project folders.
       if (pushTimer !== null) return
@@ -209,6 +210,7 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     [SYNC_IPC.recoveryKey]: () => service.recoveryKey(),
     [SYNC_IPC.turnOn]: (_e, key: string | null) => service.turnOn(typeof key === 'string' ? key : null),
     [SYNC_IPC.incomingNow]: () => service.incomingChats(),
+    [SYNC_IPC.transferNow]: () => service.currentTransfer(),
     [SYNC_IPC.replaceRecoveryKey]: () => service.replaceRecoveryKey(),
     [SYNC_IPC.disconnect]: () => service.disconnect()
   }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { ago } from './SyncChat'
+import { ProgressBar, SyncTransferBar, useSyncTransfer } from './SyncTransferBar'
 import type {
   EnableProgress, FindingDecisions, ProjectScan, SecretFinding, SyncProjectRow, SyncStatus
 } from '../../shared/sync-types'
@@ -21,6 +22,8 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
   const [review, setReview] = useState<{ row: SyncProjectRow; scan: ProjectScan } | null>(null)
   const [pending, setPending] = useState<SyncProjectRow | null>(null)
   const [turnedOff, setTurnedOff] = useState<SyncProjectRow[]>([])
+  const moving = useSyncTransfer()
+  const [syncedNow, setSyncedNow] = useState<string | null>(null)
 
   useEffect(() => {
     void api.syncStatus().then(s => {
@@ -41,6 +44,18 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
   // Ones turned off during this visit stay listed, so a slip can be undone.
   const justOff = turnedOff.filter(p => !synced.some(s => s.workingDir === p.workingDir))
 
+  async function syncNow(): Promise<void> {
+    setSyncedNow(null)
+    let moved = false
+    const off = api.onSyncTransfer(t => { if (t !== null) moved = true })
+    const r = await api.syncNow().finally(off)
+    report(r)
+    if (!r.ok) return
+    const names = synced.map(p => p.name).join(', ')
+    setSyncedNow(synced.length === 0 ? 'No projects sync on this PC yet.'
+      : `${moved ? 'Synced' : 'Checked'} ${synced.length} project${synced.length === 1 ? '' : 's'}${moved ? '' : ', nothing new'}: ${names}.`)
+  }
+
   async function optIn(row: SyncProjectRow): Promise<void> {
     setMessage(null)
     setScanning(row.workingDir)
@@ -55,9 +70,9 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
 
   return (
     <>
-      <p className="settings-note">
+      {moving !== null ? <SyncTransferBar now={moving} /> : <p className="settings-note">
         {status.busy ? `${status.activity ?? 'Working'}…` : status.lastSyncAt === null ? 'Project sync is on.' : `Project sync is on. Last synced ${ago(status.lastSyncAt)}.`}
-      </p>
+      </p>}
       {status.lastError !== null && <div className="modal-error">{status.lastError}</div>}
       {message !== null && <div className="modal-error">{message}</div>}
       <p className="settings-note">To sync a project, right-click it in the project list and choose <strong>Sync across PCs</strong>. To bring a synced project to this PC, start a New chat and pick it from your GitHub projects: synced ones are marked ⟳.</p>
@@ -75,12 +90,13 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
       )}
 
       <h3 className="settings-sub">Synced projects ({synced.length})</h3>
+      {synced.length > 0 && <p className="settings-note">Every project that syncs on this PC is listed here. The others stay on this PC only.</p>}
       {synced.length === 0 && justOff.length === 0 && <p className="settings-note">None yet.</p>}
       {synced.map(p => (
         <div key={p.workingDir} className={p.pendingFindings.length > 0 ? 'sync-row warn' : 'sync-row'}>
           <div>
             <strong>{p.name}</strong>
-            <div className="settings-note">{p.workingDir}</div>
+            <div className="settings-note">Folder on this PC: {p.workingDir}</div>
             <div className="settings-note">{p.chats} chat{p.chats === 1 ? '' : 's'}, {size(p.sizeBytes)}{p.excludedChats > 0 ? `, ${p.excludedChats} left out` : ''}{p.lastSyncAt !== null ? ` · synced ${ago(p.lastSyncAt)}` : ''}</div>
             {p.pendingFindings.length > 0 && <div className="sync-warn-text">{p.pendingFindings.length} likely secret{p.pendingFindings.length === 1 ? '' : 's'} found. Those chats aren’t uploading until you choose.</div>}
             {p.warnings.map(w => <div key={w} className="sync-warn-text">{w}</div>)}
@@ -133,9 +149,10 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
           <input type="checkbox" checked={status.auto} onChange={e => { void api.syncSetAuto(e.target.checked) }} />
         </label>
         <div className="sync-actions">
-          <button type="button" className="btn-secondary" disabled={status.busy} onClick={() => void api.syncNow().then(report)}>Sync now</button>
+          <button type="button" className="btn-secondary" disabled={status.busy} title={status.busy ? 'A sync is running now. You can press this again once it’s done.' : undefined} onClick={() => void syncNow()}>{status.busy ? 'Already syncing…' : 'Sync now'}</button>
+          {syncedNow !== null && !status.busy && <span className="settings-note" role="status">{syncedNow}</span>}
         </div>
-        <p className="settings-note">Sync repo: {status.repo}{status.repoSizeBytes !== null ? `, ${size(status.repoSizeBytes)} on GitHub` : ''}.</p>
+        <p className="settings-note">All your synced projects are kept in one private GitHub repo: {status.repo}{status.repoSizeBytes !== null ? ` (${size(status.repoSizeBytes)})` : ''}.</p>
         {status.repoSizeBytes !== null && status.repoSizeBytes > 2 ** 30 && (
           <p className="settings-note">GitHub suggests keeping repos under 1 GB. “Start fresh” removes old versions, and syncing fewer projects helps too.</p>
         )}
@@ -337,6 +354,7 @@ export function StartProjectSync({ workingDir, name, encrypted, onClose }: {
   const [error, setError] = useState<string | null>(null)
   const [checked, setChecked] = useState<{ done: number; total: number } | null>(null)
   const [progress, setProgress] = useState<EnableProgress | null>(null)
+  const moving = useSyncTransfer()
   useEffect(() => {
     const mine = (dir: string): boolean => samePath(dir, workingDir)
     const offScan = api.onSyncScanProgress(p => { if (mine(p.workingDir)) setChecked({ done: p.done, total: p.total }) })
@@ -380,8 +398,10 @@ export function StartProjectSync({ workingDir, name, encrypted, onClose }: {
         <h2 className="modal-title">Sync {name}?</h2>
         {error !== null && <div className="modal-error">{error}</div>}
         {error === null && starting && <>
-          <p className="settings-note">{progressLabel(progress)}</p>
-          <ProgressBar fraction={progress === null || progress.total === 0 ? null : progress.done / progress.total} />
+          {moving !== null ? <SyncTransferBar now={moving} /> : <>
+            <p className="settings-note">{progressLabel(progress)}</p>
+            <ProgressBar fraction={progress === null || progress.total === 0 ? null : progress.done / progress.total} />
+          </>}
           <p className="settings-note">This keeps going if you close this.</p>
         </>}
         {error === null && !starting && <>
@@ -416,15 +436,6 @@ export function setupLabel(p: EnableProgress | null, repo: string | null): strin
   return 'Finishing up…'
 }
 
-/** A fraction from 0 to 1, or null when there's no way to tell how far along it is. */
-export function ProgressBar({ fraction }: { fraction: number | null }) {
-  return (
-    <div className={`sync-progress${fraction === null ? ' busy' : ''}`} role="progressbar"
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}>
-      <i style={fraction === null ? undefined : { width: `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%` }} />
-    </div>
-  )
-}
 
 function ReviewDialog({ title, intro, findings, images, encrypted, actionLabel, onCancel, onDone }: {
   title: string

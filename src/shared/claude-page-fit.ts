@@ -26,6 +26,40 @@ export function isDesignFrame(url: string): boolean {
   try { const u = new URL(url); return u.protocol === 'https:' && u.hostname.endsWith('.claudeusercontent.com') } catch { return false }
 }
 
+/** The chat's background here, and whether the theme is a dark one. */
+export interface PageLook { color: string; dark: boolean }
+export function isPageLook(x: unknown): x is PageLook {
+  const l = x as PageLook | null
+  return typeof l === 'object' && l !== null && typeof l.color === 'string' && /^#[0-9a-f]{6}$/.test(l.color) && typeof l.dark === 'boolean'
+}
+
+/** Runs in claude.ai's page, and in the designer's frame. Gives its background the chat's color, by the
+ *  variables both draw it from, so a design's own colors stay. Only while the page is as light or
+ *  dark as the theme, or its text wouldn't show. If claude.ai renames them, it keeps its own. */
+export const tintScript = (look: PageLook | null): string => `(() => {
+  if (window.__delegattoTint) window.__delegattoTint()
+  const look = ${JSON.stringify(look)}
+  if (!look) return
+  const root = document.documentElement
+  const names = ['--cds-page-bg', '--cds-surface-1', '--om-bg-canvas', '--color-om-bg-canvas', '--df-bg-page', '--tile-shell-ground', ...(location.hostname === 'claude.ai' ? ['--bg'] : [])]
+  // The designer starts its colors over on a second root inside the page.
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(':root, .cds-root { ' + names.map(n => n + ':' + look.color + ' !important;').join(' ') + ' }')
+  const others = () => [...document.adoptedStyleSheets].filter(s => s !== sheet)
+  const system = matchMedia('(prefers-color-scheme: dark)')
+  const apply = () => {
+    const scheme = getComputedStyle(root).colorScheme || ''
+    const dark = scheme.includes('dark') && (!scheme.includes('light') || system.matches)
+    const on = document.adoptedStyleSheets.includes(sheet)
+    if (on !== (dark === look.dark)) document.adoptedStyleSheets = on ? others() : [...others(), sheet]
+  }
+  const watch = new MutationObserver(apply)
+  watch.observe(root, { attributes: true })
+  system.addEventListener('change', apply)
+  window.__delegattoTint = () => { watch.disconnect(); system.removeEventListener('change', apply); document.adoptedStyleSheets = others(); delete window.__delegattoTint }
+  apply()
+})()`
+
 /** Runs in that frame. Hides the designer's Share, comments, properties and editing tools with Ask Claude,
  *  which belong to the chat here, and leaves the pages, playing and the way back. They're known
  *  by their words and by where they are, at the very top and bottom, so a design with a Share

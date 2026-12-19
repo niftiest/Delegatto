@@ -485,7 +485,7 @@ export function RemotePage({ id, offline = false, fit, bar, onFit, shown = true,
       )}
       {fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
-          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
+          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, gives it your theme's background, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
           <button type="button" className="btn-secondary remote-btn" onClick={() => onFit('off')}>Keep it as it is</button>
           <button type="button" className="btn-primary remote-btn" onClick={() => onFit('on')}>Allow</button>
         </div>
@@ -523,7 +523,7 @@ export function RemoteChatView({ chat, offline, away, copy, here, tools, fit, on
           <div className="path">On claude.ai{chat.place !== '' ? ` · ${chat.place}` : ''}</div>
         </div>
         {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
-        {here !== null && <button type="button" className="btn-secondary remote-btn" title="The copy synced to this PC, and the project’s other chats" onClick={() => onOpenCopy(here)}>This PC’s copy</button>}
+        {here !== null && <button type="button" className="btn-secondary remote-btn" title="This PC’s copy of the chat, and the project’s other chats" onClick={() => onOpenCopy(here)}>Switch to: Local Session</button>}
         {tools}
         {fit === 'on' && chat.id !== '' && <ClaudeBarButton shown={bar} onToggle={() => setBar(b => !b)} />}
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>

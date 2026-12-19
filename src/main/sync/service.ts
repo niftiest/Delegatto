@@ -13,12 +13,12 @@ import { defaultCloneRoot, prepareRepo, readOriginRepo, type Runner } from '../e
 import {
   deriveKey, formatRecoveryKey, keyCheck, newKdf, newRecoveryKey, SyncCodec, verifyKeyCheck, type KdfHeader
 } from './crypto'
-import { codeState, SyncGit } from './git'
+import { codeState, SyncGit, type GitProgress } from './git'
 import { countImages, mergeFinding, redactSecrets, scanText } from './secret-scan'
 import { isSessionId, isTextFile, keyEndingAt, locateRow, readRows, rowKey } from './transcript'
 import type {
   EnableProgress, SyncIncoming, FindingDecisions, GithubState, LinkOutcome, ProjectScan, RemoteProject, RepoSearch, ResolveOutcome, ScanProgress,
-  SecretFinding, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus
+  SecretFinding, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus, SyncTransfer
 } from '../../shared/sync-types'
 
 /** Keeps chosen projects' chats the same across PCs through a private GitHub repo.
@@ -101,6 +101,8 @@ export type SyncDeps = {
   onChange(): void
   /** Which chats are getting messages from another PC, each time that changes. */
   onIncoming?(list: SyncIncoming[]): void
+  /** What's moving to or from GitHub, a few times a second while something is. */
+  onTransfer?(t: SyncTransfer | null): void
   now?(): number
   sleep?(ms: number): Promise<void>
 }
@@ -281,6 +283,8 @@ export class SyncService {
   /** Chats getting messages from another PC in this pass, by session id. */
   private incoming = new Map<string, SyncIncoming>()
   private incomingSentAt = 0
+  private transfer: SyncTransfer | null = null
+  private transferSentAt = 0
 
   /** Set while a project's first sync runs, so its dialog can show how far along it is. */
   private enableProgress: { root: string; report: (p: EnableProgress) => void } | null = null
@@ -367,6 +371,7 @@ export class SyncService {
         if (!routine || took > 30_000) console.log(`[sync] done: ${label} in ${Math.round(took / 1000)}s, after waiting ${Math.round((startedAt - queuedAt) / 1000)}s`)
         this.busyCount--
         if (this.busyCount === 0) this.activity = null
+        this.setTransfer(null)
         this.deps.onChange()
       }
     }
@@ -781,7 +786,7 @@ export class SyncService {
 
   private async enableNow(root: string, decisions: FindingDecisions): Promise<void> {
     this.enableProgress?.report({ workingDir: root, phase: 'download', done: 0, total: 0 })
-    await this.git!.pull()
+    await this.pull()
     await this.loadCatalog()
     // The same repo already synced from another PC is the same project.
     const github = readOriginRepo(root)
@@ -826,7 +831,7 @@ export class SyncService {
   removeFromGithub(projectId: string): Promise<SyncResult> {
     return this.guarded('Removing the project from GitHub', async () => {
       this.requireRepo()
-      await this.git!.pull()
+      await this.pull()
       await this.git!.removePath(`data/${projectId}`)
       await this.git!.removePath(`catalog/${projectId}.bin`)
       await this.updateHeaderRepos()
@@ -845,7 +850,7 @@ export class SyncService {
   startFresh(): Promise<SyncResult> {
     return this.guarded('Rebuilding the repo', async () => {
       this.requireRepo()
-      await this.git!.pull()
+      await this.pull()
       await this.git!.disableSparse()
       await this.git!.startFresh('Start fresh')
       this.state.remoteSha = await this.git!.currentHead()
@@ -869,7 +874,7 @@ export class SyncService {
         if (!this.state.encrypted) return { ok: false, error: "This sync repo isn't encrypted, so it has no recovery key." }
         if (!this.deps.keys.canSave()) return { ok: false, error: "Windows can't protect the sync key on this PC." }
         const git = this.git!
-        await git.pull()
+        await this.pull()
         const header = this.parseHeader(await fsp.readFile(join(this.repoDir, HEADER_FILE), 'utf8').catch(() => ''))
         if (header === null || header.check === null || !this.codec!.matches(header.check)) {
           throw new Error("This PC's key doesn't match the sync repo any more, so it can't re-encrypt it.")
@@ -943,12 +948,48 @@ export class SyncService {
     // Until git is done, both the old ones and the new may be missing.
     this.state.leftOut = [...new Set([...this.state.leftOut ?? [], ...paused])]
     this.save()
-    await this.git!.setProjects(Object.keys(this.state.projects), paused.flatMap(id => {
-      const p = this.state.projects[this.state.chats[id]?.projectId ?? '']
-      return p === undefined ? [] : [this.chatFolder(p.projectId, id)]
-    }))
+    await this.fetchContents(paused)
+    await this.git!.setProjects(Object.keys(this.state.projects), this.foldersOf(paused))
     this.state.leftOut = paused
     this.save()
+  }
+
+  private foldersOf(sessionIds: string[]): string[] {
+    return sessionIds.flatMap(id => {
+      const p = this.state.projects[this.state.chats[id]?.projectId ?? '']
+      return p === undefined ? [] : [this.chatFolder(p.projectId, id)]
+    })
+  }
+
+  /** Brings the local copy up to date, showing how the download is going. */
+  private pull(onIncoming?: (paths: string[], lastBy: string | null) => void): Promise<string | null> {
+    return this.git!.pull(onIncoming, () => this.fetchContents(this.state.paused ?? []))
+  }
+
+  private async fetchContents(paused: string[]): Promise<void> {
+    await this.git!.fetchContents(Object.keys(this.state.projects), this.foldersOf(paused), (id, index, count, p) => {
+      this.setTransfer({ direction: 'download', name: this.projectName(id), index, count, percent: p?.percent ?? null, bytes: p?.bytes ?? 0, perSecond: p?.perSecond ?? null })
+    })
+    this.setTransfer(null)
+  }
+
+  private projectName(projectId: string): string {
+    return this.catalog.get(projectId)?.name ?? basename(this.state.projects[projectId]?.root ?? '')
+  }
+
+  currentTransfer(): SyncTransfer | null {
+    return this.transfer
+  }
+
+  private setTransfer(t: SyncTransfer | null): void {
+    const before = this.transfer
+    if (t === null && before === null) return
+    this.transfer = t
+    // Git reports often; the start, the end and a few updates a second are plenty.
+    const same = t !== null && before !== null && t.direction === before.direction && t.index === before.index && t.name === before.name
+    if (same && t.percent !== 100 && this.now() - this.transferSentAt < 200) return
+    this.transferSentAt = this.now()
+    this.deps.onTransfer?.(t)
   }
 
   /** Whether a chat's files in the repo aren't here to compare with. */
@@ -1020,7 +1061,7 @@ export class SyncService {
       try {
         if (progress !== undefined) progress({ workingDir: normalizePath(folder.trim()), phase: 'download', done: 0, total: 0 })
         this.requireRepo()
-        await this.git!.pull()
+        await this.pull()
         await this.loadCatalog()
         const meta = this.catalog.get(projectId)
         if (meta === undefined) return { ok: false, error: "That project isn't in the sync repo any more." }
@@ -1219,13 +1260,16 @@ export class SyncService {
       watch?.report({ workingDir: watch.root, phase: 'download', done: 0, total: 0 })
       const paused = this.state.paused ?? [], leftOut = this.state.leftOut ?? []
       if (paused.length !== leftOut.length || paused.some(id => !leftOut.includes(id))) await this.applySparse()
-      const main = await git.pull((paths, lastBy) => this.markIncoming(paths, lastBy))
+      const main = await this.pull((paths, lastBy) => this.markIncoming(paths, lastBy))
       this.checkRepoKey()
       await this.loadCatalog()
       const pending: Array<() => void> = []
       let localChanges = false
+      const uploading: string[] = []
       for (const p of Object.values(this.state.projects)) {
+        const before = pending.length
         if (await this.syncProject(p, pending)) localChanges = true
+        if (pending.length > before) uploading.push(this.projectName(p.projectId))
       }
       if (localChanges) void this.refreshCatalogue().catch(() => {})
       await this.updateHeaderRepos()
@@ -1235,10 +1279,16 @@ export class SyncService {
         this.finishCycle()
         return
       }
-      const onPercent = watch === null ? undefined
-        : (percent: number) => watch.report({ workingDir: watch.root, phase: 'upload', done: percent, total: 100 })
-      onPercent?.(0)
-      if (await git.commitAndPush(`${this.state.deviceId} sync`, onPercent)) {
+      const name = uploading.length > 2 ? `${uploading.length} projects` : uploading.join(' and ')
+      const onProgress = (p: GitProgress | null): void => {
+        watch?.report({ workingDir: watch.root, phase: 'upload', done: p?.percent ?? 0, total: 100 })
+        // Otherwise it's only a note about a project, too small to show.
+        if (uploading.length > 0) this.setTransfer({ direction: 'upload', name, index: 1, count: 1, percent: p?.percent ?? null, bytes: p?.bytes ?? 0, perSecond: p?.perSecond ?? null })
+      }
+      onProgress(null)
+      const pushed = await git.commitAndPush(`${this.state.deviceId} sync`, onProgress)
+      this.setTransfer(null)
+      if (pushed) {
         for (const done of pending) done()
         this.state.remoteSha = await git.currentHead()
         this.finishCycle()
@@ -1740,7 +1790,7 @@ export class SyncService {
         if (conflict === undefined || st === undefined || p === undefined) return { ok: false, error: "That chat isn't out of sync any more." }
         if (this.deps.isChatBusy(sessionId)) return { ok: false, error: "That chat is working. Try again when it's finished." }
         if (!await this.closeForChange(sessionId)) return { ok: false, error: 'That chat is open somewhere else on this PC. Close it first.' }
-        await this.git!.pull()
+        await this.pull()
         const indexName = `${this.chatFolder(p.projectId, sessionId)}/index.bin`
         const index = await this.readRepoJson<ChatIndex>(indexName)
         if (index === null) return { ok: false, error: "That chat isn't in the sync repo any more." }

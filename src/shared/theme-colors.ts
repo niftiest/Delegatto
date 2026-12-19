@@ -52,6 +52,9 @@ export function contrast(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
+/** Whether light text goes on it. */
+export const isDark = (c: Rgb): boolean => contrast(c, [255, 255, 255]) > contrast(c, [0, 0, 0])
+
 type TextSet = { tx: string; txt: string; mu: string; dim: string }
 const LIGHT_TEXT: TextSet = { tx: '#f4f4f5', txt: '#dedee2', mu: '#a3a3ab', dim: '#7c7c85' }
 const DARK_TEXT: TextSet = { tx: '#18181a', txt: '#2c2c30', mu: '#5f5f67', dim: '#86868e' }

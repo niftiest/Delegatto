@@ -1,5 +1,5 @@
-import { session, shell, webContents, type BrowserWindow, type WebContents } from 'electron'
-import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame } from '../shared/claude-page-fit'
+import { nativeTheme, session, shell, webContents, type BrowserWindow, type WebContents } from 'electron'
+import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, tintScript, type PageLook } from '../shared/claude-page-fit'
 import { popupMayOpen, viewMayOpen, WEB_PARTITION } from '../shared/remote-chats'
 
 /** Only claude.ai, with its own storage, may be put in the window, and only while the feature is on. */
@@ -27,6 +27,8 @@ export function guardClaudeWeb(win: BrowserWindow, on: () => boolean): void {
   })
   win.webContents.on('did-attach-webview', (_e, view) => {
     keepTo(view, viewMayOpen)
+    view.on('dom-ready', () => tint(view))
+    view.on('did-frame-finish-load', () => tint(view))
     view.setWindowOpenHandler(({ url }) => {
       if (popupMayOpen(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } }
       openOutside(url)
@@ -56,6 +58,24 @@ function keepTo(contents: WebContents, may: (url: string) => boolean): void {
 
 function openOutside(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+let look: PageLook | null = null
+
+/** Gives claude.ai's pages the chat's background, or their own back for null. They follow the app
+ *  between light and dark by themselves, as they would Windows. */
+export function setPageLook(next: PageLook | null): void {
+  look = next
+  nativeTheme.themeSource = next === null ? 'system' : next.dark ? 'dark' : 'light'
+  const store = session.fromPartition(WEB_PARTITION)
+  for (const page of webContents.getAllWebContents()) if (page.getType() === 'webview' && page.session === store) tint(page)
+}
+
+function tint(page: WebContents): void {
+  if (page.isDestroyed()) return
+  for (const frame of page.mainFrame.framesInSubtree) {
+    if (isDesignFrame(frame.url) || (frame === page.mainFrame && viewMayOpen(frame.url))) void frame.executeJavaScript(tintScript(look)).catch(() => { /* It's gone, or loading again. */ })
+  }
 }
 
 const tidied = new WeakMap<WebContents, boolean>()

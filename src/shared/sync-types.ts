@@ -15,6 +15,8 @@ export const SYNC_IPC = {
   enableProgress: 'sync:enableProgress',
   incoming: 'sync:incoming',
   incomingNow: 'sync:incomingNow',
+  transfer: 'sync:transfer',
+  transferNow: 'sync:transferNow',
   disableProject: 'sync:disableProject',
   linkProject: 'sync:linkProject',
   syncNow: 'sync:now',
@@ -63,6 +65,34 @@ export type ScanProgress = { workingDir: string; done: number; total: number }
  *  chat box waits, and the chat reloads once they're in. `download` has no total yet;
  *  `write` counts the messages added so far. */
 export type SyncIncoming = { sessionId: string; from: string; phase: 'download' | 'write'; done: number; total: number }
+
+/** What's moving to or from GitHub right now. Downloads go one project at a time (`index` of
+ *  `count`); an upload takes every changed project at once, so `name` can be several. `percent`
+ *  counts files, and is null until the first has started. */
+export type SyncTransfer = {
+  direction: 'download' | 'upload'
+  name: string
+  index: number
+  count: number
+  percent: number | null
+  bytes: number
+  perSecond: number | null
+}
+
+function amount(bytes: number): string {
+  if (bytes >= 2 ** 20) return `${(bytes / 2 ** 20).toFixed(1)} MB`
+  return `${Math.round(bytes / 1024)} KB`
+}
+
+/** `stalled`: nothing has arrived for a while, so the last speed no longer holds. */
+export function transferLabel(t: SyncTransfer, stalled = false): string {
+  const arrow = t.direction === 'download' ? '↓' : '↑'
+  const speed = stalled ? 'waiting for GitHub' : t.perSecond !== null ? `${amount(t.perSecond)}/s` : t.percent === null ? 'starting' : ''
+  return [
+    `Syncing ${t.index} of ${t.count}: ${t.name}`, `${arrow} ${speed}`.trim(),
+    ...(t.bytes > 0 ? [amount(t.bytes)] : []), ...(t.percent !== null ? [`${t.percent}%`] : [])
+  ].join(' · ')
+}
 
 /** A project's first sync, or setting one up from another PC. `pack` counts chats; `upload`
  *  counts percent; `clone` (the project's own repo) and `download` have no total. */
@@ -245,6 +275,9 @@ export type SyncApi = {
   /** Chats getting messages from another PC right now. */
   syncIncoming(): Promise<SyncIncoming[]>
   onSyncIncoming(cb: (list: SyncIncoming[]) => void): () => void
+  /** What's moving to or from GitHub right now, if anything. */
+  syncTransfer(): Promise<SyncTransfer | null>
+  onSyncTransfer(cb: (t: SyncTransfer | null) => void): () => void
   syncDisableProject(projectId: string): Promise<SyncResult>
   /** Progress arrives through onSyncEnableProgress, for the folder. */
   syncLinkProject(projectId: string, folder: string): Promise<LinkOutcome>
