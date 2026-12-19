@@ -1,11 +1,12 @@
 /** What Delegatto does to claude.ai's page once the user allows it. Without that, none of this runs. */
 
 /** Takes out what Delegatto already has: the list of chats, the space kept for it, and the chat's
- *  title. If claude.ai renames these, the page only goes back to looking like itself. */
+ *  title. Also gives the chat the widest of claude.ai's own three widths. If claude.ai renames these, the page only goes back to looking like itself. */
 export const FIT_CSS = `
 .dframe-sidebar { display:none !important; }
 .dframe-content-inner { padding-left:0 !important; }
 .epitaxy-titlebar .cc-lined-title-group > :first-child { display:none !important; }
+:root, [data-transcript-width] { --transcript-measure:1280px !important; }
 `
 
 /** The rest of a session's title bar. A button in Delegatto's header brings it back for its
