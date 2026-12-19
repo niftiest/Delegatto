@@ -885,7 +885,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
               {list.chats !== null && now?.connected !== true && <span className="nav-sub">Offline</span>}
             </div>
           </div>
-          {settings?.remoteChats === true && settings.remotePage === 'on' && !bar && <SessionOptions controls={offline ? null : controls} onEnd={end} onPress={which => page.current?.press(which)} />}
+          {settings?.remoteChats === true && settings.remotePage === 'on' && !bar && <SessionOptions controls={offline ? null : controls} id={pane.remoteId} page={page} onEnd={end} />}
           {here !== null && <button type="button" className="btn-secondary remote-btn" title="This PC’s copy of the chat" onClick={() => onShowLocal({ sessionPk: here.pk, projectDir: here.dirName })}>Switch to: Local Session</button>}
           <div className="split-pane-buttons">
             {settings?.remoteChats === true && settings.remotePage === 'on' && <ClaudeBarButton className={`split-pane-btn${bar ? ' on' : ''}`} shown={bar} onToggle={() => setBar(b => !b)} />}

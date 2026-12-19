@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BOX_READY, boxHas, DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, OPEN_RAIL, pressControl, readControls, SESSION_CONTROLS, skinCss, tintScript } from '../../src/shared/claude-page-fit'
+import { BOX_READY, boxHas, DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, OPEN_RAIL, CHANGE_MODE, COMPACT, pickChoice, READ_CHOICES, readChoices, readControls, SESSION_CONTROLS, skinCss, tintScript } from '../../src/shared/claude-page-fit'
 
 // Claude.ai runs these, so here they run as text too.
 const run = (script: string): unknown => (0, eval)(script)
@@ -66,7 +66,14 @@ describe("the background of claude.ai's pages", () => {
     const sheet = skinCss(skin)
     expect(sheet).toContain('content:"\\2733 "'); expect(sheet).toContain('content:"Claude"'); expect(sheet).toContain('content:"You"')
     expect(skinCss({ ...skin, icon: { text: '', color: '#23855d', image: 'data:image/png;base64,AAAA' } })).toContain('url("data:image/png;base64,AAAA")')
-    expect(skinCss({ ...skin, bubbles: false })).not.toContain('content:')
+    expect(skinCss({ ...skin, bubbles: false })).not.toContain('content:"Claude"')
+  })
+  it('gives the send button our color and arrow, on the layer claude.ai paints orange', () => {
+    const send = '[data-testid="code-prompt-send-cell"] button:not([data-testid="code-prompt-stop"])'
+    expect(skinCss(skin)).toContain(`${send} .cds-btn-paint { background:#23855d !important;`)
+  })
+  it("gives what claude.ai paints in its own orange our color", () => {
+    for (const v of ['--cds-clay', '--cds-fill-brand', '--cds-fill-brand-icon-only']) expect(skinCss(skin)).toContain(`${v}:#23855d !important;`)
   })
   it('only takes an avatar it can trust there', () => {
     for (const icon of [{ text: 'x'.repeat(40), color: '#23855d' }, { text: '', color: 'red;}' }, { text: '', color: '#23855d', image: 'https://example.com/a.png' }, { text: '', color: '#23855d', image: 'data:image/png;base64,A")}' }]) {
@@ -130,26 +137,84 @@ describe("the designer's own tools", () => {
 
 describe("a remote session's model, permissions and side panel", () => {
   beforeEach(() => { document.body.innerHTML = '' })
-  const row = '<div data-cds="ChatComposerChin"><button id="m" data-cds="ModelSelector" aria-label="Model: Opus 5.5 Medium">Opus 5.5 Medium</button><span data-testid="composer-mode-chip"><span aria-hidden="true">Bypass permissions</span><span>Permission mode: Bypass permissions</span><button id="p" aria-label="Switch to Auto"></button></span></div>'
+  const chin = '<div data-cds="ChatComposerChin"><button id="m" data-cds="ModelSelector" aria-label="Model: Opus 5.5 Medium"><span><span>Opus 5.5</span><span> Medium</span></span></button><span data-testid="composer-mode-chip"><span aria-hidden="true">Bypass permissions</span><span>Permission mode: Bypass permissions</span><button id="p" aria-label="Switch to Auto"></button></span><button id="c" aria-label="Context 173.4K / 400K (43%)"><span data-testid="composer-context-meter"></span></button></div>'
+  const seen = { model: 'Opus 5.5', effort: 'Medium', mode: 'Bypass permissions', change: 'Switch to Auto', context: '43%', busy: false }
 
   it('are read from the row under the message box', () => {
-    document.body.innerHTML = row
-    expect(readControls(run(SESSION_CONTROLS))).toEqual({ model: 'Opus 5.5 Medium', mode: 'Bypass permissions', change: 'Switch to Auto' })
+    document.body.innerHTML = chin
+    expect(readControls(run(SESSION_CONTROLS))).toEqual(seen)
+    document.body.innerHTML = `${chin}<button data-testid="code-prompt-stop"></button>`
+    expect(readControls(run(SESSION_CONTROLS))).toEqual({ ...seen, busy: true })
   })
   it('are left out when the page has none, or names them otherwise', () => {
     expect(readControls(run(SESSION_CONTROLS))).toBeNull()
-    document.body.innerHTML = '<button data-cds="ModelSelector" aria-label="Model: Haiku 5.5">x</button>'
-    expect(readControls(run(SESSION_CONTROLS))).toEqual({ model: 'Haiku 5.5', mode: null, change: null })
-    for (const odd of [true, null, 'x', { model: 3 }, { model: 'y'.repeat(200), mode: null, change: null }]) expect(readControls(odd)).toBeNull()
+    document.body.innerHTML = '<button data-cds="ModelSelector"><span>Haiku 5.5</span></button>'
+    expect(readControls(run(SESSION_CONTROLS))).toEqual({ model: 'Haiku 5.5', effort: null, mode: null, change: null, context: null, busy: false })
+    for (const odd of [true, null, 'x', { model: 3 }, { ...seen, model: 'y'.repeat(200) }]) expect(readControls(odd)).toBeNull()
   })
-  it("are changed with the page's own buttons", () => {
-    document.body.innerHTML = row
-    const m = vi.fn(), p = vi.fn()
-    document.getElementById('m')!.addEventListener('click', m); document.getElementById('p')!.addEventListener('click', p)
-    expect(run(pressControl('model'))).toBe(true); expect([m.mock.calls.length, p.mock.calls.length]).toEqual([1, 0])
-    expect(run(pressControl('mode'))).toBe(true); expect([m.mock.calls.length, p.mock.calls.length]).toEqual([1, 1])
+  it("changes the permission mode with the page's own button", () => {
+    document.body.innerHTML = chin
+    const p = vi.fn(); document.getElementById('p')!.addEventListener('click', p)
+    expect(run(CHANGE_MODE)).toBe(true); expect(p).toHaveBeenCalledTimes(1)
     document.body.innerHTML = ''
-    expect(run(pressControl('model'))).toBe(false)
+    expect(run(CHANGE_MODE)).toBe(false)
+  })
+
+  /** Claude.ai's menu: it's only in the page while open, and so are the menus within it. */
+  const withMenu = (): { picked: string[]; hidden: boolean[] } => {
+    document.body.innerHTML = chin
+    const out = { picked: [] as string[], hidden: [] as boolean[] }
+    const m = document.getElementById('m')!; m.setAttribute('aria-expanded', 'false')
+    const radio = (text: string, id: string | null, on = false): string => `<div role="menuitemradio" ${id === null ? '' : `data-model-id="${id}"`} aria-checked="${on}"><span>${text}</span><span>2</span></div>`
+    const add = (cls: string, html: string): void => {
+      const d = document.createElement('div'); d.className = cls; d.setAttribute('data-cds-popup', ''); d.innerHTML = `<div role="menu">${html}</div>`; document.body.append(d)
+      out.hidden.push(getComputedStyle(d).visibility === 'hidden')
+      d.querySelectorAll('[role=menuitemradio]').forEach(e => e.addEventListener('click', () => { out.picked.push(e.getAttribute('data-model-id') ?? e.querySelector('span')!.textContent!) }))
+    }
+    const close = (): void => { document.querySelectorAll('[data-cds-popup]').forEach(e => e.remove()); m.setAttribute('aria-expanded', 'false') }
+    m.addEventListener('click', () => {
+      if (m.getAttribute('aria-expanded') === 'true') { close(); return }
+      m.setAttribute('aria-expanded', 'true')
+      add('main', `${radio('Opus 5.5', 'opus', true)}${radio('Haiku 5.5', 'haiku')}<div role="menuitem" id="ef" aria-haspopup="menu"><span>Effort</span></div><div role="menuitem" id="mo" aria-haspopup="menu"><span>More models</span></div>`)
+      document.getElementById('ef')!.addEventListener('click', () => { document.querySelector('.sub')?.remove(); add('sub', radio('Low', null) + radio('Medium', null, true)) })
+      document.getElementById('mo')!.addEventListener('click', () => { document.querySelector('.sub')?.remove(); add('sub', radio('Opus 5', 'old')) })
+    })
+    return out
+  }
+  it('lists the models and efforts from its menu, out of sight, and closes it', async () => {
+    const menu = withMenu()
+    expect(readChoices(await run(READ_CHOICES))).toEqual({ models: [{ id: 'opus', label: 'Opus 5.5' }, { id: 'haiku', label: 'Haiku 5.5' }, { id: 'old', label: 'Opus 5' }], model: 'opus', efforts: ['Low', 'Medium'] })
+    expect(menu).toEqual({ picked: [], hidden: [true, true, true] })
+    expect(document.querySelector('[role=menu]')).toBeNull()
+    expect(document.head.querySelector('[data-delegatto]')).toBeNull()
+  })
+  it('picks one there, from the menus inside it too', async () => {
+    const menu = withMenu()
+    expect(await run(pickChoice('model', 'haiku'))).toBe(true)
+    expect(await run(pickChoice('model', 'old'))).toBe(true)
+    expect(await run(pickChoice('effort', 'Low'))).toBe(true)
+    expect(await run(pickChoice('model', 'gone'))).toBe(false)
+    expect(menu.picked).toEqual(['haiku', 'old', 'Low'])
+    expect(document.querySelector('[role=menu]')).toBeNull()
+  })
+  it('only takes a list it can show', () => {
+    for (const odd of [null, {}, { models: [{ id: 1, label: 'x' }], model: null, efforts: [] }, { models: [], model: null, efforts: ['z'.repeat(200)] }]) expect(readChoices(odd)).toBeNull()
+  })
+  it("compacts with the page's own button, unless Claude is busy", async () => {
+    document.body.innerHTML = chin
+    const c = document.getElementById('c')!, compact = vi.fn(); let disabled = true
+    c.setAttribute('aria-expanded', 'false')
+    c.addEventListener('click', () => {
+      const there = document.querySelector('[role=dialog]')
+      if (there) { there.remove(); c.setAttribute('aria-expanded', 'false'); return }
+      c.setAttribute('aria-expanded', 'true')
+      const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.innerHTML = `<button>Skills</button><button ${disabled ? 'disabled' : ''}>Compact session</button>`
+      d.lastElementChild!.addEventListener('click', compact); document.body.append(d)
+    })
+    expect(await run(COMPACT)).toBe(false); expect(compact).not.toHaveBeenCalled()
+    disabled = false
+    expect(await run(COMPACT)).toBe(true); expect(compact).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role=dialog]')).toBeNull()
   })
   it('finds the message box, and says when it has something in it', () => {
     expect(run(BOX_READY)).toBe('missing')

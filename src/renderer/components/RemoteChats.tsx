@@ -2,10 +2,11 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, useMemo,
 import { api } from '../api'
 import { askInApp } from './AppDialog'
 import { bareRemoteId, END_REMOTE_TEXT, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, hasStrayed, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat, type RemoteMeta } from '../../shared/remote-chats'
-import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS, BOX_READY, boxHas, OPEN_RAIL, pressControl, readControls, SESSION_CONTROLS, NOTICE_SHOWN, PRESS_NOTICE, type PageControls } from '../../shared/claude-page-fit'
+import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS, BOX_READY, boxHas, OPEN_RAIL, CHANGE_MODE, COMPACT, pickChoice, READ_CHOICES, readChoices, readControls, SESSION_CONTROLS, NOTICE_SHOWN, PRESS_NOTICE, type PageChoices, type PageControls } from '../../shared/claude-page-fit'
 import type { AppSettings } from '../../shared/shell-types'
 import { dressRemotes, type RemoteRowActions, type RemoteShown } from '../remote-list'
 import { OfflineMark, RemoteRow } from './RemoteRow'
+import { Switch } from './ProjectOptions'
 import { useSectionCollapsed } from '../section-collapse'
 
 const EVERY_MS = 30_000
@@ -324,7 +325,7 @@ interface WebView extends HTMLElement {
 /** What became of a message: 'draft' when the user has one of their own in the box. */
 type Said = 'sent' | 'draft' | 'failed'
 const SENT_WITHIN_MS = 3000
-export interface PageHandle { reload: () => void; loading: () => boolean; press: (which: 'model' | 'mode') => void; say: (text: string) => Promise<Said> }
+export interface PageHandle { reload: () => void; loading: () => boolean; run: (script: string) => Promise<unknown>; say: (text: string) => Promise<Said> }
 const NOTICE_EVERY_MS = 2000
 
 /** Something already open was picked again: its page goes back to it, if it has gone elsewhere. */
@@ -402,14 +403,10 @@ export function ClaudePage({ url, subject, fitCss = null, watchNotice = false, o
   }, [strayed, url, goBack])
   const told = useRef(onSignedIn)
   told.current = onSignedIn
+  const line = useRef<Promise<unknown>>(Promise.resolve())
   useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true,
-    press: which => {
-      const el = view.current
-      if (el === null) return
-      // The keys, Esc among them, go to the menu that opens.
-      el.focus()
-      void el.executeJavaScript(pressControl(which), true).catch(() => { /* Between pages. */ })
-    },
+    // One at a time: two of them would close each other's menus.
+    run: script => (line.current = line.current.then(() => view.current?.executeJavaScript(script, true)).catch(() => null /* Between pages. */)),
     say: async text => {
       const el = view.current
       if (el === null) return 'failed'
@@ -547,34 +544,92 @@ export function useEndRemote(page: { current: PageHandle | null }, gone: boolean
   return { ending, end }
 }
 
-/** The session's model and permissions, where a chat here has its own. They're claude.ai's, and so is the
- *  menu the model opens. */
-export function SessionOptions({ controls, onEnd, onPress }: { controls: PageControls | null; onEnd: () => void; onPress: (which: 'model' | 'mode') => void }) {
+/** Project options, for a session: the same controls, worked by claude.ai's own on its page. Remote
+ *  Control can only be switched off from here. */
+export function SessionOptions({ controls, id, page, onEnd }: { controls: PageControls | null; id: string; page: { current: PageHandle | null }; onEnd: () => void }) {
   const [open, setOpen] = useState(false)
+  const [choices, setChoices] = useState<PageChoices | null>(null)
+  /** Picked here, until the page says so too. */
+  const [picked, setPicked] = useState<{ mode?: string; model?: string; effort?: string }>({})
+  const [failed, setFailed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const ready = controls !== null
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent): void => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
+  useEffect(() => {
+    if (!open || !ready) return
+    let gone = false
+    setFailed(false)
+    void page.current?.run(READ_CHOICES).then(x => { const found = readChoices(x); if (!gone && found !== null) setChoices(found) })
+    return () => { gone = true }
+  }, [open, ready, page])
+  useEffect(() => setPicked({}), [controls?.mode, controls?.model, controls?.effort])
   if (controls === null) return null
-  const { model, mode, change } = controls
-  const press = (which: 'model' | 'mode'): void => { setOpen(false); onPress(which) }
+  const { model, effort, mode, change, context, busy } = controls
+  const run = (script: string, pick: typeof picked = {}): void => {
+    setFailed(false)
+    setPicked(was => ({ ...was, ...pick }))
+    void page.current?.run(script).then(done => { if (done !== true) { setPicked({}); setFailed(true) } })
+  }
+  const other = change === null ? null : change.replace(/^Switch to /, '')
+  // Until its menu has been read, and for anything not in it, the page's own words are the one choice.
+  const models = choices?.models ?? []
+  const modelNow = picked.model ?? models.find(m => m.label === model)?.id ?? model ?? ''
+  const efforts = choices?.efforts ?? []
+  const effortNow = picked.effort ?? effort ?? ''
+  const url = remoteChatUrl(id)
   return (
     <div className="project-options" ref={root}>
-      <button type="button" className="chead-term session-options" aria-expanded={open} title={[model, mode].filter(x => x !== null).join(' · ')} onClick={() => setOpen(o => !o)}>Session options</button>
+      <button type="button" className="chead-term session-options" aria-expanded={open} title={[mode, model].filter(x => x !== null).join(' · ')} onClick={() => setOpen(o => !o)}>Session options</button>
       {open && (
         <div className="mcp-pop project-options-pop" role="dialog" aria-label="Session options">
-          {mode !== null && (
-            <div className="project-option"><span>Permissions</span><span className="session-option-value">{mode}</span></div>
+          <div className="project-controls">
+            {mode !== null && (
+              <label className="project-option">
+                <span>Mode</span>
+                <select className="chead-select" value={picked.mode ?? mode} title="What Claude can do without asking. claude.ai offers these for a remote session." onChange={e => { if (e.target.value === other) run(CHANGE_MODE, { mode: other }) }}>
+                  <option value={mode}>{mode}</option>
+                  {other !== null && other !== mode && <option value={other}>{other}</option>}
+                </select>
+              </label>
+            )}
+            {model !== null && (
+              <label className="project-option">
+                <span>Model</span>
+                <select className="chead-select" value={modelNow} onChange={e => run(pickChoice('model', e.target.value), { model: e.target.value })}>
+                  {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  {!models.some(m => m.id === modelNow) && <option value={modelNow}>{model}</option>}
+                </select>
+              </label>
+            )}
+            {effort !== null && (
+              <label className="project-option">
+                <span>Effort</span>
+                <select className="chead-select" value={effortNow} onChange={e => run(pickChoice('effort', e.target.value), { effort: e.target.value })}>
+                  {efforts.map(v => <option key={v} value={v}>{v}</option>)}
+                  {!efforts.includes(effortNow) && <option value={effortNow}>{effortNow}</option>}
+                </select>
+              </label>
+            )}
+            {context !== null && (
+              <div className="project-option" title="How full Claude's context is in this session"><span>Context used</span><span className="chead-cost">{context}</span></div>
+            )}
+          </div>
+          {failed && <div className="project-remote-note" role="status">claude.ai didn't take that. Try again in a moment.</div>}
+          {context !== null && (
+            <button type="button" className="project-options-link" disabled={busy} title={busy ? 'Available when Claude finishes this turn' : 'Sums up the conversation so far, to free up context'} onClick={() => run(COMPACT)}>Compact this session</button>
           )}
-          {change !== null && <button type="button" className="project-options-link session-option-change" onClick={() => press('mode')}>{change}</button>}
-          {model !== null && (
-            <div className="project-option"><span>Model</span>
-              <button type="button" className="chead-select" aria-label={`Model: ${model}`} aria-haspopup="menu" onClick={() => press('model')}>{model} ▾</button></div>
-          )}
-          <button type="button" className="project-options-link session-end" title="Turns Remote Control off for this chat, on the PC running it" onClick={() => { setOpen(false); onEnd() }}>End remote session</button>
+          <div className="project-remote">
+            <Switch label="Remote Control for this chat" on onChange={() => { setOpen(false); onEnd() }} />
+            <div className="project-remote-link">
+              <button type="button" className="project-options-link" onClick={() => { void api.openLink(url) }}>Open on claude.ai</button>
+              <button type="button" className="project-options-link" onClick={() => { void navigator.clipboard?.writeText(url) }}>Copy link</button>
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -609,7 +664,7 @@ export function RemotePage({ id, offline = false, fit, bar, rail, onFit, onContr
       {ending !== null && !offline && <div className="remote-ask" role="status"><span>{ENDING_TEXT[ending]}</span></div>}
       {fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
-          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, matches it to your theme, and puts the session's model and permissions in the bar above. To do that it reads those two labels, and it checks for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
+          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, matches it to your theme, and puts the session's mode, model and context in Session options above. To do that it reads the labels under the message box and the list in the model menu, and it checks for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
           <button type="button" className="btn-secondary remote-btn" onClick={() => onFit('off')}>Keep it as it is</button>
           <button type="button" className="btn-primary remote-btn" onClick={() => onFit('on')}>Allow</button>
         </div>
@@ -654,7 +709,7 @@ export function RemoteChatView({ chat, offline, away, copy, here, tools, fit, on
         {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
         {here !== null && <button type="button" className="btn-secondary remote-btn" title="This PC’s copy of the chat, and the project’s other chats" onClick={() => onOpenCopy(here)}>Switch to: Local Session</button>}
         {tools}
-        {fitted && !bar && <SessionOptions controls={offline ? null : controls} onEnd={end} onPress={which => page.current?.press(which)} />}
+        {fitted && !bar && <SessionOptions controls={offline ? null : controls} id={chat.id} page={page} onEnd={end} />}
         {fitted && <ClaudeBarButton shown={bar} onToggle={() => setBar(b => !b)} />}
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
         <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>

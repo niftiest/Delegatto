@@ -216,7 +216,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                   value={settings.remoteOpens} options={[{ value: 'remote', label: 'Open the remote session' }, { value: 'local', label: 'Open the local copy' }]} on={v => patch({ remoteOpens: v as AppSettings['remoteOpens'] })} />
               )}
               {(settings.remoteChats || settings.designs) && (
-                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. A remote session also gets your theme, with its model and permissions in the header, and a notice when claude.ai wants you to sign in again. To do that Delegatto looks for that notice on the page and reads those two labels. Off, Delegatto doesn't touch or look at the page."
+                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. A remote session also gets your theme, with its mode, model and context in Session options, and a notice when claude.ai wants you to sign in again. To do that Delegatto looks for that notice on the page, and reads the labels under its message box and the list in its model menu. Off, Delegatto doesn't touch or look at the page."
                   value={settings.remotePage === 'on'} on={v => patch({ remotePage: v ? 'on' : 'off' })} />
               )}
               {settings.remoteChats && <RemoteChatsSettings />}

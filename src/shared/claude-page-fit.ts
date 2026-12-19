@@ -13,9 +13,10 @@ export const FIT_CSS = `
  *  menu, changes, files and Share. */
 export const REMOTE_BAR_CSS = `
 .epitaxy-titlebar { display:none !important; }
-/* The model and permissions, which Delegatto's header has. Its menu opens up there too. */
-[data-cds="ChatComposerChin"] :is([data-cds="ModelSelector"], [data-testid="composer-mode-chip"]) { position:absolute !important; visibility:hidden !important; }
-[data-cds-popup] > [role="presentation"][data-side]:has(> [role="menu"][data-cds="ModelSelector"]) { position:fixed !important; inset:8px 12px auto auto !important; transform:none !important; }
+/* The row under the message box: Session options has all of it. Out of sight but still there, for
+   Delegatto to press its buttons. */
+[data-cds="ChatComposerChin"] { position:absolute !important; visibility:hidden !important; pointer-events:none !important; }
+[data-cds="ChatComposer"] { margin-bottom:10px !important; }
 `
 
 /** A session's side panel, with its environment and outputs, and the room kept for it. Claude.ai has
@@ -32,23 +33,107 @@ export const OPEN_RAIL = `(() => { const b = document.querySelector('button[aria
 /** What a session's page says under its message box. */
 export interface PageControls {
   model: string | null
+  effort: string | null
   /** The permission mode, and what its button there does, if it has one. */
   mode: string | null
   change: string | null
+  /** How full Claude's context is, as a percentage. */
+  context: string | null
+  /** Claude is working. */
+  busy: boolean
 }
 const MODE_CHIP = `[data-cds="ChatComposerChin"] [data-testid="composer-mode-chip"]`
-/** Runs in the page, and reads only those two labels. */
+const MODEL_BUTTON = `document.querySelector('button[data-cds="ModelSelector"]')`
+const CONTEXT_BUTTON = `(document.querySelector('[data-testid="composer-context-meter"]') || document.body).closest('button')`
+/** The words in an element, piece by piece: a menu's item has its shortcut or a badge after its name. */
+const WORDS = `const words = e => { const w = document.createTreeWalker(e, 4), out = []; while (w.nextNode()) { const t = w.currentNode.data.trim(); if (t) out.push(t) } return out }`
+/** Runs in the page, and reads only that row's labels. */
 export const SESSION_CONTROLS = `(() => {
-  const model = document.querySelector('button[data-cds="ModelSelector"]'), chip = document.querySelector(${JSON.stringify(MODE_CHIP)})
-  const button = chip && chip.querySelector('button')
+  ${WORDS}
+  const model = ${MODEL_BUTTON}, chip = document.querySelector(${JSON.stringify(MODE_CHIP)}), context = ${CONTEXT_BUTTON}
+  const button = chip && chip.querySelector('button'), names = model ? words(model) : []
+  const full = context && /\\d+%/.exec(context.getAttribute('aria-label') || '')
   return {
-    model: model ? (model.getAttribute('aria-label') || '').replace(/^Model: */, '') || null : null,
+    model: names[0] || null, effort: names[1] || null,
     mode: chip ? (chip.querySelector('[aria-hidden="true"]') || chip).textContent.trim() || null : null,
-    change: button ? button.getAttribute('aria-label') : null
+    change: button ? button.getAttribute('aria-label') : null,
+    context: full ? full[0] : null,
+    busy: document.querySelector('[data-testid="code-prompt-stop"]') !== null
   }
 })()`
-export const pressControl = (which: 'model' | 'mode'): string =>
-  `(() => { const b = document.querySelector(${JSON.stringify(which === 'model' ? 'button[data-cds="ModelSelector"]' : `${MODE_CHIP} button`)}); if (b) b.click(); return b !== null })()`
+export const CHANGE_MODE = `(() => { const b = document.querySelector(${JSON.stringify(`${MODE_CHIP} button`)}); if (b) b.click(); return b !== null })()`
+
+/** Opens one of that row's popups out of sight, runs `body` with it, and closes it again. The popups
+ *  are only in the page while they're open. */
+const outOfSight = (button: string, body: string): string => `(async () => {
+  const button = ${button}
+  if (!button || button.getAttribute('aria-expanded') === 'true') return null
+  ${WORDS}
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  const until = async f => { for (let i = 0; i < 30; i++) { const x = f(); if (x) return x; await wait(50) } return null }
+  const popups = () => [...document.querySelectorAll('[role="menu"], [role="dialog"]')]
+  const before = popups(), seen = new Set(before)
+  const opened = has => until(() => { const p = popups().find(p => !seen.has(p) && p.querySelector(has)); if (p) seen.add(p); return p })
+  const quiet = document.createElement('style')
+  quiet.dataset.delegatto = ''
+  quiet.textContent = '[data-cds-popup], [role="menu"], [role="dialog"] { visibility:hidden !important; }'
+  document.head.append(quiet)
+  try {
+    button.click()
+    ${body}
+  } finally {
+    await wait(0)
+    if (button.getAttribute('aria-expanded') === 'true') button.click()
+    await until(() => popups().every(p => before.includes(p)))
+    quiet.remove()
+  }
+})()`
+const RADIO = `[role="menuitemradio"]`
+/** Goes through the model menu and the menus inside it. `each` gets a menu's choices, and stops it by returning true. */
+const modelMenus = (each: string, end: string): string => outOfSight(MODEL_BUTTON, `
+    const main = await opened('[role^="menuitem"]')
+    if (!main) return null
+    const each = ${each}
+    const radios = m => [...m.querySelectorAll('${RADIO}')]
+    if (each(radios(main))) return true
+    for (const s of main.querySelectorAll('[role="menuitem"][aria-haspopup="menu"]')) {
+      s.click()
+      const inside = await opened('${RADIO}')
+      if (inside && each(radios(inside))) return true
+    }
+    ${end}`)
+
+/** What a session can be switched to. */
+export interface PageChoices { models: { id: string; label: string }[]; model: string | null; efforts: string[] }
+export const READ_CHOICES = modelMenus(`items => {
+      for (const i of items) {
+        const id = i.getAttribute('data-model-id'), label = words(i)[0] || ''
+        if (id === null) { out.efforts.push(label); continue }
+        if (!out.models.some(m => m.id === id)) out.models.push({ id, label })
+        if (i.getAttribute('aria-checked') === 'true') out.model = id
+      }
+    }, out = { models: [], model: null, efforts: [] }`, 'return out')
+export const pickChoice = (what: 'model' | 'effort', value: string): string => modelMenus(`items => {
+      const item = items.find(i => { const id = i.getAttribute('data-model-id'); return ${what === 'model' ? 'id' : 'id === null && words(i)[0]'} === ${JSON.stringify(value)} })
+      if (item) item.click()
+      return item !== undefined
+    }`, 'return false')
+/** Null when the page doesn't have the list, or has something else there. */
+export function readChoices(x: unknown): PageChoices | null {
+  if (typeof x !== 'object' || x === null) return null
+  const { models, model, efforts } = x as Record<string, unknown>
+  const text = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length < 80
+  if (!Array.isArray(models) || !Array.isArray(efforts) || !(model === null || text(model))) return null
+  if (!efforts.every(text) || !models.every(m => typeof m === 'object' && m !== null && text(m.id) && text(m.label))) return null
+  return { models: models.map(m => ({ id: m.id, label: m.label })), model, efforts }
+}
+/** False while Claude is working, when claude.ai doesn't offer it. */
+export const COMPACT = outOfSight(CONTEXT_BUTTON, `
+    const panel = await opened('button')
+    const b = panel && await until(() => [...panel.querySelectorAll('button')].find(b => b.textContent.trim() === 'Compact session'))
+    if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false
+    b.click()
+    return true`)
 const MESSAGE_BOX = `document.querySelector('[data-cds="ChatComposerEditor"] [contenteditable="true"]')`
 /** Runs in the page: puts the cursor in an empty message box. 'draft' when there's something in it. */
 export const BOX_READY = `(() => { const e = ${MESSAGE_BOX}; if (!e) return 'missing'; if (e.textContent.trim() !== '' || e.querySelector('img')) return 'draft'; e.focus(); return 'ready' })()`
@@ -57,9 +142,10 @@ export const boxHas = (text: string): string => `(() => { const e = ${MESSAGE_BO
 /** Null when the page doesn't have them, or has something else there. */
 export function readControls(x: unknown): PageControls | null {
   if (typeof x !== 'object' || x === null) return null
-  const { model, mode, change } = x as Record<string, unknown>
+  const { model, effort, mode, change, context, busy } = x as Record<string, unknown>
   const label = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length < 80)
-  return label(model) && label(mode) && label(change) && (model !== null || mode !== null) ? { model, mode, change } : null
+  return label(model) && label(effort) && label(mode) && label(change) && label(context) && typeof busy === 'boolean' && (model !== null || mode !== null)
+    ? { model, effort, mode, change, context, busy } : null
 }
 
 /** A design's page: claude.ai's bar over it and its Ask Claude bubble go, and the designer gets that room. The bar's
@@ -111,6 +197,8 @@ export function isPageLook(x: unknown): x is PageLook {
   return typeof l === 'object' && l !== null && typeof l.color === 'string' && /^#[0-9a-f]{6}$/.test(l.color) && typeof l.dark === 'boolean' && (l.skin === undefined || isSkin(l.skin))
 }
 
+const SEND = '[data-testid="code-prompt-send-cell"] button:not([data-testid="code-prompt-stop"])'
+
 /** A chat here, on claude.ai's page: our colors by its color variables, then bubbles and the message
  *  box by the names its own parts carry (data-cds). Any it renames goes back to its own look. */
 export function skinCss(s: PageSkin): string {
@@ -120,9 +208,11 @@ export function skinCss(s: PageSkin): string {
     '--cds-border': s.line, '--cds-border-line': s.line, '--cds-border-line-muted': s.line, '--cds-border-strong': s.s3,
     '--cds-bg-neutral': s.s2, '--cds-bg-neutral-hover': s.s3, '--cds-bg-user-message': s.mine,
     '--cds-role-accent-fill': s.accent, '--cds-role-accent-fill-hover': s.accentHover, '--cds-role-accent-on': s.onAccent,
+    '--cds-clay': s.accent, '--cds-clay-emphasized': s.accentHover, '--cds-fill-brand': s.accent, '--cds-fill-brand-icon-only': s.accent, '--cds-fill-brand-hover': s.accentHover, '--cds-on-brand': s.onAccent,
     '--cds-font-sans': s.font, '--font-sans': s.font, '--font-ui': s.font, '--font-anthropic-sans': s.font, '--cds-font-mono': s.mono, '--font-mono': s.mono,
     '--transcript-measure': '9999px'
   }
+  const send = s.bubbles ? { fill: s.accent, fillHover: s.accentHover, ink: s.onAccent, inkHover: s.onAccent } : { fill: 'transparent', fillHover: 'transparent', ink: s.mu, inkHover: s.accent }
   const bubble = `padding:11px 15px !important; font-size:${s.size}px !important; line-height:1.5 !important;`
   return `:root, .cds-root, [data-transcript-width] { ${Object.entries(vars).map(([k, v]) => `${k}:${v} !important;`).join(' ')} }
 body, [data-cds="UserMessage"], [data-cds="AssistantMessage"], [data-cds="Prose"], [data-cds="ChatComposer"] { font-family:${s.font} !important; }
@@ -145,7 +235,14 @@ ${s.bubbles ? `
 [data-epitaxy-chat-column] { max-width:none !important; padding-inline:18px !important; }
 [data-cds="ChatComposer"] > [data-cds-part] { background:${s.s3} !important; border-radius:${s.bubbles ? 14 : 0}px !important; box-shadow:none !important; padding:10px !important; }
 [data-cds="ChatComposer"] [data-cds="ChatComposerEditor"] { color:${s.tx} !important; }
-[data-cds="ChatComposer"] .cds-composer-trailing [data-cds-variant="primary"] .cds-btn-back { background:${s.accent} !important; border-radius:50% !important; }`
+${SEND} { width:32px !important; height:32px !important; min-width:32px !important; border-radius:50% !important; color:${send.ink} !important; }
+${SEND} .cds-btn-back { background:transparent !important; }
+${SEND} .cds-btn-paint { background:${send.fill} !important; border-radius:50% !important; border:0 !important; box-shadow:none !important; }
+${SEND}:hover:not(:disabled, [aria-disabled="true"]) .cds-btn-paint { background:${send.fillHover} !important; }
+${SEND}:hover:not(:disabled, [aria-disabled="true"]) { color:${send.inkHover} !important; }
+${SEND}:is(:disabled, [aria-disabled="true"]) { opacity:.4 !important; }
+${SEND} .cds-btn-content > * { display:none !important; }
+${SEND} .cds-btn-content::after { content:"\\27a4 "; font:14px/1 ${s.font}; }`
 }
 
 /** Runs in claude.ai's page: adds a font from its file's contents, once. */

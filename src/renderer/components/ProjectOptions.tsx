@@ -5,7 +5,7 @@ import type { SessionSummary } from '../../shared/types'
 import type { ProjectSyncState } from '../../shared/sync-types'
 
 /** A left/right switch for one of this project's own choices. */
-function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
     <div className="project-option">
       <span>{label}</span>

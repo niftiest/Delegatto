@@ -8,12 +8,13 @@ import { App } from '../../src/renderer/App'
 import { SettingsWindow } from '../../src/renderer/components/SettingsWindow'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
 import { CLAUDE_TOO_OLD, END_REMOTE_TEXT, type RemoteChat } from '../../src/shared/remote-chats'
-import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS, BOX_READY, boxHas, OPEN_RAIL, pressControl, SESSION_CONTROLS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
+import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS, BOX_READY, boxHas, OPEN_RAIL, CHANGE_MODE, COMPACT, pickChoice, READ_CHOICES, SESSION_CONTROLS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
 
 const plant = channel(1, 'PlantPal')
 const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'app · dev', detail: '', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
 
 let answer: { ok: true; value: RemoteChat[] } | { ok: false; error: string }
+const CONTROLS = { model: 'Opus 5.5', effort: 'Medium', mode: 'Bypass permissions', change: 'Switch to Auto', context: '43%', busy: false }
 async function openApp(on = true, remotePage: 'ask' | 'on' | 'off' = 'off'): Promise<void> {
   let settings = { ...DEFAULT_SETTINGS, remoteChats: on, remotePage }
   fake.override({
@@ -189,10 +190,12 @@ describe('Remote Control chats', () => {
       fireEvent.click(row('Remote A')); await flush()
       const p = page(), keys = { insertText: vi.fn(() => Promise.resolve()), sendInputEvent: vi.fn(() => Promise.resolve()) }
       Object.assign(view()!, keys)
-      p.executeJavaScript.mockImplementation((s: string) => Promise.resolve(s === SESSION_CONTROLS ? { model: 'Opus 5.5', mode: null, change: null } : s === NOTICE_SHOWN ? false : s === BOX_READY ? found : s === boxHas(END_REMOTE_TEXT) ? keys.sendInputEvent.mock.calls.length === 0 : true))
+      p.executeJavaScript.mockImplementation((s: string) => Promise.resolve(s === SESSION_CONTROLS ? CONTROLS : s === NOTICE_SHOWN ? false : s === BOX_READY ? found : s === boxHas(END_REMOTE_TEXT) ? keys.sendInputEvent.mock.calls.length === 0 : true))
       await ready()
       fireEvent.click(await screen.findByRole('button', { name: 'Session options' }))
-      fireEvent.click(screen.getByRole('button', { name: 'End remote session' })); await flush()
+      const on = screen.getByRole('switch', { name: 'Remote Control for this chat' })
+      expect(on.getAttribute('aria-checked')).toBe('true')
+      fireEvent.click(on); await flush()
       return keys
     }
     it('asks first, then tells the PC running it, and waits for it to go', async () => {
@@ -216,24 +219,36 @@ describe('Remote Control chats', () => {
     })
   })
 
-  it("has the page's model and permissions in the header, changed by the page's own buttons", { timeout: 20_000 }, async () => {
+  it("has Project options' own controls for the session, worked by the page's", async () => {
     await openApp(true, 'on')
     fireEvent.click(row('Remote A')); await flush()
-    const p = page()
-    p.executeJavaScript.mockImplementation((s: string) => Promise.resolve(s === SESSION_CONTROLS ? { model: 'Opus 5.5 Medium', mode: 'Bypass permissions', change: 'Switch to Auto' } : s === NOTICE_SHOWN ? false : true))
+    const p = page(), list = { models: [{ id: 'opus', label: 'Opus 5.5' }, { id: 'haiku', label: 'Haiku 5.5' }], model: 'opus', efforts: ['Low', 'Medium'] }
+    let busy = true
+    p.executeJavaScript.mockImplementation((s: string) => Promise.resolve(s === SESSION_CONTROLS ? { ...CONTROLS, busy } : s === READ_CHOICES ? list : s === NOTICE_SHOWN ? false : true))
     expect(screen.queryByRole('button', { name: 'Session options' })).toBeNull()
     await ready()
-    await act(() => new Promise<void>(r => setTimeout(r, 2300)))
-    const button = screen.getByRole('button', { name: 'Session options' })
-    expect(button.title).toBe('Opus 5.5 Medium · Bypass permissions')
-    fireEvent.click(button)
-    expect(screen.getByText('Bypass permissions')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to Auto' })); await flush()
-    expect(p.executeJavaScript).toHaveBeenCalledWith(pressControl('mode'), true)
-    fireEvent.click(button)
-    fireEvent.click(screen.getByRole('button', { name: 'Model: Opus 5.5 Medium' })); await flush()
-    expect(p.executeJavaScript).toHaveBeenCalledWith(pressControl('model'), true)
-    expect(screen.queryByRole('dialog', { name: 'Session options' })).toBeNull()
+    const button = await screen.findByRole('button', { name: 'Session options' })
+    expect(button.title).toBe('Bypass permissions · Opus 5.5')
+    expect(p.executeJavaScript).not.toHaveBeenCalledWith(READ_CHOICES, true)
+    fireEvent.click(button); await flush()
+    const pick = (name: string): HTMLSelectElement => screen.getByRole('combobox', { name })
+    const options = (name: string): string[] => [...pick(name).options].map(o => o.text)
+    expect([options('Mode'), options('Model'), options('Effort')]).toEqual([['Bypass permissions', 'Auto'], ['Opus 5.5', 'Haiku 5.5'], ['Low', 'Medium']])
+    expect([pick('Model').value, pick('Effort').value]).toEqual(['opus', 'Medium'])
+    expect(screen.getByText('43%')).toBeTruthy()
+    fireEvent.change(pick('Mode'), { target: { value: 'Auto' } }); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(CHANGE_MODE, true)
+    fireEvent.change(pick('Model'), { target: { value: 'haiku' } }); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(pickChoice('model', 'haiku'), true)
+    expect(pick('Model').value).toBe('haiku')
+    fireEvent.change(pick('Effort'), { target: { value: 'Low' } }); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(pickChoice('effort', 'Low'), true)
+    const compact = (): HTMLButtonElement => screen.getByRole('button', { name: 'Compact this session' })
+    expect(compact().disabled).toBe(true)
+    busy = false
+    await vi.waitFor(() => expect(compact().disabled).toBe(false), { timeout: 4000 })
+    fireEvent.click(compact()); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(COMPACT, true)
   })
 
   it('goes back to the session when its page went elsewhere and it is picked again', async () => {
