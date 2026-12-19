@@ -56,6 +56,36 @@ export class SyncGit {
     else await this.git(['checkout', '-q', '-B', 'main', 'origin/main'], { network: true })
   }
 
+  /** A fetch that gets past damaged notes of where GitHub's branches were, which a crash or power
+   *  cut can leave. They only repeat what GitHub has, so they're dropped and fetched again. */
+  private async fetch(args: string[]): Promise<void> {
+    const go = (): Promise<RunResult> => this.git(['fetch', '-q', ...args], { network: true })
+    try {
+      await go()
+    } catch (e) {
+      if (!(e instanceof GitError) || !/bad object|broken|unable to resolve reference/i.test(e.message)) throw e
+      if (!await this.dropBadRefs()) throw e
+      console.warn('[sync] dropped damaged branch notes and fetched them again')
+      await go()
+    }
+  }
+
+  private async dropBadRefs(): Promise<boolean> {
+    const root = `${this.dir}/.git/refs/remotes/origin`
+    const names = await fsp.readdir(root, { recursive: true, withFileTypes: true }).catch(() => [])
+    let dropped = false
+    for (const f of names) {
+      if (!f.isFile() || f.name.endsWith('.lock')) continue
+      const path = `${f.parentPath}/${f.name}`
+      const text = (await fsp.readFile(path, 'utf8')).trim()
+      if (text.startsWith('ref: ')) continue
+      if (/^[0-9a-f]{40,64}$/.test(text) && (await this.git(['cat-file', '-e', text], { allowFail: true })).code === 0) continue
+      await fsp.rm(path, { force: true })
+      dropped = true
+    }
+    return dropped
+  }
+
   /** `main`'s commit on GitHub, and every PC's presence, in one small request. */
   async listRemote(): Promise<{ main: string | null; presence: Map<string, string> }> {
     const out = await this.git(['ls-remote', 'origin', 'refs/heads/main', `${PRESENCE_PREFIX}*`], { network: true })
@@ -80,7 +110,7 @@ export class SyncGit {
   async pull(onIncoming?: (paths: string[], lastBy: string | null) => void): Promise<string | null> {
     const main = await this.remoteMain()
     if (main === null) return null
-    await this.git(['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { network: true })
+    await this.fetch(['origin', '+refs/heads/main:refs/remotes/origin/main'])
     if (onIncoming !== undefined && await this.currentHead() !== null) {
       const diff = await this.git(['diff', '--name-only', '--no-renames', 'HEAD', 'origin/main'], { allowFail: true })
       const paths = diff.code === 0 ? diff.stdout.split('\n').map(l => l.trim()).filter(l => l.length > 0) : []
@@ -131,7 +161,7 @@ export class SyncGit {
     await this.git(['commit', '-q', '--allow-empty', '-m', message])
     await this.git(['push', '-q', '--force', 'origin', 'HEAD:refs/heads/main'], { network: true })
     await this.git(['branch', '-qM', 'main'])
-    await this.git(['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { network: true })
+    await this.fetch(['origin', '+refs/heads/main:refs/remotes/origin/main'])
     await this.git(['reset', '-q', '--hard', 'origin/main'])
   }
 
@@ -142,7 +172,7 @@ export class SyncGit {
   }
 
   async readPresence(): Promise<PresenceRef[]> {
-    await this.git(['fetch', '-q', '--prune', 'origin', `+${PRESENCE_PREFIX}*:refs/remotes/origin/presence/*`], { network: true })
+    await this.fetch(['--prune', 'origin', `+${PRESENCE_PREFIX}*:refs/remotes/origin/presence/*`])
     const out = await this.git(['for-each-ref', 'refs/remotes/origin/presence', '--format=%(refname:lstrip=4)%00%(objectname)%00%(contents)%00%00'])
     const refs: PresenceRef[] = []
     for (const record of out.stdout.split('\0\0')) {

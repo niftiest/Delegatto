@@ -8,9 +8,9 @@ const DOING = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle' } a
 
 /** The project it's in, or claude.ai. */
 export const remoteProject = (place: string): string => place.split(' · ')[0] || 'claude.ai'
-/** The user's, or initials: of the name they gave it, else of its project. */
-export const remoteIcon = (chat: Pick<RemoteChat, 'title' | 'place' | 'icon' | 'ownTitle'>): ResolvedIcon =>
-  resolveIconValue(chat.icon ?? { kind: 'initials' }, chat.place === '' || chat.ownTitle !== undefined ? chat.title : remoteProject(chat.place))
+/** The user's, or the initials of the name shown, as for a project. */
+export const remoteIcon = (chat: Pick<RemoteChat, 'title' | 'icon'>): ResolvedIcon =>
+  resolveIconValue(chat.icon ?? { kind: 'initials' }, chat.title)
 
 /** A plug pulled out. */
 export function OfflineMark() {

@@ -320,6 +320,8 @@ body { margin:0; background:var(--bg); color:var(--tx);
 .ch-star { flex:none; color:var(--amber); font-size:11px; }
 .ch-repo { flex:none; display:inline-flex; align-items:center; color:var(--mu); }
 .ch-synced { flex:none; color:var(--accent); font-size:12px; font-weight:700; line-height:1; }
+.ch-synced.held { padding:2px 4px; margin:-2px -4px; border:0; border-radius:4px; background:none; color:var(--amber); cursor:pointer; }
+.ch-synced.held:hover { background:color-mix(in srgb, var(--amber) 18%, transparent); }
 .ch-time { margin-left:auto; flex:none; font-size:11px; color:var(--mu); font-variant-numeric:tabular-nums; }
 .ch-preview { margin-top:1px; font-size:12.5px; color:var(--mu); line-height:1.35;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

@@ -13,7 +13,7 @@ function size(bytes: number): string {
 }
 
 /** Settings > Project sync: connect a private repo, choose projects, set up projects from other PCs. */
-export function SyncSettings() {
+export function SyncSettings({ reviewId }: { reviewId?: string }) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -23,7 +23,10 @@ export function SyncSettings() {
   const [turnedOff, setTurnedOff] = useState<SyncProjectRow[]>([])
 
   useEffect(() => {
-    void api.syncStatus().then(setStatus)
+    void api.syncStatus().then(s => {
+      setStatus(s)
+      setPending(s.projects.find(p => p.projectId !== null && p.projectId === reviewId && p.pendingFindings.length > 0) ?? null)
+    })
     return api.onSyncChanged(setStatus)
   }, [])
 

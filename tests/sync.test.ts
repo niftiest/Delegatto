@@ -182,6 +182,18 @@ describe('secret scan', () => {
     expect(scanText('sk-ant-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')).toHaveLength(0)
   })
 
+  it('leaves code that only fetches a password alone', () => {
+    expect(scanText('const password = credentialStore.readPassword(user)')).toHaveLength(0)
+    expect(scanText('api_key: Vault4Client.fetchApiKeyFor(name)')).toHaveLength(0)
+    expect(scanText(JSON.stringify({ text: 'secret = deriveSharedSecret9(a, b)' }))).toHaveLength(0)
+  })
+
+  it('still finds a real value beside such code, in quotes, or the same value on its own', () => {
+    expect(scanText('password = readPasswordFrom(x); password = "hT7$kQ2zPm9xLw4v"')).toHaveLength(1)
+    expect(scanText('password = "hT7kQ2zPm9xLw4v(8"')).toHaveLength(1)
+    expect(scanText('password = hT7kQ2zPm9xLw4v(8) password = hT7kQ2zPm9xLw4v')).toHaveLength(1)
+  })
+
   it('ignores pictures', () => {
     const data = 'A'.repeat(3000) + `${FAKE_KEY.replace(/-/g, '')}`
     expect(scanText(`{"type":"image","source":{"data":"${data}"}}`)).toHaveLength(0)
@@ -837,6 +849,27 @@ describe('likely secrets', () => {
     expect((await a.service.status()).projects.find(p => p.projectId === projectId)!.pendingFindings).toHaveLength(0)
   })
 
+  it('lets a chat go once what held it is no longer there, and counts it once however often it syncs', async () => {
+    const { a, b, rootA, rootB, sid, projectId } = await pair()
+    const pending = async () => (await a.service.status()).projects.find(p => p.projectId === projectId)!.pendingFindings
+    const file = chatFile(a, rootA, sid)
+    const before = readFileSync(file, 'utf8')
+    writeFileSync(file, `${before}${userRow(rootA, sid, `oops ${FAKE_KEY}`)}\n`)
+    await ok(a.service.syncNow())
+    await ok(a.service.syncNow())
+    expect((await pending()).map(f => f.count)).toEqual([1])
+    // A chat in the middle of a reply isn't looked at, so what's known about it stands.
+    a.busy.add(sid)
+    await ok(a.service.syncNow())
+    expect(await pending()).toHaveLength(1)
+    a.busy.clear()
+    writeFileSync(file, `${before}${userRow(rootA, sid, 'nothing to see')}\n`)
+    await ok(a.service.syncNow())
+    expect(await pending()).toHaveLength(0)
+    await ok(b.service.syncNow())
+    expect(readFileSync(chatFile(b, rootB, sid), 'utf8')).toContain('nothing to see')
+  })
+
   it('leaves out a chat the user excluded', async () => {
     const a = makePc('PC-A')
     await a.service.setupNew({ name: 'delegatto-sync', encrypted: true })
@@ -862,6 +895,22 @@ describe('other PCs and project code', () => {
     const info = await b.service.chatInfo(sid, rootB)
     expect(info.synced).toBe(true)
     expect(info.elsewhere).toMatchObject({ device: 'PC-A', hostname: 'PC-A', active: true })
+  })
+
+  it('mends a damaged note of another PC, as a crash can leave', async () => {
+    const { a, b, rootB, sid } = await pair()
+    b.service.chatsOpened([sid])
+    await ok(b.service.syncNow())
+    await ok(a.service.syncNow())
+    const folder = join(a.dataDir, 'sync-repo', '.git', 'refs', 'remotes', 'origin', 'presence')
+    const names = readdirSync(folder)
+    expect(names.length).toBeGreaterThan(0)
+    for (const name of names) writeFileSync(join(folder, name), Buffer.alloc(41))
+    b.service.setDeviceName('Laptop')
+    appendFileSync(chatFile(b, rootB, sid), `${userRow(rootB, sid, 'more')}\n`)
+    await ok(b.service.syncNow())
+    await ok(a.service.syncNow())
+    expect((await a.service.status()).devices.map(d => d.name)).toContain('Laptop')
   })
 
   it('presence does not add to main\'s history', async () => {

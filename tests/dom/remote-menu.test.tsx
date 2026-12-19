@@ -51,6 +51,16 @@ describe('right-clicking a remote session', () => {
       .toEqual(['Rename', 'Favorite', 'Move to group ▸', 'Change icon ▸', 'Hide from list'])
   })
 
+  it('has the letters of the name shown, whatever its folder is called and however it got the name', async () => {
+    answer = { ok: true, value: [remote('A', { title: 'Delegatto', place: 'ClaudeCord · dev' })] }
+    await openApp()
+    expect(row('Delegatto').querySelector('.ch-avatar')!.textContent).toBe('DE')
+    await says([meta('A', { friendlyName: 'Plant Shop' })])
+    expect(row('Plant Shop').querySelector('.ch-avatar')!.textContent).toBe('PS')
+    await says([meta('A')])
+    expect(row('Delegatto').querySelector('.ch-avatar')!.textContent).toBe('DE')
+  })
+
   it('saves each choice for that session', async () => {
     await openApp()
     const pick = (...names: (string | RegExp)[]): void => { fireEvent.contextMenu(row('Remote A')); for (const n of names) item(n) }

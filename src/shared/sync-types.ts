@@ -201,7 +201,8 @@ export function syncOffer(status: SyncStatus, dismissed: ReadonlySet<string>): S
 export type ProjectSyncState =
   | { kind: 'setup' }
   | { kind: 'off'; workingDir: string; name: string }
-  | { kind: 'on'; projectId: string }
+  /** `held`: likely secrets waiting for an answer, which keep their chats from uploading. */
+  | { kind: 'on'; projectId: string; held?: number }
 
 const samePath = (a: string, b: string): boolean => {
   const clean = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
@@ -216,7 +217,8 @@ export function projectSyncState(status: SyncStatus, project: { cwd: string | nu
   const cwd = project.cwd
   const row = status.projects.find(p => samePath(p.workingDir, cwd))
   if (row === undefined) return null
-  return row.projectId !== null ? { kind: 'on', projectId: row.projectId } : { kind: 'off', workingDir: row.workingDir, name: row.name }
+  const held = row.pendingFindings?.length ?? 0
+  return row.projectId !== null ? { kind: 'on', projectId: row.projectId, ...(held > 0 ? { held } : {}) } : { kind: 'off', workingDir: row.workingDir, name: row.name }
 }
 
 export type RepoSearch = { repo: string; exists: boolean; isPrivate: boolean | null; encrypted: boolean | null; isSyncRepo: boolean; error: string | null }

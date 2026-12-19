@@ -59,7 +59,7 @@ describe('Remote Control chats', () => {
     ] }
     await openApp()
     const a = row('Remote A')
-    expect(a.querySelector('.ch-avatar')!.textContent).toBe('SH')
+    expect(a.querySelector('.ch-avatar')!.textContent).toBe('RA')
     expect(a.querySelector('time')!.textContent).toBe('9m')
     expect(a.querySelector('.ch-preview')!.textContent).toBe('Fixed the login')
     expect(a.title).toBe('Remote A\nshop · dev')

@@ -48,7 +48,9 @@ const IS_WINDOWS = navigator.userAgent.includes('Windows')
  *  new settings (so an invalid value is silently reverted to what stuck).
  *  The "MCP & Skills" section is read-only (lists configured servers/skills for
  *  the user + the open project). */
-export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, projects = [] }: {
+export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, sessionPk = null, initialSection, syncReview, projects = [] }: {
+  /** A synced project to open the likely secrets of, in Project sync. */
+  syncReview?: string
   onClose: () => void
   /** The open chat, so MCP servers can show what it sees and act on them. */
   sessionPk?: number | null
@@ -293,7 +295,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
           )}
           {section === 'sync' && (
             <Group title="Project sync">
-              <SyncSettings />
+              <SyncSettings reviewId={syncReview} />
             </Group>
           )}
           {section === 'history' && (

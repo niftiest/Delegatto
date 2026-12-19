@@ -122,6 +122,8 @@ export function App() {
   // A project opened from outside the chat list, which has to bring it into view.
   const [revealChannel, setRevealChannel] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** The synced project whose likely secrets Settings should open on. */
+  const [syncReview, setSyncReview] = useState<string | undefined>(undefined)
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined)
   const [poolOpen, setPoolOpen] = useState(false)
   const [activeChats, setActiveChats] = useState(0)
@@ -823,6 +825,7 @@ export function App() {
             onToggleHidden={onToggleHidden} onDeleteChannel={onDeleteChannel} onDeleteChat={onDeleteChat}
             syncOffer={syncOfferNotice.offer} onDismissSyncOffer={syncOfferNotice.dismiss}
             syncStates={syncStates} onSyncProject={onSyncProject}
+            onReviewSync={id => { setSyncReview(id); setSettingsSection('sync'); setSettingsOpen(true) }}
             onOpenSyncOffer={() => { setSettingsSection('sync'); setSettingsOpen(true) }} />
           <Resizer label="Resize channel list"
             onResize={dx => setNavWidth(w => clamp(w + dx, NAV_MIN, NAV_MAX))} />
@@ -1007,7 +1010,7 @@ export function App() {
           onResolved={() => { syncChat.finish(); syncChat.refresh(); const held = syncHeld; setSyncHeld(null); held?.() }}
           onOpenChat={(pk, dir) => openChatRef.current(pk, dir)} />
       )}
-      {settingsOpen && <SettingsWindow onClose={() => setSettingsOpen(false)} onSettingsChanged={setSettings}
+      {settingsOpen && <SettingsWindow syncReview={syncReview} onClose={() => { setSettingsOpen(false); setSyncReview(undefined) }} onSettingsChanged={setSettings}
         projectCwd={project?.cwd ?? null} sessionPk={session?.id ?? null} initialSection={settingsSection}
         projects={channels.map(c => ({ dirName: c.dirName, cwd: c.cwd, name: resolveChannelName(c.meta, c.cwd, c.dirName) }))} />}
       {poolOpen && <EnginePool onClose={() => setPoolOpen(false)}

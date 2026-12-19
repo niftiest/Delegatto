@@ -91,7 +91,7 @@ function EmptyProjects() {
 export function Nav({
   reveal = null, onRevealed, channels, groups, selectedId, width, unread, remote, active, showRepos, totalCost, elevated, activeChats, planUsage, session, onSelect, onShowInExplorer, onManageMemory, onNewChat, onOpenSearch, onOpenManage, onOpenSettings, onCollapse, onOpenPool,
   onRename, onToggleStar, onMoveToGroup, onCreateGroup, onDeleteGroup, onRenameGroup, onSetGroupIcon, onSetIcon,
-  onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject,
+  onToggleHidden, onDeleteChannel, onDeleteChat, syncOffer, onOpenSyncOffer, onDismissSyncOffer, syncStates, onSyncProject, onReviewSync,
   rooms = [], selectedRoomId = null, onSelectRoom = () => {}, onNewRoom = () => {},
   remoteList = null, selectedRemoteId = null, onSelectRemote = () => {}
 }: {
@@ -161,6 +161,8 @@ export function Nav({
   /** Sync's state for each project it applies to, by id. */
   syncStates: ReadonlyMap<number, ProjectSyncState>
   onSyncProject: (state: ProjectSyncState) => void
+  /** Opens what a held project is waiting on. */
+  onReviewSync: (projectId: string) => void
 }) {
   const totalSessions = channels.reduce((sum, c) => sum + c.sessionCount, 0)
   const sections = useMemo(() => groupChannels(channels, groups), [channels, groups])
@@ -202,7 +204,7 @@ export function Nav({
         <SavedPanels channels={channels} remote={remoteList} />
         {remoteList !== null && <RemoteChatsSection list={remoteList} shown={remotes?.own ?? []} actions={remoteActions} />}
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
-        <GroupedNav remotes={remotes} remoteActions={remoteActions} reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} showRepos={showRepos} onSelect={onSelect}
+        <GroupedNav remotes={remotes} remoteActions={remoteActions} reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} onReviewSync={onReviewSync} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />
       </div>
       <button type="button" className="nav-foot" onClick={onOpenPool} title="Open the list of running Claude processes">

@@ -1181,7 +1181,10 @@ export class SyncService {
 
   private async syncProject(p: ProjectState, pending: Array<() => void>): Promise<boolean> {
     p.warnings = []
-    const newFindings = new Map<string, SecretFinding>(p.pendingFindings.map(f => [f.fingerprint, f]))
+    const newFindings = new Map<string, SecretFinding>()
+    /** Chats looked through this time. What was known about any other still stands. */
+    const checked = new Set<string>()
+    let filesChecked = false
     if (!existsSync(p.root)) p.warnings.push(`${p.root} doesn't exist any more. Its chats still sync.`)
 
     const chats = new Set(this.listLocalChats(p.root))
@@ -1198,7 +1201,7 @@ export class SyncService {
     watch?.report({ workingDir: watch.root, phase: 'pack', done, total: included.length })
     for (const sessionId of included) {
       try {
-        if (await this.syncChat(p, sessionId, code, newFindings, pending)) localChanges = true
+        if (await this.syncChat(p, sessionId, code, newFindings, pending, checked)) localChanges = true
       } catch (e) {
         p.warnings.push(`A chat couldn't sync: ${errorText(e)}`)
       }
@@ -1206,8 +1209,17 @@ export class SyncService {
     }
     try {
       if (await this.syncProjectFiles(p, newFindings, pending)) localChanges = true
+      filesChecked = true
     } catch (e) {
       p.warnings.push(`The project's memory couldn't sync: ${errorText(e)}`)
+    }
+    for (const old of p.pendingFindings) {
+      const sessionIds = old.sessionIds.filter(id => included.includes(id) && !checked.has(id))
+      const files = filesChecked ? [] : old.files
+      if (sessionIds.length === 0 && files.length === 0) continue
+      const found = newFindings.get(old.fingerprint)
+      newFindings.set(old.fingerprint, found === undefined ? { ...old, sessionIds, files }
+        : { ...found, sessionIds: [...new Set([...found.sessionIds, ...sessionIds])], files: [...new Set([...found.files, ...files])] })
     }
     p.pendingFindings = [...newFindings.values()].filter(f => !p.redact.includes(f.fingerprint) && !p.allow.includes(f.fingerprint))
     await this.writeProjectMeta(p, code, chats.size, pending.length > uploadsBefore)
@@ -1267,7 +1279,7 @@ export class SyncService {
   }
 
   private async syncChat(p: ProjectState, sessionId: string, code: Awaited<ReturnType<typeof codeState>>,
-    findings: Map<string, SecretFinding>, pending: Array<() => void>): Promise<boolean> {
+    findings: Map<string, SecretFinding>, pending: Array<() => void>, checked: Set<string>): Promise<boolean> {
     const indexName = `${this.chatFolder(p.projectId, sessionId)}/index.bin`
     let index = await this.readRepoJson<ChatIndex>(indexName)
     const file = this.transcriptPath(p.root, sessionId)
@@ -1281,7 +1293,7 @@ export class SyncService {
       projectId: p.projectId, baseRows: 0, baseKey: null, offset: 0, size: 0, mtimeMs: 0, files: {}
     }
     if (st.localDeleted === true) return false
-    if (stat === null && index === null) return false
+    if (stat === null && index === null) { checked.add(sessionId); return false }
     // Deleted on this PC: don't bring it back, and don't touch the other PCs' copy.
     if (stat === null && st.baseRows > 0) {
       st.localDeleted = true
@@ -1372,6 +1384,7 @@ export class SyncService {
       target: rel => this.chatFileTarget(p.root, sessionId, rel), findings, after,
       canWrite: () => !this.deps.isChatOpen(sessionId) && !this.deps.isExternallyLive(sessionId)
     })
+    checked.add(sessionId)
     if (filesResult.applied) changedHere = true
     if (filesResult.uploaded) indexChanged = true
 

@@ -50,6 +50,13 @@ function withoutLongRuns(text: string): string {
   return parts.join('')
 }
 
+/** `password = store.read(user)` is code that gets a password, and holds none. In quotes it's a value. */
+const NAME_PATH = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/
+function isCall(text: string, match: RegExpMatchArray, value: string): boolean {
+  const end = (match.index ?? 0) + match[0].length
+  return text[end] === '(' && !/["']/.test(text[end - value.length - 1] ?? '') && NAME_PATH.test(value)
+}
+
 /** Every likely secret in one line of text. */
 export function scanText(text: string): RawFinding[] {
   const clean = withoutLongRuns(text)
@@ -61,6 +68,7 @@ export function scanText(text: string): RawFinding[] {
       const secret = rule.group === undefined ? match[0] : match[rule.group]
       if (secret === undefined) continue
       if (rule.minEntropy > 0 && (entropy(secret) < rule.minEntropy || PLACEHOLDER.test(secret))) continue
+      if (rule.name === 'Password or key' && isCall(clean, match, secret)) continue
       if (seen.has(secret)) continue
       seen.add(secret)
       const at = match.index ?? 0

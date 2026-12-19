@@ -114,6 +114,10 @@ describe("what a project's menu offers", () => {
   it('stopping, for one that is', () => {
     expect(projectSyncState(status(linked), { cwd: 'D:\\GIT\\synced' })).toEqual({ kind: 'on', projectId: 'p1' })
   })
+  it('how many likely secrets wait for an answer, on one that is held', () => {
+    const held = { ...row('D:\\GIT\\synced', 'p1'), pendingFindings: [{}, {}] } as SyncProjectRow
+    expect(projectSyncState(status({ ...linked, projects: [held] }), { cwd: 'D:\\GIT\\synced' })).toEqual({ kind: 'on', projectId: 'p1', held: 2 })
+  })
   it('setup first, on a PC that is not linked', () => {
     expect(projectSyncState(status({}), { cwd: 'D:\\GIT\\app' })).toEqual({ kind: 'setup' })
   })

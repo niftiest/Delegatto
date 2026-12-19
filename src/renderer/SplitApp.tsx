@@ -858,7 +858,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
           <div className="chead-compact-start">
             <div className="split-pane-title">
               <span className="split-pane-grip" title={`${title}\nOn claude.ai${place !== '' ? ` · ${place}` : ''}\nDrag to move this pane`} onPointerDown={onGripPointerDown}>
-                <ProjectIcon icon={remoteIcon(now ?? { title, place })} />
+                <ProjectIcon icon={remoteIcon(now ?? { title })} />
                 <span className="split-pane-name">{name}</span>
               </span>
               <select className="chead-select split-chat-select" aria-label="Chat in this pane" value={pane.remoteId}
