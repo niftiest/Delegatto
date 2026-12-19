@@ -4,6 +4,8 @@
  *  reformat them; this does the same for Delegatto's transcript, chat-list
  *  previews and search. Pure and electron-free (the renderer uses it too). */
 
+import { isEndRemote } from '../../shared/remote-chats'
+
 export type SyntheticFlags = { isMeta?: unknown; isCompactSummary?: unknown }
 
 export const COMPACT_LABEL = 'Conversation compacted'
@@ -13,6 +15,7 @@ export const COMPACT_LABEL = 'Conversation compacted'
  *  it says plainly that the user asked for it. */
 export const RESUME_NOTE = 'The user pressed Resume after interrupting you. Carry on with the reply or task that was interrupted, from where it stopped. Don’t repeat what you already wrote or redo steps that are finished.'
 export const RESUMED_LABEL = 'Resumed'
+export const REMOTE_ENDED_LABEL = 'Remote session ended from another PC'
 
 /** True for a saved row that is Delegatto's resume note, whatever Claude Code put in front of it. */
 export function isResumeNote(text: string): boolean {
@@ -67,5 +70,6 @@ export function roomMessage(text: string): { room: string; from: string; body: s
  *  titles and search. Empty for rows that aren't part of the conversation. */
 export function displayText(flags: SyntheticFlags, text: string): string {
   if (flags.isMeta === true || flags.isCompactSummary === true) return ''
+  if (isEndRemote(text)) return ''
   return roomMessage(text)?.body ?? commandEcho(text) ?? bashEcho(text) ?? commandOutput(text) ?? text
 }

@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   extraDirInstructions: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
   mcpWarnIgnore: [], trustedFolders: [],
-  groupChats: false, remoteChats: false, remotePage: 'ask', designs: false, askBeforePublish: true, updateClaudeOnStart: true, keyWarning: true
+  groupChats: false, remoteChats: false, remotePage: 'ask', remoteOpens: 'remote', designs: false, askBeforePublish: true, updateClaudeOnStart: true, keyWarning: true
 }
 
 // Pre-theme builds stored 'dark' | 'light' | 'system' (never applied); those
@@ -64,6 +64,7 @@ export function coerce<K extends keyof AppSettings>(key: K, value: unknown): App
   if (key === 'theme') return (typeof value === 'string' ? validThemeId(value, localThemeExists) ?? undefined : undefined) as AppSettings[K] | undefined
   if (key === 'themeColors') return (cleanThemeColors(value) ?? undefined) as AppSettings[K] | undefined
   if (key === 'chromeIntegration') return (value === 'auto' || value === 'on' || value === 'off' ? value : undefined) as AppSettings[K] | undefined
+  if (key === 'remoteOpens') return (value === 'remote' || value === 'local' ? value : undefined) as AppSettings[K] | undefined
   if (key === 'remotePage') return (value === 'ask' || value === 'on' || value === 'off' ? value : undefined) as AppSettings[K] | undefined
   if (key === 'themeScope') return (typeof value === 'string' && THEME_SCOPES.has(value) ? value : undefined) as AppSettings[K] | undefined
   if (key === 'density' || key === 'navDensity') return (typeof value === 'string' && DENSITIES.has(value) ? value : undefined) as AppSettings[K] | undefined

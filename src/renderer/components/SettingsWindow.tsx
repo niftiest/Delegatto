@@ -211,8 +211,12 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                 value={settings.groupChats} on={v => patch({ groupChats: v })} />
               <Toggle label="Remote Sessions" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto doesn't read what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
+              {settings.remoteChats && (
+                <Select label="When a project is in use on another PC" hint="For projects that also have a synced copy on this PC. A button in the chat's header switches between the two."
+                  value={settings.remoteOpens} options={[{ value: 'remote', label: 'Open the remote session' }, { value: 'local', label: 'Open the local copy' }]} on={v => patch({ remoteOpens: v as AppSettings['remoteOpens'] })} />
+              )}
               {(settings.remoteChats || settings.designs) && (
-                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. Its pages also get your theme's background. Also tells you when claude.ai wants you to sign in again. To do that it checks a remote session's page for that one notice. Off, Delegatto doesn't touch or look at the page."
+                <Toggle label="Fit claude.ai's page into Delegatto" hint="Hides claude.ai's sidebar and its own bar, so there's one bar and not two, and a design's Share, comment and editing tools. The ⋯ button brings claude.ai's back. A remote session also gets your theme, with its model and permissions in the header, and a notice when claude.ai wants you to sign in again. To do that Delegatto looks for that notice on the page and reads those two labels. Off, Delegatto doesn't touch or look at the page."
                   value={settings.remotePage === 'on'} on={v => patch({ remotePage: v ? 'on' : 'off' })} />
               )}
               {settings.remoteChats && <RemoteChatsSettings />}

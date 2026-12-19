@@ -6,6 +6,7 @@ import { channel, flush, renderSettled, session } from './render'
 import { App } from '../../src/renderer/App'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
 import type { RemoteChat } from '../../src/shared/remote-chats'
+import type { AppSettings } from '../../src/shared/shell-types'
 import type { SyncChatInfo, TakeOverOutcome } from '../../src/shared/sync-types'
 
 const plant = channel(1, 'PlantPal'), shop = channel(2, 'Shop')
@@ -18,9 +19,9 @@ let list: RemoteChat[]
 let info: SyncChatInfo
 let outcome: TakeOverOutcome
 beforeEach(() => { window.localStorage.clear(); info = PAUSED; outcome = { ok: true }; list = [remote('A', { title: 'Water', detail: 'Watered the fern', state: 'working', local: here })] })
-async function openApp(): Promise<void> {
+async function openApp(over: Partial<AppSettings> = {}): Promise<void> {
   fake.override({
-    getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, remoteChats: true, remotePage: 'off' }),
+    getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS, remoteChats: true, remotePage: 'off', ...over }),
     listChannels: () => Promise.resolve([plant, shop]),
     listSessions: id => Promise.resolve([id === 1 ? session(11, 'Water schedule') : session(22, 'Invoices')]),
     retentionStatus: () => Promise.resolve({ claudeDays: 30, overrides: [] } as never),
@@ -55,6 +56,15 @@ describe('a project in use over Remote Control, with a copy here', () => {
     fireEvent.click(row('PlantPal')); await flush()
     expect(page()!.getAttribute('src')).toBe('https://claude.ai/code/session_A')
     expect(row('PlantPal').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it("opens the copy here first for someone who prefers that, with the session a click away", async () => {
+    await openApp({ remoteOpens: 'local' })
+    fireEvent.click(row('PlantPal')); await flush()
+    expect(page()).toBeNull()
+    expect(bar()).toBeTruthy()
+    fireEvent.click(within(bar()!).getByRole('button', { name: 'Switch to: Remote Session' })); await flush()
+    expect(page()!.getAttribute('src')).toBe('https://claude.ai/code/session_A')
   })
 
   it('keeps a session without a copy here, and a second one of the same project, as rows of their own', async () => {

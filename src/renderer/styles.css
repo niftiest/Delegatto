@@ -1903,7 +1903,14 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 .remote-ask > button { flex:none; }
 .remote-notice-cover { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.55); }
 .remote-btn { padding:6px 12px; font-size:12.5px; }
-.remote-page { flex:1; min-height:0; border:0; }
+.remote-body { flex:1; min-height:0; display:flex; }
+.remote-body-page { flex:1; min-width:0; display:flex; flex-direction:column; }
+/* The theme's own background while a slow page comes in. */
+.remote-page { flex:1; min-height:0; border:0; background:var(--bg); }
+.session-options { white-space:nowrap; }
+.session-end { display:block; margin-top:10px; padding-top:10px; border-top:1px solid var(--line); width:100%; }
+.session-option-value { color:var(--mu); }
+.session-option-change { display:block; margin:4px 0 10px auto; }
 .remote-page[hidden] { display:none; }
 .modal.remote-signin { width:min(760px, calc(100vw - 32px)); height:min(820px, calc(100vh - 64px)); display:flex; flex-direction:column; gap:12px; }
 .modal.remote-signin .modal-title { margin:0; }

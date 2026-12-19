@@ -1,6 +1,7 @@
 import { blocksOf, type LocalCommandRow } from './parse'
 import type { MessageRow } from './rows'
-import { bashEcho, commandEcho, commandOutput, COMPACT_LABEL, isResumeNote, RESUME_NOTE, RESUMED_LABEL, roomMessage } from './synthetic'
+import { bashEcho, commandEcho, commandOutput, COMPACT_LABEL, isResumeNote, REMOTE_ENDED_LABEL, RESUME_NOTE, RESUMED_LABEL, roomMessage } from './synthetic'
+import { isEndRemote } from '../../shared/remote-chats'
 import type { RenderItem, ToolResult } from '../../shared/types'
 
 function resultText(content: unknown): string {
@@ -151,6 +152,13 @@ export function buildRenderItems(rows: Array<MessageRow | LocalCommandRow>, emit
             items.push({ kind: 'notice', uuid: row.uuid, ts, text, label: text.split('\n')[0]!.slice(0, 160) })
             break
           }
+          if (role === 'user' && isEndRemote(text)) {
+            items.push({ kind: 'notice', uuid: row.uuid, ts, text: 'Remote Control was turned off for this chat from Delegatto on another PC.', label: REMOTE_ENDED_LABEL })
+            break
+          }
+          const before = items[items.length - 1]
+          // Delegatto stopped Claude from answering that.
+          if (role === 'user' && INTERRUPTED.test(text) && before?.kind === 'notice' && before.label === REMOTE_ENDED_LABEL) break
           const fromRoom = role === 'user' ? roomMessage(text) : null
           if (fromRoom !== null) {
             items.push({ kind: 'notice', uuid: row.uuid, ts, text: fromRoom.body, label: `From ${fromRoom.room} · ${fromRoom.from}` })

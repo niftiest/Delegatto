@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { fake } from './fake-api'
 import { channel, flush, renderSettled, session } from './render'
+import { AppDialogHost } from '../../src/renderer/components/AppDialog'
 import { App } from '../../src/renderer/App'
 import { SettingsWindow } from '../../src/renderer/components/SettingsWindow'
 import { DEFAULT_SETTINGS } from '../../src/main/catalog/settings'
-import { CLAUDE_TOO_OLD, type RemoteChat } from '../../src/shared/remote-chats'
-import { FIT_CSS, REMOTE_BAR_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
+import { CLAUDE_TOO_OLD, END_REMOTE_TEXT, type RemoteChat } from '../../src/shared/remote-chats'
+import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS, BOX_READY, boxHas, OPEN_RAIL, pressControl, SESSION_CONTROLS, NOTICE_SHOWN, PRESS_NOTICE } from '../../src/shared/claude-page-fit'
 
 const plant = channel(1, 'PlantPal')
 const remote = (id: string, over: Partial<RemoteChat> = {}): RemoteChat => ({ id: `session_${id}`, title: `Remote ${id}`, place: 'app · dev', detail: '', state: 'idle', connected: true, lastEventAt: '2026-12-18T08:00:00Z', local: null, ...over })
@@ -26,7 +27,7 @@ async function openApp(on = true, remotePage: 'ask' | 'on' | 'off' = 'off'): Pro
     takeResumedChat: () => Promise.resolve(null),
     remoteChats: () => Promise.resolve(answer)
   })
-  await renderSettled(<App />)
+  await renderSettled(<><App /><AppDialogHost /></>)
   await flush()
 }
 const view = (): HTMLElement | null => document.querySelector('webview')
@@ -150,7 +151,7 @@ describe('Remote Control chats', () => {
     const p = page(); await ready()
     fireEvent.click(screen.getByRole('button', { name: 'Allow' })); await flush()
     expect(fake.fn('updateSettings').mock.calls).toEqual([[{ remotePage: 'on' }]])
-    expect(p.insertCSS.mock.calls).toEqual([[FIT_CSS + REMOTE_BAR_CSS]])
+    expect(p.insertCSS.mock.calls).toEqual([[FIT_CSS + REMOTE_BAR_CSS + REMOTE_RAIL_CSS]])
     await ready()
     expect(p.insertCSS).toHaveBeenCalledTimes(2)
   })
@@ -163,9 +164,76 @@ describe('Remote Control chats', () => {
     fireEvent.click(bar); await flush()
     expect(bar.getAttribute('aria-pressed')).toBe('true')
     expect(p.removeInsertedCSS).toHaveBeenCalledWith('key')
-    expect(p.insertCSS.mock.calls.at(-1)).toEqual([FIT_CSS])
+    expect(p.insertCSS.mock.calls.at(-1)).toEqual([FIT_CSS + REMOTE_RAIL_CSS])
     fireEvent.click(bar); await flush()
+    expect(p.insertCSS.mock.calls.at(-1)).toEqual([FIT_CSS + REMOTE_BAR_CSS + REMOTE_RAIL_CSS])
+  })
+
+  it("keeps claude.ai's side panel in a blade of its own for each chat, closed to begin with", async () => {
+    answer = { ok: true, value: [remote('A'), remote('C')] }
+    await openApp(true, 'on')
+    fireEvent.click(row('Remote A')); await flush()
+    const p = page(); await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the environment panel' })); await flush()
     expect(p.insertCSS.mock.calls.at(-1)).toEqual([FIT_CSS + REMOTE_BAR_CSS])
+    expect(p.executeJavaScript).toHaveBeenCalledWith(OPEN_RAIL)
+    expect(screen.getByRole('button', { name: 'Hide the environment panel' })).toBeTruthy()
+    fireEvent.click(row('Remote C')); await flush()
+    const shown = document.querySelector<HTMLElement>('.remote-view:not(.away)')!
+    expect(within(shown).getByRole('button', { name: 'Show the environment panel' })).toBeTruthy()
+  })
+
+  describe('ending one from here', () => {
+    const open = async (found: string): Promise<{ insertText: ReturnType<typeof vi.fn>; sendInputEvent: ReturnType<typeof vi.fn> }> => {
+      await openApp(true, 'on')
+      fireEvent.click(row('Remote A')); await flush()
+      const p = page(), keys = { insertText: vi.fn(() => Promise.resolve()), sendInputEvent: vi.fn(() => Promise.resolve()) }
+      Object.assign(view()!, keys)
+      p.executeJavaScript.mockImplementation((s: string) => Promise.resolve(s === SESSION_CONTROLS ? { model: 'Opus 5.5', mode: null, change: null } : s === NOTICE_SHOWN ? false : s === BOX_READY ? found : s === boxHas(END_REMOTE_TEXT) ? keys.sendInputEvent.mock.calls.length === 0 : true))
+      await ready()
+      fireEvent.click(await screen.findByRole('button', { name: 'Session options' }))
+      fireEvent.click(screen.getByRole('button', { name: 'End remote session' })); await flush()
+      return keys
+    }
+    it('asks first, then tells the PC running it, and waits for it to go', async () => {
+      const keys = await open('ready')
+      expect(keys.insertText).not.toHaveBeenCalled()
+      expect(await screen.findByText(/can only be done at the PC running it/)).toBeTruthy()
+      fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'End this remote session?' })).getByRole('button', { name: 'End session' }))
+      await screen.findByText(/Ending the remote session/)
+      await vi.waitFor(() => expect(keys.sendInputEvent.mock.calls.map(c => (c as unknown[])[0])).toEqual([{ type: 'keyDown', keyCode: 'Enter' }, { type: 'keyUp', keyCode: 'Enter' }]))
+      expect(keys.insertText.mock.calls).toEqual([[END_REMOTE_TEXT]])
+      answer = { ok: true, value: [remote('A', { connected: false })] }
+      act(() => { window.dispatchEvent(new Event('focus')) }); await flush()
+      expect(screen.queryByText(/Ending the remote session/)).toBeNull()
+      expect(screen.getByText(/This session is offline/)).toBeTruthy()
+    })
+    it('leaves a message the user was writing alone', async () => {
+      const keys = await open('draft')
+      fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'End this remote session?' })).getByRole('button', { name: 'End session' })); await flush()
+      expect(await screen.findByText(/a message you haven.t sent/)).toBeTruthy()
+      expect(keys.insertText).not.toHaveBeenCalled(); expect(keys.sendInputEvent).not.toHaveBeenCalled()
+    })
+  })
+
+  it("has the page's model and permissions in the header, changed by the page's own buttons", { timeout: 20_000 }, async () => {
+    await openApp(true, 'on')
+    fireEvent.click(row('Remote A')); await flush()
+    const p = page()
+    p.executeJavaScript.mockImplementation((s: string) => Promise.resolve(s === SESSION_CONTROLS ? { model: 'Opus 5.5 Medium', mode: 'Bypass permissions', change: 'Switch to Auto' } : s === NOTICE_SHOWN ? false : true))
+    expect(screen.queryByRole('button', { name: 'Session options' })).toBeNull()
+    await ready()
+    await act(() => new Promise<void>(r => setTimeout(r, 2300)))
+    const button = screen.getByRole('button', { name: 'Session options' })
+    expect(button.title).toBe('Opus 5.5 Medium · Bypass permissions')
+    fireEvent.click(button)
+    expect(screen.getByText('Bypass permissions')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Auto' })); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(pressControl('mode'), true)
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('button', { name: 'Model: Opus 5.5 Medium' })); await flush()
+    expect(p.executeJavaScript).toHaveBeenCalledWith(pressControl('model'), true)
+    expect(screen.queryByRole('dialog', { name: 'Session options' })).toBeNull()
   })
 
   it('goes back to the session when its page went elsewhere and it is picked again', async () => {

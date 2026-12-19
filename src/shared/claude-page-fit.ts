@@ -13,7 +13,54 @@ export const FIT_CSS = `
  *  menu, changes, files and Share. */
 export const REMOTE_BAR_CSS = `
 .epitaxy-titlebar { display:none !important; }
+/* The model and permissions, which Delegatto's header has. Its menu opens up there too. */
+[data-cds="ChatComposerChin"] :is([data-cds="ModelSelector"], [data-testid="composer-mode-chip"]) { position:absolute !important; visibility:hidden !important; }
+[data-cds-popup] > [role="presentation"][data-side]:has(> [role="menu"][data-cds="ModelSelector"]) { position:fixed !important; inset:8px 12px auto auto !important; transform:none !important; }
 `
+
+/** A session's side panel, with its environment and outputs, and the room kept for it. Claude.ai has
+ *  one switch for the panel in every chat, so Delegatto keeps it on and hides it chat by chat. */
+export const REMOTE_RAIL_CSS = `
+[data-epitaxy-rail-column] { display:none !important; }
+.code-column-beside-rail { margin-right:0 !important; }
+[data-session-rail-overflow], [data-session-rail-overflow] * { --session-rail-w:0px !important; }
+.epitaxy-titlebar button[aria-label="Session rail"] { display:none !important; }
+`
+/** Runs in the page. For when claude.ai has the panel switched off. */
+export const OPEN_RAIL = `(() => { const b = document.querySelector('button[aria-label="Session rail"][aria-pressed="false"]'); if (b) b.click(); return b !== null })()`
+
+/** What a session's page says under its message box. */
+export interface PageControls {
+  model: string | null
+  /** The permission mode, and what its button there does, if it has one. */
+  mode: string | null
+  change: string | null
+}
+const MODE_CHIP = `[data-cds="ChatComposerChin"] [data-testid="composer-mode-chip"]`
+/** Runs in the page, and reads only those two labels. */
+export const SESSION_CONTROLS = `(() => {
+  const model = document.querySelector('button[data-cds="ModelSelector"]'), chip = document.querySelector(${JSON.stringify(MODE_CHIP)})
+  const button = chip && chip.querySelector('button')
+  return {
+    model: model ? (model.getAttribute('aria-label') || '').replace(/^Model: */, '') || null : null,
+    mode: chip ? (chip.querySelector('[aria-hidden="true"]') || chip).textContent.trim() || null : null,
+    change: button ? button.getAttribute('aria-label') : null
+  }
+})()`
+export const pressControl = (which: 'model' | 'mode'): string =>
+  `(() => { const b = document.querySelector(${JSON.stringify(which === 'model' ? 'button[data-cds="ModelSelector"]' : `${MODE_CHIP} button`)}); if (b) b.click(); return b !== null })()`
+const MESSAGE_BOX = `document.querySelector('[data-cds="ChatComposerEditor"] [contenteditable="true"]')`
+/** Runs in the page: puts the cursor in an empty message box. 'draft' when there's something in it. */
+export const BOX_READY = `(() => { const e = ${MESSAGE_BOX}; if (!e) return 'missing'; if (e.textContent.trim() !== '' || e.querySelector('img')) return 'draft'; e.focus(); return 'ready' })()`
+/** Whether the message box has exactly this. */
+export const boxHas = (text: string): string => `(() => { const e = ${MESSAGE_BOX}; return !!e && e.textContent.trim() === ${JSON.stringify(text)} })()`
+/** Null when the page doesn't have them, or has something else there. */
+export function readControls(x: unknown): PageControls | null {
+  if (typeof x !== 'object' || x === null) return null
+  const { model, mode, change } = x as Record<string, unknown>
+  const label = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length < 80)
+  return label(model) && label(mode) && label(change) && (model !== null || mode !== null) ? { model, mode, change } : null
+}
 
 /** A design's page: claude.ai's bar over it and its Ask Claude bubble go, and the designer gets that room. The bar's
  *  title is in Delegatto's own, and a button there brings it back for Share and the rest. */
@@ -38,9 +85,18 @@ export interface PageSkin {
   font: string; mono: string
   /** Of a message's text, in px. */
   size: number
-  /** Terminal has none. */
+  /** Terminal has none, and no names or avatars either. */
   bubbles: boolean
+  /** Claude's avatar: a picture, or text on a color. */
+  icon: { text: string; color: string; image?: string }
 }
+const isIcon = (x: unknown): boolean => {
+  const i = x as PageSkin['icon'] | null
+  return typeof i === 'object' && i !== null && typeof i.text === 'string' && i.text.length <= 16 && typeof i.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(i.color) &&
+    (i.image === undefined || (typeof i.image === 'string' && /^data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+$/.test(i.image)))
+}
+/** Text for a rule's `content`, spelled so nothing in it can end the rule. */
+const cssText = (s: string): string => `"${[...s].map(c => `\\${c.codePointAt(0)!.toString(16)} `).join('')}"`
 export const SKIN_COLORS = ['s1', 's2', 's3', 'line', 'tx', 'txt', 'mu', 'accent', 'accentHover', 'onAccent', 'mine'] as const
 const isHex = (x: unknown): boolean => typeof x === 'string' && /^#[0-9a-f]{6}$/.test(x)
 /** Font names only, with nothing that could end the rule they go in. */
@@ -48,7 +104,7 @@ const isFont = (x: unknown): boolean => typeof x === 'string' && x.length < 400 
 function isSkin(x: unknown): x is PageSkin {
   const s = x as PageSkin | null
   return typeof s === 'object' && s !== null && SKIN_COLORS.every(k => isHex(s[k])) && isFont(s.font) && isFont(s.mono) &&
-    typeof s.size === 'number' && s.size > 5 && s.size < 60 && typeof s.bubbles === 'boolean'
+    typeof s.size === 'number' && s.size > 5 && s.size < 60 && typeof s.bubbles === 'boolean' && isIcon(s.icon)
 }
 export function isPageLook(x: unknown): x is PageLook {
   const l = x as PageLook | null
@@ -77,7 +133,15 @@ ${s.bubbles ? `
 [data-cds="UserMessage"] .cds-message-bubble { ${bubble} max-width:620px !important; background:${s.mine} !important; color:${s.tx} !important; border-radius:14px 14px 4px 14px !important; }
 [data-cds="AssistantMessage"] [data-cds="Prose"] { ${bubble} box-sizing:border-box; width:fit-content !important; max-width:min(780px, 100%) !important; background:${s.s1} !important; color:${s.txt} !important; border-radius:14px 14px 14px 4px !important; }
 [data-cds="AssistantMessage"] [data-cds="Prose"]:has(table) { max-width:min(1180px, 100%) !important; }
-[data-cds="AssistantMessage"] [data-cds="TurnStatus"] { max-width:780px; }` : ''}
+[data-cds="AssistantMessage"] :is([data-cds="TurnStatus"], .epitaxy-summary-card-control-text) { max-width:780px !important; }
+/* Who's talking, where a turn starts: claude.ai has a heading there for screen readers. */
+.code-transcript-padding { padding-inline:60px 20px !important; }
+[data-cds="AssistantMessage"]:has(> h3)::before { content:"Claude"; margin-bottom:5px; font:700 13px/1.4 ${s.font}; color:${s.accent}; }
+[data-cds="AssistantMessage"]:has(> h3)::after { content:${s.icon.image === undefined ? cssText(s.icon.text) : '""'}; position:absolute; left:-40px; top:0; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:15px; line-height:1; color:#fff; background:${s.icon.image === undefined ? s.icon.color : `center / cover url("${s.icon.image}")`}; }
+[data-cds="UserMessage"]::before { content:"You"; align-self:flex-end; font:700 13px/1.4 ${s.font}; color:${s.txt}; }` : ''}
+[data-cds="TurnStatus"] > [data-cds-row] { width:fit-content !important; max-width:100%; box-sizing:border-box; padding-inline:9px !important; margin-inline:0 !important; background:${s.bubbles ? s.s1 : 'transparent'}; border:1px solid ${s.line}; border-radius:${s.bubbles ? 6 : 0}px; }
+[data-cds="TurnStatus"] > [data-cds-row], [data-cds="TurnStatus"] > [data-cds-row] * { font-family:${s.mono} !important; font-size:12px !important; }
+[data-cds="TurnStatus"] > [data-cds-row-panel] .rounded-card { background:${s.s1} !important; border:1px solid ${s.line} !important; border-radius:5px !important; }
 [data-epitaxy-chat-column] { max-width:none !important; padding-inline:18px !important; }
 [data-cds="ChatComposer"] > [data-cds-part] { background:${s.s3} !important; border-radius:${s.bubbles ? 14 : 0}px !important; box-shadow:none !important; padding:10px !important; }
 [data-cds="ChatComposer"] [data-cds="ChatComposerEditor"] { color:${s.tx} !important; }

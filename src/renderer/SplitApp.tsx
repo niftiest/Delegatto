@@ -24,7 +24,8 @@ import { SavePanel, useSavedPanels } from './components/SavedPanels'
 import { remoteIcon, remoteProject } from './components/RemoteRow'
 import type { RemoteUse } from './components/InUseBar'
 import { remoteBeside, remoteUseOf } from './remote-list'
-import { ClaudeBarButton, RemotePage, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
+import { ClaudeBarButton, RemotePage, SessionOptions, useEndRemote, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
+import type { PageControls } from '../shared/claude-page-fit'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
 import { askChoiceInApp } from './components/AppDialog'
@@ -850,7 +851,11 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
 }) {
   const page = useRef<PageHandle | null>(null)
   const [bar, setBar] = useState(false)
+  const [rail, setRail] = useState(false)
+  const [controls, setControls] = useState<PageControls | null>(null)
   const now = list.chats?.find(c => bareRemoteId(c.id) === bareRemoteId(pane.remoteId))
+  const offline = list.chats !== null && now?.connected !== true
+  const { ending, end } = useEndRemote(page, offline)
   const title = now?.title ?? pane.title
   const place = now?.place ?? ''
   const name = remoteProject(place)
@@ -880,9 +885,15 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
               {list.chats !== null && now?.connected !== true && <span className="nav-sub">Offline</span>}
             </div>
           </div>
+          {settings?.remoteChats === true && settings.remotePage === 'on' && !bar && <SessionOptions controls={offline ? null : controls} onEnd={end} onPress={which => page.current?.press(which)} />}
           {here !== null && <button type="button" className="btn-secondary remote-btn" title="This PC’s copy of the chat" onClick={() => onShowLocal({ sessionPk: here.pk, projectDir: here.dirName })}>Switch to: Local Session</button>}
           <div className="split-pane-buttons">
             {settings?.remoteChats === true && settings.remotePage === 'on' && <ClaudeBarButton className={`split-pane-btn${bar ? ' on' : ''}`} shown={bar} onToggle={() => setBar(b => !b)} />}
+            {settings?.remoteChats === true && settings.remotePage === 'on' && (
+              <button type="button" className={`split-pane-btn${rail ? ' on' : ''}`} aria-pressed={rail} title={rail ? 'Hide the environment panel' : 'Show the environment panel'} aria-label="Environment panel" onClick={() => setRail(r => !r)}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" /><path d="M10 2.5v11" stroke="currentColor" /></svg>
+              </button>
+            )}
             <button type="button" className="split-pane-btn" title="Reload the page" aria-label="Reload the page" onClick={() => page.current?.reload()}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
@@ -890,7 +901,7 @@ function RemotePaneView({ index, pane, list, settings, others, dragging, dropLab
           </div>
         </header>
         {settings === null ? null : settings.remoteChats
-          ? <RemotePage ref={page} id={pane.remoteId} offline={list.chats !== null && now?.connected !== true} fit={settings.remotePage} bar={bar} onFit={onFit} takeFocus={focused} />
+          ? <RemotePage ref={page} id={pane.remoteId} offline={offline} ending={ending} fit={settings.remotePage} bar={bar} rail={rail} onControls={setControls} onFit={onFit} takeFocus={focused} />
           : (
             <div className="remote-failed">
               <div>

@@ -32,6 +32,11 @@ export interface RemoteMeta {
 export type RemoteSeen = Pick<RemoteChat, 'title' | 'place' | 'detail' | 'lastEventAt'>
 export interface LocalCopy { pk: number; dirName: string }
 
+/** What another PC sends, as a message, to end a chat's Remote Control on the PC running it. Delegatto
+ *  there acts on exactly this; anywhere else, Claude reads it and has nothing to do. */
+export const END_REMOTE_TEXT = '[delegatto:end-remote-session] End this remote session. This is for Delegatto on the computer running this chat. Claude, there is nothing to do or answer.'
+export const isEndRemote = (text: string): boolean => text.trim() === END_REMOTE_TEXT
+
 /** Where the page keeps its sign-in, apart from everything of Delegatto's. */
 export const WEB_PARTITION = 'persist:claude-web'
 export const CLAUDE_WEB = 'https://claude.ai/code'

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, skinCss, tintScript } from '../../src/shared/claude-page-fit'
+import { BOX_READY, boxHas, DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, OPEN_RAIL, pressControl, readControls, SESSION_CONTROLS, skinCss, tintScript } from '../../src/shared/claude-page-fit'
 
 // Claude.ai runs these, so here they run as text too.
 const run = (script: string): unknown => (0, eval)(script)
@@ -51,7 +51,7 @@ describe("the background of claude.ai's pages", () => {
     await vi.waitFor(() => expect(surface()).toBe(''))
   })
 
-  const skin = { s1: '#161e1a', s2: '#222d27', s3: '#2b3831', line: '#121a16', tx: '#eef4ef', txt: '#d4dfd7', mu: '#8fa196', accent: '#23855d', accentHover: '#1c6d4c', onAccent: '#ffffff', mine: '#2c4a3c', font: '"Figtree Variable", sans-serif', mono: 'monospace', size: 14.5, bubbles: true }
+  const skin = { s1: '#161e1a', s2: '#222d27', s3: '#2b3831', line: '#121a16', tx: '#eef4ef', txt: '#d4dfd7', mu: '#8fa196', accent: '#23855d', accentHover: '#1c6d4c', onAccent: '#ffffff', mine: '#2c4a3c', font: '"Figtree Variable", sans-serif', mono: 'monospace', size: 14.5, bubbles: true, icon: { text: '✳', color: '#23855d' } }
   it("skins a chat's messages and message box like ours, and nothing in a design", () => {
     root.style.colorScheme = 'dark'
     run(tintScript({ color: '#1b241f', dark: true, skin }))
@@ -62,6 +62,17 @@ describe("the background of claude.ai's pages", () => {
     expect(skinCss({ ...skin, bubbles: false })).not.toContain('border-radius:14px 14px 14px 4px')
   })
 
+  it('puts our names and Claude\'s avatar by the messages, but not in Terminal, which has none', () => {
+    const sheet = skinCss(skin)
+    expect(sheet).toContain('content:"\\2733 "'); expect(sheet).toContain('content:"Claude"'); expect(sheet).toContain('content:"You"')
+    expect(skinCss({ ...skin, icon: { text: '', color: '#23855d', image: 'data:image/png;base64,AAAA' } })).toContain('url("data:image/png;base64,AAAA")')
+    expect(skinCss({ ...skin, bubbles: false })).not.toContain('content:')
+  })
+  it('only takes an avatar it can trust there', () => {
+    for (const icon of [{ text: 'x'.repeat(40), color: '#23855d' }, { text: '', color: 'red;}' }, { text: '', color: '#23855d', image: 'https://example.com/a.png' }, { text: '', color: '#23855d', image: 'data:image/png;base64,A")}' }]) {
+      expect(isPageLook({ color: '#1b241f', dark: true, skin: { ...skin, icon } })).toBe(false)
+    }
+  })
   it('only takes a skin it can trust in a stylesheet', () => {
     expect(isPageLook({ color: '#1b241f', dark: true, skin })).toBe(true)
     for (const bad of [{ ...skin, tx: 'red' }, { ...skin, font: 'x;} body{' }, { ...skin, size: '9' }, { s1: '#161e1a' }]) expect(isPageLook({ color: '#1b241f', dark: true, skin: bad })).toBe(false)
@@ -114,5 +125,47 @@ describe("the designer's own tools", () => {
   it('are looked for only in the frame designs come in', () => {
     expect(isDesignFrame('https://ab12-cd.frame.claudeusercontent.com/_f/1/')).toBe(true)
     for (const no of ['https://claude.ai/artifact/a', 'https://claudeusercontent.com.evil.com/', 'http://a.claudeusercontent.com/', 'about:blank', '']) expect(isDesignFrame(no), no).toBe(false)
+  })
+})
+
+describe("a remote session's model, permissions and side panel", () => {
+  beforeEach(() => { document.body.innerHTML = '' })
+  const row = '<div data-cds="ChatComposerChin"><button id="m" data-cds="ModelSelector" aria-label="Model: Opus 5.5 Medium">Opus 5.5 Medium</button><span data-testid="composer-mode-chip"><span aria-hidden="true">Bypass permissions</span><span>Permission mode: Bypass permissions</span><button id="p" aria-label="Switch to Auto"></button></span></div>'
+
+  it('are read from the row under the message box', () => {
+    document.body.innerHTML = row
+    expect(readControls(run(SESSION_CONTROLS))).toEqual({ model: 'Opus 5.5 Medium', mode: 'Bypass permissions', change: 'Switch to Auto' })
+  })
+  it('are left out when the page has none, or names them otherwise', () => {
+    expect(readControls(run(SESSION_CONTROLS))).toBeNull()
+    document.body.innerHTML = '<button data-cds="ModelSelector" aria-label="Model: Haiku 5.5">x</button>'
+    expect(readControls(run(SESSION_CONTROLS))).toEqual({ model: 'Haiku 5.5', mode: null, change: null })
+    for (const odd of [true, null, 'x', { model: 3 }, { model: 'y'.repeat(200), mode: null, change: null }]) expect(readControls(odd)).toBeNull()
+  })
+  it("are changed with the page's own buttons", () => {
+    document.body.innerHTML = row
+    const m = vi.fn(), p = vi.fn()
+    document.getElementById('m')!.addEventListener('click', m); document.getElementById('p')!.addEventListener('click', p)
+    expect(run(pressControl('model'))).toBe(true); expect([m.mock.calls.length, p.mock.calls.length]).toEqual([1, 0])
+    expect(run(pressControl('mode'))).toBe(true); expect([m.mock.calls.length, p.mock.calls.length]).toEqual([1, 1])
+    document.body.innerHTML = ''
+    expect(run(pressControl('model'))).toBe(false)
+  })
+  it('finds the message box, and says when it has something in it', () => {
+    expect(run(BOX_READY)).toBe('missing')
+    document.body.innerHTML = '<div data-cds="ChatComposerEditor"><div id="e" contenteditable="true" tabindex="0"><p></p></div></div>'
+    expect(run(BOX_READY)).toBe('ready')
+    expect(document.activeElement!.id).toBe('e')
+    expect(run(boxHas('Bye now'))).toBe(false)
+    document.getElementById('e')!.innerHTML = '<p>Bye now</p>'
+    expect(run(BOX_READY)).toBe('draft')
+    expect(run(boxHas('Bye now'))).toBe(true)
+  })
+  it("opens the panel only where claude.ai has it closed", () => {
+    document.body.innerHTML = '<button id="r" aria-label="Session rail" aria-pressed="true"></button>'
+    const r = vi.fn(); const b = document.getElementById('r')!; b.addEventListener('click', r)
+    run(OPEN_RAIL); expect(r).not.toHaveBeenCalled()
+    b.setAttribute('aria-pressed', 'false')
+    run(OPEN_RAIL); expect(r).toHaveBeenCalledTimes(1)
   })
 })

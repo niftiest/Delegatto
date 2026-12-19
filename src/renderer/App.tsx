@@ -792,7 +792,7 @@ export function App() {
   const inProject = channels.find(c => remoteChat !== null && remoteUses.get(c.dirName)?.id === remoteChat.id)
   const pickProject = (p: ChannelRow): void => {
     const use = remoteUses.get(p.dirName)
-    if (use !== undefined) openRemote(use)
+    if (use !== undefined && settings?.remoteOpens !== 'local') openRemote(use)
     else void openProject(p).then(focusComposer)
   }
   const openUse = session === null ? null : remoteUseOf(remoteList.chats, session.id)

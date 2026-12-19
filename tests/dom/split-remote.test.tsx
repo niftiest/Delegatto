@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { FIT_CSS, REMOTE_BAR_CSS } from '../../src/shared/claude-page-fit'
+import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS } from '../../src/shared/claude-page-fit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { fake } from './fake-api'
@@ -131,8 +131,10 @@ describe('remote sessions in the split window', () => {
       return insertCSS
     })
     await act(async () => { for (const i of [0, 2]) page(i)!.dispatchEvent(new Event('dom-ready')) }); await flush()
-    for (const css of webs) expect(css).toHaveBeenLastCalledWith(FIT_CSS + REMOTE_BAR_CSS)
+    for (const css of webs) expect(css).toHaveBeenLastCalledWith(FIT_CSS + REMOTE_BAR_CSS + REMOTE_RAIL_CSS)
     fireEvent.click(within(pane(0)).getByRole('button', { name: "claude.ai's bar" })); await flush()
+    expect(webs[0]).toHaveBeenLastCalledWith(FIT_CSS + REMOTE_RAIL_CSS)
+    fireEvent.click(within(pane(0)).getByRole('button', { name: 'Environment panel' })); await flush()
     expect(webs[0]).toHaveBeenLastCalledWith(FIT_CSS)
     expect(webs[1]).toHaveBeenCalledTimes(1)
     expect(within(pane(1)).queryByRole('button', { name: "claude.ai's bar" })).toBeNull()

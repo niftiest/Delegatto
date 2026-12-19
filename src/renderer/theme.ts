@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, type AppTheme, type AppThemeScope } from '../shared/shell-types'
+import { DEFAULT_THEME, type AppTheme, type AppThemeScope, type ChannelIcon } from '../shared/shell-types'
 import { validThemeId, isLocalTheme, type LocalTheme } from '../shared/themes'
 import { SKIN_COLORS, type PageLook, type PageSkin } from '../shared/claude-page-fit'
 import { THEME_COLOR_VARS, isDark, parseColor, themeColorVars, toHex, type SurfaceSelectors, type ThemeBase, type ThemeColors } from '../shared/theme-colors'
@@ -108,7 +108,7 @@ export function themeBaseColors(): ThemeBase {
 }
 
 /** The background chats have now, with your colours. Null for one that can't be read. */
-export function chatLook(c: ThemeChoice, fontScale = 100): PageLook | null {
+export function chatLook(c: ThemeChoice, fontScale = 100, claudeIcon: ChannelIcon = { kind: 'initials' }): PageLook | null {
   // Terminal can cover the chat alone, which then has its own.
   const theme = chatPaneTheme(c)
   const probe = theme === undefined ? document.documentElement : document.body.appendChild(Object.assign(document.createElement('div'), { hidden: true }))
@@ -116,22 +116,30 @@ export function chatLook(c: ThemeChoice, fontScale = 100): PageLook | null {
   const css = getComputedStyle(probe)
   const read = (name: string): string => css.getPropertyValue(name).trim()
   const color = parseColor(read('--bg'))
-  const skin = color === null ? undefined : skinOf(read, c, fontScale)
+  const skin = color === null ? undefined : skinOf(read, c, fontScale, claudeIcon)
   if (theme !== undefined) probe.remove()
   return color === null ? null : { color: toHex(color), dark: isDark(color), ...(skin !== undefined ? { skin } : {}) }
 }
 
 const SKIN_VARS: Partial<Record<typeof SKIN_COLORS[number], string>> = { accentHover: '--accent-hover', onAccent: '--on-accent', mine: '--bubble-me' }
 /** Undefined when one of the colors can't be read: half a skin would look worse than none. */
-function skinOf(read: (name: string) => string, c: ThemeChoice, fontScale: number): PageSkin | undefined {
+function skinOf(read: (name: string) => string, c: ThemeChoice, fontScale: number, claudeIcon: ChannelIcon): PageSkin | undefined {
   const colors: Partial<Record<typeof SKIN_COLORS[number], string>> = {}
   for (const k of SKIN_COLORS) {
-    const rgb = parseColor(read(SKIN_VARS[k] ?? `--${k}`))
+    const value = read(SKIN_VARS[k] ?? `--${k}`)
+    const rgb = parseColor(value === 'transparent' ? read('--bg') : value)
     if (rgb === null) return undefined
     colors[k] = toHex(rgb)
   }
   const own = document.documentElement.hasAttribute('data-custom-font') ? `${read('--app-font')}, ` : ''
-  return { ...colors as Record<typeof SKIN_COLORS[number], string>, font: own + read('--default-font'), mono: read('--mono'), size: 14.5 * fontScale / 100, bubbles: c.theme !== 'terminal' }
+  return { ...colors as Record<typeof SKIN_COLORS[number], string>, font: own + read('--default-font'), mono: read('--mono'), size: 14.5 * fontScale / 100, bubbles: c.theme !== 'terminal', icon: avatarOf(claudeIcon, colors as Record<typeof SKIN_COLORS[number], string>) }
+}
+/** As ClaudeAvatar draws it. */
+function avatarOf(icon: ChannelIcon, colors: { s3: string; accent: string }): PageSkin['icon'] {
+  if (icon.kind === 'emoji') return { text: icon.emoji, color: colors.s3 }
+  if (icon.kind === 'color') return { text: '', color: icon.color }
+  if (icon.kind === 'image') return { text: '', color: colors.accent, image: icon.dataUrl }
+  return { text: '✳', color: colors.accent }
 }
 
 function setColorsStyle(text: string): void {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useMemo, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { api } from '../api'
-import { bareRemoteId, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, hasStrayed, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat, type RemoteMeta } from '../../shared/remote-chats'
-import { FIT_CSS, REMOTE_BAR_CSS, NOTICE_SHOWN, PRESS_NOTICE } from '../../shared/claude-page-fit'
+import { askInApp } from './AppDialog'
+import { bareRemoteId, END_REMOTE_TEXT, CLAUDE_TOO_OLD, CLAUDE_WEB, CLAUDE_WEB_HOME, hasStrayed, remoteChatUrl, signedInAt, WEB_PARTITION, type ClaudeUpdateState, type LocalCopy, type RemoteChat, type RemoteMeta } from '../../shared/remote-chats'
+import { FIT_CSS, REMOTE_BAR_CSS, REMOTE_RAIL_CSS, BOX_READY, boxHas, OPEN_RAIL, pressControl, readControls, SESSION_CONTROLS, NOTICE_SHOWN, PRESS_NOTICE, type PageControls } from '../../shared/claude-page-fit'
 import type { AppSettings } from '../../shared/shell-types'
 import { dressRemotes, type RemoteRowActions, type RemoteShown } from '../remote-list'
 import { OfflineMark, RemoteRow } from './RemoteRow'
@@ -317,8 +318,13 @@ interface WebView extends HTMLElement {
   getWebContentsId: () => number
   loadURL: (url: string) => Promise<void>
   executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>
+  insertText: (text: string) => Promise<void>
+  sendInputEvent: (event: { type: 'keyDown' | 'keyUp'; keyCode: string }) => Promise<void>
 }
-export interface PageHandle { reload: () => void; loading: () => boolean }
+/** What became of a message: 'draft' when the user has one of their own in the box. */
+type Said = 'sent' | 'draft' | 'failed'
+const SENT_WITHIN_MS = 3000
+export interface PageHandle { reload: () => void; loading: () => boolean; press: (which: 'model' | 'mode') => void; say: (text: string) => Promise<Said> }
 const NOTICE_EVERY_MS = 2000
 
 /** Something already open was picked again: its page goes back to it, if it has gone elsewhere. */
@@ -327,13 +333,17 @@ export const bringPageBack = (url: string): void => { window.dispatchEvent(new C
 
 /** A page of claude.ai's own. Delegatto shows it, and goes by nothing but its address unless the
  *  user allowed more: `fitCss` and `watchNotice`. */
-export function ClaudePage({ url, subject, fitCss = null, watchNotice = false, takeFocus = true, onSignedIn, ref }: {
+export function ClaudePage({ url, subject, fitCss = null, watchNotice = false, openRail = false, onControls, takeFocus = true, onSignedIn, ref }: {
   url: string
   /** What it's open for. With this, there's a way back when the page goes elsewhere. */
   subject?: 'chat' | 'design'
   /** Styles that fit the page in. */
   fitCss?: string | null
   watchNotice?: boolean
+  /** Its side panel is wanted, so claude.ai must have it on. */
+  openRail?: boolean
+  /** Its model and permissions, looked at along with the notice. */
+  onControls?: (controls: PageControls | null) => void
   /** The reminder may take the cursor. Not from another pane being typed in. */
   takeFocus?: boolean
   /** Each time it moves: signed in, signed out, or null for a page that doesn't say. */
@@ -367,6 +377,21 @@ export function ClaudePage({ url, subject, fitCss = null, watchNotice = false, t
     }, NOTICE_EVERY_MS)
     return () => clearInterval(timer)
   }, [watchNotice, loads, url])
+  const controls = useRef(onControls)
+  controls.current = onControls
+  useEffect(() => {
+    const el = view.current
+    if (el === null || !watchNotice || loads === 0 || controls.current === undefined) { controls.current?.(null); return }
+    const look = (): void => { void el.executeJavaScript(SESSION_CONTROLS).then(x => controls.current?.(readControls(x))).catch(() => { /* Between pages. */ }) }
+    look()
+    const timer = setInterval(look, NOTICE_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [watchNotice, loads])
+  useEffect(() => {
+    const el = view.current
+    if (el === null || !openRail || loads === 0) return
+    void el.executeJavaScript(OPEN_RAIL).catch(() => { /* Between pages. */ })
+  }, [openRail, loads])
   const [strayed, setStrayed] = useState(false)
   const goBack = useCallback((): void => { void view.current?.loadURL(url).catch(() => { /* did-fail-load says so. */ }) }, [url])
   useEffect(() => {
@@ -377,7 +402,32 @@ export function ClaudePage({ url, subject, fitCss = null, watchNotice = false, t
   }, [strayed, url, goBack])
   const told = useRef(onSignedIn)
   told.current = onSignedIn
-  useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true }), [])
+  useImperativeHandle(ref, () => ({ reload: () => { setFailure(null); view.current?.reload() }, loading: () => view.current?.isLoading?.() === true,
+    press: which => {
+      const el = view.current
+      if (el === null) return
+      // The keys, Esc among them, go to the menu that opens.
+      el.focus()
+      void el.executeJavaScript(pressControl(which), true).catch(() => { /* Between pages. */ })
+    },
+    say: async text => {
+      const el = view.current
+      if (el === null) return 'failed'
+      try {
+        el.focus()
+        const box = await el.executeJavaScript(BOX_READY)
+        if (box !== 'ready') return box === 'draft' ? 'draft' : 'failed'
+        await el.insertText(text)
+        if (await el.executeJavaScript(boxHas(text)) !== true) return 'failed'
+        await el.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+        await el.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+        for (let waited = 0; waited < SENT_WITHIN_MS; waited += 200) {
+          await new Promise(r => setTimeout(r, 200))
+          if (await el.executeJavaScript(boxHas(text)) !== true) return 'sent'
+        }
+      } catch { /* Between pages. */ }
+      return 'failed'
+    } }), [])
   useEffect(() => {
     const el = view.current
     if (el === null) return
@@ -462,15 +512,88 @@ export function ClaudeBarButton({ shown, className = 'btn-secondary remote-btn',
   )
 }
 
+/** How ending a session from here is going: null when it isn't, or is done. */
+export type Ending = 'ending' | 'slow' | 'draft' | 'failed' | null
+const END_WITHIN_MS = 60_000
+const ENDING_TEXT: Record<Exclude<Ending, null>, string> = {
+  ending: 'Ending the remote session…',
+  slow: 'The PC running this chat hasn’t ended the session. It needs Delegatto 1.29.0 or newer there.',
+  draft: 'There’s a message you haven’t sent in the box below. Send or clear it, then end the session.',
+  failed: 'Couldn’t tell the PC running this chat to end the session. Reload the page and try again.'
+}
+
+/** Ends a session on the PC running it, once the user agrees. The list says when it has gone. */
+export function useEndRemote(page: { current: PageHandle | null }, gone: boolean): { ending: Ending; end: () => void } {
+  const [ending, setEnding] = useState<Ending>(null)
+  useEffect(() => { if (gone) setEnding(null) }, [gone])
+  useEffect(() => {
+    if (ending !== 'ending') return
+    const look = setInterval(lookAgain, 5000)
+    const slow = setTimeout(() => setEnding('slow'), END_WITHIN_MS)
+    return () => { clearInterval(look); clearTimeout(slow) }
+  }, [ending])
+  const end = (): void => {
+    void askInApp({
+      title: 'End this remote session?',
+      detail: ['You won’t be able to open this chat from here, or turn Remote Control back on from here. That can only be done at the PC running it.', 'The chat itself stays on that PC. Remote Control goes off even if it was set to stay on.'],
+      buttons: [{ label: 'Cancel', kind: 'secondary' }, { label: 'End session', kind: 'primary' }], defaultIndex: 1, cancelIndex: 0
+    }).then(async answer => {
+      if (answer !== 1) return
+      setEnding('ending')
+      const said = await page.current?.say(END_REMOTE_TEXT) ?? 'failed'
+      if (said !== 'sent') setEnding(said)
+    })
+  }
+  return { ending, end }
+}
+
+/** The session's model and permissions, where a chat here has its own. They're claude.ai's, and so is the
+ *  menu the model opens. */
+export function SessionOptions({ controls, onEnd, onPress }: { controls: PageControls | null; onEnd: () => void; onPress: (which: 'model' | 'mode') => void }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent): void => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+  if (controls === null) return null
+  const { model, mode, change } = controls
+  const press = (which: 'model' | 'mode'): void => { setOpen(false); onPress(which) }
+  return (
+    <div className="project-options" ref={root}>
+      <button type="button" className="chead-term session-options" aria-expanded={open} title={[model, mode].filter(x => x !== null).join(' · ')} onClick={() => setOpen(o => !o)}>Session options</button>
+      {open && (
+        <div className="mcp-pop project-options-pop" role="dialog" aria-label="Session options">
+          {mode !== null && (
+            <div className="project-option"><span>Permissions</span><span className="session-option-value">{mode}</span></div>
+          )}
+          {change !== null && <button type="button" className="project-options-link session-option-change" onClick={() => press('mode')}>{change}</button>}
+          {model !== null && (
+            <div className="project-option"><span>Model</span>
+              <button type="button" className="chead-select" aria-label={`Model: ${model}`} aria-haspopup="menu" onClick={() => press('model')}>{model} ▾</button></div>
+          )}
+          <button type="button" className="project-options-link session-end" title="Turns Remote Control off for this chat, on the PC running it" onClick={() => { setOpen(false); onEnd() }}>End remote session</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** The question about adjusting the page while it's unanswered, then the page. */
-export function RemotePage({ id, offline = false, fit, bar, onFit, shown = true, takeFocus, ref }: {
+export function RemotePage({ id, offline = false, fit, bar, rail, onFit, onControls, ending = null, shown = true, takeFocus, ref }: {
   id: string
+  ending?: Ending
   /** Its PC can't be reached now. */
   offline?: boolean
   /** Whether Delegatto may adjust the page. */
   fit: AppSettings['remotePage']
   /** Claude.ai's own bar, wanted back for now. */
   bar: boolean
+  /** Claude.ai's side panel, with the session's environment and outputs. */
+  rail: boolean
+  onControls?: (controls: PageControls | null) => void
   onFit: (choice: 'on' | 'off') => void
   shown?: boolean
   takeFocus?: boolean
@@ -483,15 +606,17 @@ export function RemotePage({ id, offline = false, fit, bar, onFit, shown = true,
           <OfflineMark /><span>This session is offline. You can read it, but Claude can't answer until Claude Code is open in it again on its PC.</span>
         </div>
       )}
+      {ending !== null && !offline && <div className="remote-ask" role="status"><span>{ENDING_TEXT[ending]}</span></div>}
       {fit === 'ask' && (
         <div className="remote-ask" role="region" aria-label="Fit claude.ai's page">
-          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, gives it your theme's background, and checks the page for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
+          <span>Let Delegatto fit this page in? It hides claude.ai's sidebar and bar, with a button to bring the bar back, matches it to your theme, and puts the session's model and permissions in the bar above. To do that it reads those two labels, and it checks for one notice, so it can tell you when claude.ai wants you to sign in again. Change it any time in Settings &gt; Experimental.</span>
           <button type="button" className="btn-secondary remote-btn" onClick={() => onFit('off')}>Keep it as it is</button>
           <button type="button" className="btn-primary remote-btn" onClick={() => onFit('on')}>Allow</button>
         </div>
       )}
       {/* Claude.ai's home page keeps its sidebar: there, it's the only list of chats. */}
-      <ClaudePage ref={ref} url={remoteChatUrl(id)} subject="chat" fitCss={fit !== 'on' || id === '' ? null : bar ? FIT_CSS : FIT_CSS + REMOTE_BAR_CSS} watchNotice={fit === 'on' && shown} takeFocus={takeFocus} />
+      <ClaudePage ref={ref} url={remoteChatUrl(id)} subject="chat" fitCss={fit !== 'on' || id === '' ? null : FIT_CSS + (bar ? '' : REMOTE_BAR_CSS) + (rail ? '' : REMOTE_RAIL_CSS)} watchNotice={fit === 'on' && shown}
+        openRail={fit === 'on' && id !== '' && rail} onControls={id === '' ? undefined : onControls} takeFocus={takeFocus} />
     </>
   )
 }
@@ -515,6 +640,10 @@ export function RemoteChatView({ chat, offline, away, copy, here, tools, fit, on
 }) {
   const page = useRef<PageHandle | null>(null)
   const [bar, setBar] = useState(false)
+  const [rail, setRail] = useState(false)
+  const [controls, setControls] = useState<PageControls | null>(null)
+  const fitted = fit === 'on' && chat.id !== ''
+  const { ending, end } = useEndRemote(page, offline)
   return (
     <section className={`remote-view${away ? ' away' : ''}`} aria-label={chat.title} aria-hidden={away}>
       <header className="chead">
@@ -525,11 +654,23 @@ export function RemoteChatView({ chat, offline, away, copy, here, tools, fit, on
         {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
         {here !== null && <button type="button" className="btn-secondary remote-btn" title="This PC’s copy of the chat, and the project’s other chats" onClick={() => onOpenCopy(here)}>Switch to: Local Session</button>}
         {tools}
-        {fit === 'on' && chat.id !== '' && <ClaudeBarButton shown={bar} onToggle={() => setBar(b => !b)} />}
+        {fitted && !bar && <SessionOptions controls={offline ? null : controls} onEnd={end} onPress={which => page.current?.press(which)} />}
+        {fitted && <ClaudeBarButton shown={bar} onToggle={() => setBar(b => !b)} />}
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>
         <button type="button" className="btn-secondary remote-btn" onClick={onClose}>Close</button>
       </header>
-      <RemotePage ref={page} id={chat.id} offline={offline} fit={fit} bar={bar} onFit={onFit} shown={!away} />
+      <div className="remote-body">
+        <div className="remote-body-page">
+          <RemotePage ref={page} id={chat.id} offline={offline} fit={fit} bar={bar} rail={rail} onFit={onFit} onControls={setControls} ending={ending} shown={!away} />
+        </div>
+        {fitted && (
+          <aside className="crail-collapsed side-strip" aria-label="Environment">
+            <button type="button" className="crail-strip-expand" aria-expanded={rail} title={rail ? 'Hide the environment panel' : 'Show the environment panel'} aria-label={rail ? 'Hide the environment panel' : 'Show the environment panel'} onClick={() => setRail(r => !r)}>{rail ? '»' : '«'}</button>
+            <div className="crail-strip-div" />
+            <button type="button" className="side-strip-name" title="The session's environment and outputs" onClick={() => setRail(r => !r)}>Environment</button>
+          </aside>
+        )}
+      </div>
     </section>
   )
 }

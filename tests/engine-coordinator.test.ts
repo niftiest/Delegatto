@@ -1,3 +1,4 @@
+import { END_REMOTE_TEXT } from '../src/shared/remote-chats'
 import { describe, it, expect, vi } from 'vitest'
 import {
   EngineCoordinator,
@@ -991,6 +992,48 @@ describe('EngineCoordinator -- Remote Control for one chat', () => {
     pool.emit('session-1', { kind: 'exit', code: 0 })
     expect(coordinator.remoteControlUrl(1)).toBeNull()
     expect(seen.filter(e => e.kind === 'remoteControl').at(-1)).toEqual({ kind: 'remoteControl', url: null })
+  })
+
+  describe("ended from another PC", () => {
+    const at = (ms: number): string => new Date(Date.now() + ms).toISOString()
+    const rows = (...r: object[]): StreamedRow[] => r.map((row, seq) => ({ row, byteOffset: 0, seq }) as unknown as StreamedRow)
+    const queued = (text: string, ms = 1000): object => ({ type: 'queue-operation', operation: 'enqueue', timestamp: at(ms), content: text })
+    const said = (text: string, ms = 1000): object => ({ type: 'user', uuid: 'u9', timestamp: at(ms), message: { role: 'user', content: text } })
+    const start = async (): Promise<{ pool: RemotePool; tail: FakeWatcher; kept: Map<number, boolean>; coordinator: EngineCoordinator }> => {
+      const pool = new RemotePool(); const kept = new Map<number, boolean>()
+      const { coordinator, watchers } = makeCoordinator({ pool, rememberRemote: (pk, v) => { kept.set(pk, v) } })
+      await coordinator.setRemoteControl(1, true)
+      return { pool, tail: watchers.at(-1)!, kept, coordinator }
+    }
+
+    it('goes off for good, and Claude is stopped from answering the message that asked', async () => {
+      const { pool, tail, kept, coordinator } = await start()
+      tail.emitRows(rows(queued(END_REMOTE_TEXT), said(END_REMOTE_TEXT)))
+      await vi.waitFor(() => expect(coordinator.isRemoteControlOn(1)).toBe(false))
+      expect(pool.asked.at(-1)).toEqual({ subtype: 'remote_control', extra: { enabled: false } })
+      expect(pool.asked).toHaveLength(2)
+      expect(kept.get(1)).toBe(false)
+      expect(pool.interruptCalls).toEqual(['session-1'])
+      expect(tail.stopCalls).toBe(1)
+    })
+    it('lets Claude finish what it was already doing', async () => {
+      const { pool, tail, coordinator } = await start()
+      tail.emitRows(rows(queued(END_REMOTE_TEXT)))
+      await vi.waitFor(() => expect(coordinator.isRemoteControlOn(1)).toBe(false))
+      expect(pool.interruptCalls).toEqual([])
+    })
+    it('takes no notice of an old one, or of a message that only mentions it', async () => {
+      const { pool, tail, coordinator } = await start()
+      tail.emitRows(rows(queued(END_REMOTE_TEXT, -60_000), queued(`What does "${END_REMOTE_TEXT}" do?`), { type: 'assistant', uuid: 'a', timestamp: at(1000), message: { role: 'assistant', content: [{ type: 'text', text: END_REMOTE_TEXT }] } }))
+      await new Promise(r => setTimeout(r, 10))
+      expect(coordinator.isRemoteControlOn(1)).toBe(true)
+      expect(pool.interruptCalls).toEqual([])
+    })
+    it('stops watching for it when Remote Control ends another way', async () => {
+      const { pool, tail } = await start()
+      pool.emit('session-1', { kind: 'exit', code: 0 })
+      expect(tail.stopCalls).toBe(1)
+    })
   })
 
   it('remembers each chat until it is turned off, or its process ends by itself', async () => {

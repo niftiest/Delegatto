@@ -3,6 +3,7 @@ import { safeExtraFlags, type SpawnSpec } from './transport'
 import { isSignedOutError } from '../../shared/login-types'
 import { alwaysAllowChanges, outsideFolder, sessionRuleStrings } from '../../shared/permission-scope'
 import { allowAlwaysRule } from './permission-bridge'
+import { isEndRemote } from '../../shared/remote-chats'
 import type { StreamedRow } from '../jsonl/stream'
 import { RESUME_NOTE } from '../jsonl/synthetic'
 import type { ContentBlock } from '../../shared/types'
@@ -64,6 +65,12 @@ export interface PoolLike {
   noteDirAdded?(sessionKey: string, dir: string): void
   request?(sessionKey: string, subtype: string, extra?: object, timeoutMs?: number): Promise<unknown> | null
   setRemote?(sessionKey: string, on: boolean): void
+}
+
+/** A message's text, whether it was saved as text or as blocks. */
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content
+  return Array.isArray(content) ? content.map(b => (typeof b?.text === 'string' ? b.text : '')).join('') : ''
 }
 
 export interface WatcherLike {
@@ -363,9 +370,44 @@ export class EngineCoordinator {
     if (enabled) {
       this.remoteUrls.set(sessionPk, url)
       this.deps.rememberRemote?.(sessionPk, true)
-    } else this.remoteUrls.delete(sessionPk)
+      this.watchForEnd(sessionPk, info)
+    } else {
+      this.remoteUrls.delete(sessionPk)
+      this.stopWatchingForEnd(sessionPk)
+    }
     this.emitEvent(sessionPk, { kind: 'remoteControl', url })
     return { ok: true, url }
+  }
+
+  /** A tail of its own for each chat under Remote Control: its other one is only there while it's open. */
+  private readonly endWatchers = new Map<number, WatcherLike>()
+  private stopWatchingForEnd(sessionPk: number): void {
+    this.endWatchers.get(sessionPk)?.stop()
+    this.endWatchers.delete(sessionPk)
+  }
+
+  /** Turns Remote Control off when another PC asks for it (see END_REMOTE_TEXT). Claude Code writes a
+   *  message to the transcript as it arrives, even while Claude is busy. */
+  private watchForEnd(sessionPk: number, info: SessionInfo): void {
+    this.stopWatchingForEnd(sessionPk)
+    const since = Date.now()
+    let ended = false
+    const watcher = this.deps.makeWatcher()
+    this.endWatchers.set(sessionPk, watcher)
+    watcher.watch(info.filePath, info.indexedOffset, rows => {
+      for (const { row } of rows) {
+        const r = row as { type?: unknown; operation?: unknown; content?: unknown; timestamp?: unknown; isSidechain?: unknown; message?: { content?: unknown } }
+        const queued = r.type === 'queue-operation' && r.operation === 'enqueue'
+        if (!queued && (r.type !== 'user' || r.isSidechain === true)) continue
+        // One from an earlier time it was on has been dealt with.
+        if (typeof r.timestamp !== 'string' || !(Date.parse(r.timestamp) >= since) || !isEndRemote(textOf(queued ? r.content : r.message?.content))) continue
+        // It started a turn of its own. Queued behind something else, it doesn't, and that goes on.
+        if (!queued) this.deps.pool.interrupt(info.sessionKey)
+        if (ended) continue
+        ended = true
+        void this.setRemoteControl(sessionPk, false).then(r => { if (!r.ok) { ended = false; console.error('[remote control] ending it from another PC failed', r.error) } })
+      }
+    })
   }
 
   /** The message each chat's current turn was started with, until that turn ends. */
@@ -652,6 +694,7 @@ export class EngineCoordinator {
   disposeAll(): void {
     for (const timer of this.remoteForgets.values()) clearTimeout(timer)
     this.remoteForgets.clear()
+    for (const pk of [...this.endWatchers.keys()]) this.stopWatchingForEnd(pk)
     for (const watcher of this.watchers.values()) watcher.stop()
     this.watchers.clear()
     this.sessionInfoByPk.clear()
@@ -792,6 +835,7 @@ export class EngineCoordinator {
       if (e.kind === 'commandLifecycle') this.noteLifecycle(e.uuid, e.state)
       // Remote Control lives in the process: when it ends, so does that.
       if (e.kind === 'exit' && this.remoteUrls.delete(sessionPk)) {
+        this.stopWatchingForEnd(sessionPk)
         this.forgetRemoteLater(sessionPk)
         this.emitEvent(sessionPk, { kind: 'remoteControl', url: null })
       }
