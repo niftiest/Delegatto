@@ -28,24 +28,84 @@ export function isDesignFrame(url: string): boolean {
 }
 
 /** The chat's background here, and whether the theme is a dark one. */
-export interface PageLook { color: string; dark: boolean }
+export interface PageLook { color: string; dark: boolean; skin?: PageSkin }
+/** The rest of the theme, for a remote session's page to look like a chat here. */
+export interface PageSkin {
+  s1: string; s2: string; s3: string; line: string; tx: string; txt: string; mu: string
+  accent: string; accentHover: string; onAccent: string
+  /** The user's own bubble. */
+  mine: string
+  font: string; mono: string
+  /** Of a message's text, in px. */
+  size: number
+  /** Terminal has none. */
+  bubbles: boolean
+}
+export const SKIN_COLORS = ['s1', 's2', 's3', 'line', 'tx', 'txt', 'mu', 'accent', 'accentHover', 'onAccent', 'mine'] as const
+const isHex = (x: unknown): boolean => typeof x === 'string' && /^#[0-9a-f]{6}$/.test(x)
+/** Font names only, with nothing that could end the rule they go in. */
+const isFont = (x: unknown): boolean => typeof x === 'string' && x.length < 400 && /^[\w\s",'.-]+$/.test(x)
+function isSkin(x: unknown): x is PageSkin {
+  const s = x as PageSkin | null
+  return typeof s === 'object' && s !== null && SKIN_COLORS.every(k => isHex(s[k])) && isFont(s.font) && isFont(s.mono) &&
+    typeof s.size === 'number' && s.size > 5 && s.size < 60 && typeof s.bubbles === 'boolean'
+}
 export function isPageLook(x: unknown): x is PageLook {
   const l = x as PageLook | null
-  return typeof l === 'object' && l !== null && typeof l.color === 'string' && /^#[0-9a-f]{6}$/.test(l.color) && typeof l.dark === 'boolean'
+  return typeof l === 'object' && l !== null && typeof l.color === 'string' && /^#[0-9a-f]{6}$/.test(l.color) && typeof l.dark === 'boolean' && (l.skin === undefined || isSkin(l.skin))
 }
+
+/** A chat here, on claude.ai's page: our colors by its color variables, then bubbles and the message
+ *  box by the names its own parts carry (data-cds). Any it renames goes back to its own look. */
+export function skinCss(s: PageSkin): string {
+  const vars: Record<string, string> = {
+    '--cds-text-primary': s.tx, '--cds-text-secondary': s.mu, '--cds-text-placeholder': s.mu, '--cds-text-accent': s.accent,
+    '--cds-surface-popover': s.s2, '--cds-surface-2': s.s1, '--cds-surface-3': s.s2, '--cds-surface-panel': s.s1, '--cds-surface-sidebar': s.s1,
+    '--cds-border': s.line, '--cds-border-line': s.line, '--cds-border-line-muted': s.line, '--cds-border-strong': s.s3,
+    '--cds-bg-neutral': s.s2, '--cds-bg-neutral-hover': s.s3, '--cds-bg-user-message': s.mine,
+    '--cds-role-accent-fill': s.accent, '--cds-role-accent-fill-hover': s.accentHover, '--cds-role-accent-on': s.onAccent,
+    '--cds-font-sans': s.font, '--font-sans': s.font, '--font-ui': s.font, '--font-anthropic-sans': s.font, '--cds-font-mono': s.mono, '--font-mono': s.mono,
+    '--transcript-measure': '9999px'
+  }
+  const bubble = `padding:11px 15px !important; font-size:${s.size}px !important; line-height:1.5 !important;`
+  return `:root, .cds-root, [data-transcript-width] { ${Object.entries(vars).map(([k, v]) => `${k}:${v} !important;`).join(' ')} }
+body, [data-cds="UserMessage"], [data-cds="AssistantMessage"], [data-cds="Prose"], [data-cds="ChatComposer"] { font-family:${s.font} !important; }
+[data-cds="Prose"] :is(code, pre, pre *) { font-family:${s.mono} !important; }
+[data-cds="Prose"] :not(pre) > code { background:${s.s3} !important; color:${s.txt} !important; border-color:transparent !important; }
+[data-cds="Prose"] a { color:${s.accent} !important; }
+${s.bubbles ? `
+[data-cds="UserMessage"] .cds-message-bubble { ${bubble} max-width:620px !important; background:${s.mine} !important; color:${s.tx} !important; border-radius:14px 14px 4px 14px !important; }
+[data-cds="AssistantMessage"] [data-cds="Prose"] { ${bubble} box-sizing:border-box; width:fit-content !important; max-width:min(780px, 100%) !important; background:${s.s1} !important; color:${s.txt} !important; border-radius:14px 14px 14px 4px !important; }
+[data-cds="AssistantMessage"] [data-cds="Prose"]:has(table) { max-width:min(1180px, 100%) !important; }
+[data-cds="AssistantMessage"] [data-cds="TurnStatus"] { max-width:780px; }` : ''}
+[data-epitaxy-chat-column] { max-width:none !important; padding-inline:18px !important; }
+[data-cds="ChatComposer"] > [data-cds-part] { background:${s.s3} !important; border-radius:${s.bubbles ? 14 : 0}px !important; box-shadow:none !important; padding:10px !important; }
+[data-cds="ChatComposer"] [data-cds="ChatComposerEditor"] { color:${s.tx} !important; }
+[data-cds="ChatComposer"] .cds-composer-trailing [data-cds-variant="primary"] .cds-btn-back { background:${s.accent} !important; border-radius:50% !important; }`
+}
+
+/** Runs in claude.ai's page: adds a font from its file's contents, once. */
+export const fontScript = (family: string, base64: string): string => `(() => {
+  const family = ${JSON.stringify(family)}
+  if ([...document.fonts].some(f => f.family.replace(/"/g, '') === family)) return
+  const font = new FontFace(family, Uint8Array.from(atob(${JSON.stringify(base64)}), c => c.charCodeAt(0)), { weight: '100 900' })
+  document.fonts.add(font)
+  void font.load()
+})()`
 
 /** Runs in claude.ai's page, and in the designer's frame. Gives its background the chat's color, by the
  *  variables both draw it from, so a design's own colors stay. Only while the page is as light or
  *  dark as the theme, or its text wouldn't show. If claude.ai renames them, it keeps its own. */
 export const tintScript = (look: PageLook | null): string => `(() => {
   if (window.__delegattoTint) window.__delegattoTint()
-  const look = ${JSON.stringify(look)}
+  const look = ${JSON.stringify(look === null ? null : { color: look.color, dark: look.dark })}
   if (!look) return
   const root = document.documentElement
   const names = ['--cds-page-bg', '--cds-surface-1', '--om-bg-canvas', '--color-om-bg-canvas', '--df-bg-page', '--tile-shell-ground', ...(location.hostname === 'claude.ai' ? ['--bg'] : [])]
   // The designer starts its colors over on a second root inside the page.
   const sheet = new CSSStyleSheet()
-  sheet.replaceSync(':root, .cds-root { ' + names.map(n => n + ':' + look.color + ' !important;').join(' ') + ' }')
+  const skin = location.hostname === 'claude.ai' ? ${JSON.stringify(look?.skin === undefined ? '' : skinCss(look.skin))} : ''
+  sheet.replaceSync(skin + ' :root, .cds-root { ' + names.map(n => n + ':' + look.color + ' !important;').join(' ') + ' }')
   const others = () => [...document.adoptedStyleSheets].filter(s => s !== sheet)
   const system = matchMedia('(prefers-color-scheme: dark)')
   const apply = () => {

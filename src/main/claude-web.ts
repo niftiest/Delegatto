@@ -1,5 +1,7 @@
-import { nativeTheme, session, shell, webContents, type BrowserWindow, type WebContents } from 'electron'
-import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, tintScript, type PageLook } from '../shared/claude-page-fit'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { nativeTheme, session, shell, webContents, type BrowserWindow, type WebContents, type WebFrameMain } from 'electron'
+import { DESIGN_TIDY, DESIGN_UNTIDY, fontScript, isDesignFrame, tintScript, type PageLook } from '../shared/claude-page-fit'
 import { popupMayOpen, viewMayOpen, WEB_PARTITION } from '../shared/remote-chats'
 
 /** Only claude.ai, with its own storage, may be put in the window, and only while the feature is on. */
@@ -71,9 +73,32 @@ export function setPageLook(next: PageLook | null): void {
   for (const page of webContents.getAllWebContents()) if (page.getType() === 'webview' && page.session === store) tint(page)
 }
 
+/** The theme's own font comes with Delegatto, where claude.ai's page can't load it from. */
+const fonts = new Map<string, string | null>()
+function fontData(family: string): string | null {
+  const known = fonts.get(family)
+  if (known !== undefined) return known
+  let data: string | null = null
+  try {
+    const dir = join(__dirname, '../renderer/assets')
+    const name = `${family.replace(/ Variable$/, '').toLowerCase().replace(/ /g, '-')}-latin-wght-normal-`
+    const file = readdirSync(dir).find(f => f.startsWith(name) && f.endsWith('.woff2'))
+    if (file !== undefined) data = readFileSync(join(dir, file)).toString('base64')
+  } catch { /* It shows in the next font on the list. */ }
+  fonts.set(family, data)
+  return data
+}
+function giveFont(frame: WebFrameMain): void {
+  for (const [, family] of look?.skin?.font.matchAll(/"([^"]+ Variable)"/g) ?? []) {
+    const data = fontData(family!)
+    if (data !== null) void frame.executeJavaScript(fontScript(family!, data)).catch(() => { /* It's gone, or loading again. */ })
+  }
+}
+
 function tint(page: WebContents): void {
   if (page.isDestroyed()) return
   for (const frame of page.mainFrame.framesInSubtree) {
+    if (frame === page.mainFrame && viewMayOpen(frame.url)) giveFont(frame)
     if (isDesignFrame(frame.url) || (frame === page.mainFrame && viewMayOpen(frame.url))) void frame.executeJavaScript(tintScript(look)).catch(() => { /* It's gone, or loading again. */ })
   }
 }

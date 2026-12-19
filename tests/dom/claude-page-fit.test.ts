@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, tintScript } from '../../src/shared/claude-page-fit'
+import { DESIGN_TIDY, DESIGN_UNTIDY, isDesignFrame, isPageLook, NOTICE_SHOWN, PRESS_NOTICE, skinCss, tintScript } from '../../src/shared/claude-page-fit'
 
 // Claude.ai runs these, so here they run as text too.
 const run = (script: string): unknown => (0, eval)(script)
@@ -49,6 +49,22 @@ describe("the background of claude.ai's pages", () => {
     await vi.waitFor(() => expect(surface()).toBe('#1b241f'))
     root.style.colorScheme = 'light'
     await vi.waitFor(() => expect(surface()).toBe(''))
+  })
+
+  const skin = { s1: '#161e1a', s2: '#222d27', s3: '#2b3831', line: '#121a16', tx: '#eef4ef', txt: '#d4dfd7', mu: '#8fa196', accent: '#23855d', accentHover: '#1c6d4c', onAccent: '#ffffff', mine: '#2c4a3c', font: '"Figtree Variable", sans-serif', mono: 'monospace', size: 14.5, bubbles: true }
+  it("skins a chat's messages and message box like ours, and nothing in a design", () => {
+    root.style.colorScheme = 'dark'
+    run(tintScript({ color: '#1b241f', dark: true, skin }))
+    const css = (): string => document.adoptedStyleSheets.flatMap(s => [...s.cssRules].map(r => r.cssText)).join('\n')
+    expect(css()).not.toContain('ChatComposer')
+    const sheet = skinCss(skin)
+    for (const part of ['UserMessage', 'AssistantMessage', 'ChatComposer', '#2c4a3c', '#161e1a', 'Figtree']) expect(sheet).toContain(part)
+    expect(skinCss({ ...skin, bubbles: false })).not.toContain('border-radius:14px 14px 14px 4px')
+  })
+
+  it('only takes a skin it can trust in a stylesheet', () => {
+    expect(isPageLook({ color: '#1b241f', dark: true, skin })).toBe(true)
+    for (const bad of [{ ...skin, tx: 'red' }, { ...skin, font: 'x;} body{' }, { ...skin, size: '9' }, { s1: '#161e1a' }]) expect(isPageLook({ color: '#1b241f', dark: true, skin: bad })).toBe(false)
   })
 
   it('only takes a plain color', () => {

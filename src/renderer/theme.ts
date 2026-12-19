@@ -1,6 +1,6 @@
 import { DEFAULT_THEME, type AppTheme, type AppThemeScope } from '../shared/shell-types'
 import { validThemeId, isLocalTheme, type LocalTheme } from '../shared/themes'
-import type { PageLook } from '../shared/claude-page-fit'
+import { SKIN_COLORS, type PageLook, type PageSkin } from '../shared/claude-page-fit'
 import { THEME_COLOR_VARS, isDark, parseColor, themeColorVars, toHex, type SurfaceSelectors, type ThemeBase, type ThemeColors } from '../shared/theme-colors'
 
 // The persisted source of truth is the `theme` / `themeScope` settings
@@ -108,14 +108,30 @@ export function themeBaseColors(): ThemeBase {
 }
 
 /** The background chats have now, with your colours. Null for one that can't be read. */
-export function chatLook(c: ThemeChoice): PageLook | null {
+export function chatLook(c: ThemeChoice, fontScale = 100): PageLook | null {
   // Terminal can cover the chat alone, which then has its own.
   const theme = chatPaneTheme(c)
   const probe = theme === undefined ? document.documentElement : document.body.appendChild(Object.assign(document.createElement('div'), { hidden: true }))
   if (theme !== undefined) probe.dataset.theme = theme
-  const color = parseColor(getComputedStyle(probe).getPropertyValue('--bg'))
+  const css = getComputedStyle(probe)
+  const read = (name: string): string => css.getPropertyValue(name).trim()
+  const color = parseColor(read('--bg'))
+  const skin = color === null ? undefined : skinOf(read, c, fontScale)
   if (theme !== undefined) probe.remove()
-  return color === null ? null : { color: toHex(color), dark: isDark(color) }
+  return color === null ? null : { color: toHex(color), dark: isDark(color), ...(skin !== undefined ? { skin } : {}) }
+}
+
+const SKIN_VARS: Partial<Record<typeof SKIN_COLORS[number], string>> = { accentHover: '--accent-hover', onAccent: '--on-accent', mine: '--bubble-me' }
+/** Undefined when one of the colors can't be read: half a skin would look worse than none. */
+function skinOf(read: (name: string) => string, c: ThemeChoice, fontScale: number): PageSkin | undefined {
+  const colors: Partial<Record<typeof SKIN_COLORS[number], string>> = {}
+  for (const k of SKIN_COLORS) {
+    const rgb = parseColor(read(SKIN_VARS[k] ?? `--${k}`))
+    if (rgb === null) return undefined
+    colors[k] = toHex(rgb)
+  }
+  const own = document.documentElement.hasAttribute('data-custom-font') ? `${read('--app-font')}, ` : ''
+  return { ...colors as Record<typeof SKIN_COLORS[number], string>, font: own + read('--default-font'), mono: read('--mono'), size: 14.5 * fontScale / 100, bubbles: c.theme !== 'terminal' }
 }
 
 function setColorsStyle(text: string): void {

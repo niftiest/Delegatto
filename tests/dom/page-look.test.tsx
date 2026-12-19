@@ -14,7 +14,7 @@ function Look({ start }: { start: AppSettings }) {
 }
 async function open(over: Partial<AppSettings>): Promise<unknown> {
   const style = document.createElement('style')
-  style.textContent = ':root { --bg:#fbfaf7 } [data-theme="forest"] { --bg:#1b241f } [data-theme="terminal"] { --bg:#0c0c0c }'
+  style.textContent = ':root { --bg:#fbfaf7 } [data-theme="forest"] { --bg:#1b241f; --s1:#161e1a; --s2:#222d27; --s3:#2b3831; --line:#121a16; --tx:#eef4ef; --txt:#d4dfd7; --mu:#8fa196; --accent:#23855d; --accent-hover:#1c6d4c; --on-accent:#fff; --bubble-me:#2c4a3c; --default-font:"Figtree Variable",sans-serif; --mono:monospace } [data-theme="terminal"] { --bg:#0c0c0c }'
   document.head.append(style)
   fake.override({ listLocalThemes: () => Promise.resolve([]) })
   await renderSettled(<Look start={{ ...DEFAULT_SETTINGS, ...over }} />); await flush()
@@ -25,7 +25,7 @@ describe("the chat's look, for claude.ai's pages", () => {
   beforeEach(() => { window.localStorage.clear(); document.head.innerHTML = '' })
 
   it("is the theme's chat background, and whether it's dark", async () => {
-    expect(await open({ remotePage: 'on', theme: 'forest' })).toEqual({ color: '#1b241f', dark: true })
+    expect(await open({ remotePage: 'on', theme: 'forest' })).toMatchObject({ color: '#1b241f', dark: true, skin: { s1: '#161e1a', onAccent: '#ffffff', mine: '#2c4a3c', font: '"Figtree Variable",sans-serif', size: 14.5, bubbles: true } })
   })
   it("is the chat's own when Terminal only covers the chat", async () => {
     expect(await open({ remotePage: 'on', theme: 'terminal', themeScope: 'chat' })).toEqual({ color: '#0c0c0c', dark: true })

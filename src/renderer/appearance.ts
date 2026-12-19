@@ -90,8 +90,8 @@ export function useAppearance(settings: AppSettings | null, setSettings: Dispatc
     if (settings === null) return
     applyTheme(themeChoice, localThemes ?? [])
     applyThemeColors(settings.themeColors)
-    void api.claudePageLook(settings.remotePage === 'on' ? chatLook(themeChoice) : null)
-  }, [themeChoice.theme, themeChoice.scope, localThemes, JSON.stringify(settings?.themeColors ?? {}), settings?.remotePage]) // eslint-disable-line react-hooks/exhaustive-deps
+    void api.claudePageLook(settings.remotePage === 'on' ? chatLook(themeChoice, chatFontScale) : null)
+  }, [themeChoice.theme, themeChoice.scope, localThemes, JSON.stringify(settings?.themeColors ?? {}), settings?.remotePage, chatFontScale, appFont]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return { themeChoice, chatScaleNote }
 }
