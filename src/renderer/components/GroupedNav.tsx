@@ -1,6 +1,7 @@
 import { ChannelAvatar } from './ChannelAvatar'
 import { RemoteRow } from './RemoteRow'
 import type { RemoteRowActions, RemoteShown, RemotesArranged } from '../remote-list'
+import type { RemoteChat } from '../../shared/remote-chats'
 import { StateRing } from './StateRing'
 import type { ActiveChat } from '../../shared/engine-types'
 import { RemoteBadge } from './RemoteBadge'
@@ -32,7 +33,9 @@ function SyncedMark({ state, onReview }: { state: Extract<ProjectSyncState, { ki
   )
 }
 
-function ChannelItem({ channel, selected, unread, remote, active, sync, onReviewSync, showRepo, onSelect, onContextMenu }: {
+function ChannelItem({ use, channel, selected, unread, remote, active, sync, onReviewSync, showRepo, onSelect, onContextMenu }: {
+  /** Its session on another PC, which is what the row is about while that's connected. */
+  use: RemoteChat | undefined
   sync: ProjectSyncState | undefined
   onReviewSync: (projectId: string) => void
   channel: ChannelRow
@@ -54,8 +57,8 @@ function ChannelItem({ channel, selected, unread, remote, active, sync, onReview
       onContextMenu={e => { e.preventDefault(); onContextMenu(channel, e.clientX, e.clientY) }}>
       <span className="ch-avatar-wrap">
         <ChannelAvatar icon={icon} />
-        <StateRing state={active} />
-        {remote && <RemoteBadge className="rc-badge-nav" />}
+        <StateRing state={use === undefined ? active : use.state === 'idle' ? undefined : use.state} />
+        {use !== undefined ? <RemoteBadge className="rc-badge-nav" says="In use on another PC" /> : remote && <RemoteBadge className="rc-badge-nav" />}
       </span>
       <div className="ch-body">
         <div className="ch-top">
@@ -63,10 +66,10 @@ function ChannelItem({ channel, selected, unread, remote, active, sync, onReview
           {showRepo && channel.repo != null && <RepoIcon repo={channel.repo} />}
           {sync?.kind === 'on' && <SyncedMark state={sync} onReview={onReviewSync} />}
           {channel.meta.starred && <span className="ch-star" aria-label="Starred" title="Starred">★</span>}
-          <time className="ch-time">{relativeTime(channel.lastActivity)}</time>
+          <time className="ch-time">{relativeTime(use?.lastEventAt ?? channel.lastActivity)}</time>
         </div>
         <div className="ch-preview">
-          {(channel.preview !== null && channel.preview !== undefined ? plainPreview(channel.preview) : null) ?? `${channel.sessionCount} session${channel.sessionCount === 1 ? '' : 's'}`}
+          {(use !== undefined && use.detail !== '' ? plainPreview(use.detail) : null) ?? (channel.preview !== null && channel.preview !== undefined ? plainPreview(channel.preview) : null) ?? `${channel.sessionCount} session${channel.sessionCount === 1 ? '' : 's'}`}
         </div>
       </div>
       {unread && <span className="ch-unread-badge" aria-label="Unread messages" title="Unread messages" />}
@@ -77,7 +80,8 @@ function ChannelItem({ channel, selected, unread, remote, active, sync, onReview
 /** One collapsible section (Starred / a named group / Ungrouped). Section
  *  collapse state is purely local UI state (not persisted) -- reopening the
  *  app always shows every section expanded. */
-function Section({ onReviewSync, remotes, remoteActions, reveal, section, selectedId, unread, remote, active, syncStates, showRepos, onSelect, onContextMenu, defaultCollapsed = false }: {
+function Section({ uses, onReviewSync, remotes, remoteActions, reveal, section, selectedId, unread, remote, active, syncStates, showRepos, onSelect, onContextMenu, defaultCollapsed = false }: {
+  uses: ReadonlyMap<string, RemoteChat>
   onReviewSync: (projectId: string) => void
   /** Remote sessions put here, below the projects. */
   remotes: RemoteShown[]
@@ -112,7 +116,7 @@ function Section({ onReviewSync, remotes, remoteActions, reveal, section, select
         section.channels.length + remotes.length === 0
           ? <div className="nav-section-empty">No chats here yet.</div>
           : section.channels.map(c => (
-            <ChannelItem key={c.id} channel={c} selected={c.id === selectedId} unread={unread.has(c.id)} remote={remote.has(c.id)} active={active.get(c.id)} sync={syncStates.get(c.id)} onReviewSync={onReviewSync} showRepo={showRepos}
+            <ChannelItem key={c.id} use={uses.get(c.dirName)} channel={c} selected={c.id === selectedId} unread={unread.has(c.id)} remote={remote.has(c.id)} active={active.get(c.id)} sync={syncStates.get(c.id)} onReviewSync={onReviewSync} showRepo={showRepos}
               onSelect={onSelect} onContextMenu={onContextMenu} />
           ))
       )}
@@ -126,7 +130,10 @@ function Section({ onReviewSync, remotes, remoteActions, reveal, section, select
  *  and an Ungrouped section last -- exactly what `groupChannels`
  *  (src/renderer/lib.ts) computes. Right-clicking a row surfaces
  *  `onContextMenu`, which Nav.tsx wires to ChannelContextMenu. */
-export function GroupedNav({ remotes = null, remoteActions = null, reveal = null, sections, selectedId, unread, remote = new Set<number>(), active = new Map(), syncStates, onReviewSync = () => {}, showRepos = false, onSelect, onContextMenu }: {
+const NO_USES: ReadonlyMap<string, RemoteChat> = new Map()
+
+export function GroupedNav({ uses = NO_USES, remotes = null, remoteActions = null, reveal = null, sections, selectedId, unread, remote = new Set<number>(), active = new Map(), syncStates, onReviewSync = () => {}, showRepos = false, onSelect, onContextMenu }: {
+  uses?: ReadonlyMap<string, RemoteChat>
   onReviewSync?: (projectId: string) => void
   /** Remote sessions the user put in these sections. */
   remotes?: RemotesArranged | null
@@ -155,7 +162,7 @@ export function GroupedNav({ remotes = null, remoteActions = null, reveal = null
     <>
       {shown.map(s => (
         <Section key={s.kind === 'group' ? `group:${s.groupId}` : s.kind === 'time' ? `time:${s.bucket}` : s.kind}
-          remotes={here(s)} remoteActions={remoteActions} reveal={reveal} section={s} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} onReviewSync={onReviewSync} showRepos={showRepos} onSelect={onSelect} onContextMenu={onContextMenu}
+          uses={uses} remotes={here(s)} remoteActions={remoteActions} reveal={reveal} section={s} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} onReviewSync={onReviewSync} showRepos={showRepos} onSelect={onSelect} onContextMenu={onContextMenu}
           defaultCollapsed={s.kind === 'hidden' || s.kind === 'archived'} />
       ))}
     </>

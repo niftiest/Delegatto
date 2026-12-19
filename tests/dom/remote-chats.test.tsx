@@ -237,7 +237,7 @@ describe('Remote Control chats', () => {
     const local = { pk: 11, dirName: plant.dirName }
     answer = { ok: true, value: [remote('A', { local })] }
     await openApp()
-    fireEvent.click(row('Remote A')); await flush()
+    fireEvent.click(row('PlantPal')); await flush()
     expect(screen.queryByRole('button', { name: /copy on this PC/ })).toBeNull()
     answer = { ok: true, value: [] }
     await act(async () => { window.dispatchEvent(new Event('focus')) }); await flush()

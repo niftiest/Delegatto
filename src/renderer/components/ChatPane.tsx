@@ -19,6 +19,7 @@ import { ChatHeaderControls } from './ChatHeaderControls'
 import type { SettingsSection } from './SettingsWindow'
 import { USER_AUDIT } from '../../shared/audit-types'
 import { SyncChatBanner, type useSyncChat } from './SyncChat'
+import { InUseBar, type RemoteUse } from './InUseBar'
 import type { ProjectSyncState } from '../../shared/sync-types'
 import { RemoteBadge } from './RemoteBadge'
 import { isSignedOutError } from '../../shared/login-types'
@@ -120,6 +121,8 @@ export type ChatPaneHandle = {
 
 type ChatPaneProps = {
   ref?: Ref<ChatPaneHandle>
+  /** This chat is open on another PC over Remote Control. */
+  remoteUse?: RemoteUse | null
   /** The chat shown. The window keeps it, since its nav footer and chat list read it too. */
   session: SessionSummary
   project: ChannelRow
@@ -173,7 +176,7 @@ type ChatPaneProps = {
 /** One open chat: its header, transcript, live turn, composer and rail. The main window shows
  *  one; it stays mounted while the user moves between chats, and opening a chat resets what
  *  belongs to the last one (see openSession). */
-export function ChatPane({ ref, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, designOpen = false, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
+export function ChatPane({ ref, remoteUse = null, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, designOpen = false, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
   const split = variant === 'split'
   const { settings, setSettings, channels, planUsage, incoming, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
   const refreshNavRef = useRef(data.refreshNav)
@@ -281,6 +284,11 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   // set, the composer is read-only. Seeded on open via api.getLock, then kept
   // current by engine:lockChanged.
   const [externalLock, setExternalLock] = useState<ExternalLock | null>(null)
+  // In use on another PC, until it's moved here: `movedUse` covers the moment before the list says so.
+  const [movedUse, setMovedUse] = useState<string | null>(null)
+  useEffect(() => { if (remoteUse === null) setMovedUse(null) }, [remoteUse === null])
+  const inUse = remoteUse !== null && `${remoteUse.chat.id} ${session.id}` !== movedUse ? remoteUse : null
+  const readOnly = externalLock !== null || inUse !== null
   // The open chat getting messages from another PC: it can't be written to until they're
   // in, and then it reloads to show them.
   const syncingIn = incoming.find(i => i.sessionId.toLowerCase() === session.sessionId.toLowerCase()) ?? null
@@ -1281,7 +1289,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const filesOpen = designOpen ? besideDesign === 'files' : rail.expanded && !(sideOpen && !split)
   const sideNode = showSide && (
     sideOpen
-      ? <SideChatPanel key={session.id} sessionPk={session.id} chat={sideChat} focusTick={side.focusTick} disabled={archived || externalLock !== null}
+      ? <SideChatPanel key={session.id} sessionPk={session.id} chat={sideChat} focusTick={side.focusTick} disabled={archived || readOnly}
           onCollapse={() => side.set(false)} onClose={() => { side.set(false); void api.sideClose(session.id) }} />
       : <SideChatStrip chat={sideChat} tab={split} onExpand={() => openSideRef.current()} />
   )
@@ -1302,7 +1310,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
             }
           }}
           onUnpin={pin => { void api.unpinMessage(pin.sessionPk, pin.uuid).then(rail.refreshPins) }}
-          onCompact={!running && externalLock === null ? () => onSend('/compact', [], [], undefined, false) : undefined} />
+          onCompact={!running && !readOnly ? () => onSend('/compact', [], [], undefined, false) : undefined} />
       : <ContextRailStrip fsEntries={rail.fsEntries} view={rail.view} pinCount={rail.pins.length} onExpand={showFiles}
           onOpenView={v => { rail.setView(v); showFiles() }} />
   )
@@ -1378,7 +1386,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
   const userLoad = heavyInstructions(instructions, 'user')
   const canAudit = project.cwd !== null && settingsLoadedFor === session.id
   const heldSettings = stagedSettingsEdits(items).filter(e => !settingsPutOff.has(e.toolUseId))
-  const recommendation: Recommendation | null = stale || externalLock !== null ? null
+  const recommendation: Recommendation | null = stale || readOnly ? null
     : heldSettings.length > 0 && !running ? { kind: 'settings', paths: heldSettings.map(e => e.path) }
     : offerCompact(context, running, compactPutOff.get(session.id)) ? { kind: 'compact', percent: context!.percent }
     : canAudit && offerAudit(projectLoad, projectSettings.auditNudge, Date.now()) ? { kind: 'audit', load: projectLoad! }
@@ -1432,7 +1440,7 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
               loading={sessionLoading || stale} onReachTop={loadOlder} livePreview={stale ? null : livePreview} liveThinking={showThinking ? liveThinking : null} showThinking={showThinking} sending={sendingPks.has(session.id)} savedTextOnly={savedTextOnly}
               showToolCalls={toolDisplay !== 'hidden'} groupToolCalls={toolDisplay === 'grouped'} fileMissing={transcriptFileMissing}
               claudeIcon={settings?.claudeIcon ?? { kind: 'initials' }} pinnedUuids={rail.pinnedUuids}
-              onResume={!running && !stale && externalLock === null ? onResume : undefined}
+              onResume={!running && !stale && !readOnly ? onResume : undefined}
               commands={chipCommands}
               thinkingExpanded={settings?.thinkingExpanded ?? false}
               toolCardsExpanded={settings?.toolCardsExpanded ?? false}
@@ -1530,7 +1538,9 @@ export function ChatPane({ ref, session, project, sessions, data, rail, sync, ra
           // session into another. What's in progress survives the switch: text
           // via draftsRef, chips and the queue in composeStore.
           <Composer key={`composer-${session.id}`} sessionPk={session.id} running={running && !stale}
-            alwaysSendNow={projectSettings.alwaysSendNow ?? settings?.alwaysSendNow ?? false} onSendNow={uuid => { void api.sendNow(session.id, uuid) }} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn} cwd={project.cwd ?? null} suggestion={suggestion}
+            alwaysSendNow={projectSettings.alwaysSendNow ?? settings?.alwaysSendNow ?? false} onSendNow={uuid => { void api.sendNow(session.id, uuid) }} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn}
+            inUse={inUse === null ? null : <InUseBar key={session.id} sessionPk={session.id} use={inUse} paused={syncChat.info.paused}
+              onMoved={() => { setMovedUse(`${inUse.chat.id} ${session.id}`); syncChat.refresh(); inUse.refresh() }} />} cwd={project.cwd ?? null} suggestion={suggestion}
             agents={initAgents} skills={initSkills} designs={settings?.designs === true} onOpenDesign={onOpenDesign}
             onShellCommand={command => { void api.shellRun(session.id, command) }}
             onHijack={async () => {

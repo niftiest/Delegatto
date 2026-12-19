@@ -205,12 +205,16 @@ export type EngineIpcHandle = {
    *  Claude's data): the same sweep the 30 s timer runs, broadcasting
    *  `engine:indexed` for each changed chat. */
   resync(): Promise<void>
+  /** Told each time the Remote Control sessions are listed, and answers them as they should show. */
+  onRemoteChats(cb: (chats: RemoteChat[]) => RemoteChat[]): void
 }
 
 /** How often to look for idle processes. A process closes within this long of the
  *  idle limit, which is close enough. */
 const REAP_INTERVAL_MS = 60 * 1000
 const SIDE_QUESTION_MS = 120_000
+/** How long the Remote Control sessions last listed are taken to be right, when they can't be listed. */
+const REMOTE_UNKNOWN_MS = 10 * 60_000
 
 /** Claude waits up to 30s for a server to connect, so give it longer than that. */
 const MCP_RECONNECT_TIMEOUT_MS = 40_000
@@ -985,6 +989,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       else done(String(stdout))
     })
   })
+  let sawRemoteChats = (chats: RemoteChat[]): RemoteChat[] => chats
+  let remoteListedAt = Date.now()
   const remoteChats = new RemoteChatsService({
     open: () => new ControlSession(defaultSpawn, claudeBin(), PLAN_USAGE_ARGS, homedir()),
     liveIds: () => readLiveSessions(sessionsDir).flatMap(s => s.bridgeSessionId !== undefined && isPidAlive(s.pid) ? [s.bridgeSessionId] : []),
@@ -993,8 +999,14 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.remoteChats, async (): Promise<PanelResult<RemoteChat[]>> => {
     if (!getSettings(db).remoteChats) return { ok: true, value: [] }
     const found = await remoteChats.list()
-    if (found.ok) noteRemoteChats(db, found.value)
-    return found
+    if (!found.ok) {
+      // Nobody knows any more what's connected, so nothing should keep waiting on it.
+      if (Date.now() - remoteListedAt > REMOTE_UNKNOWN_MS) sawRemoteChats([])
+      return found
+    }
+    remoteListedAt = Date.now()
+    noteRemoteChats(db, found.value)
+    return { ok: true, value: sawRemoteChats(found.value) }
   })
   const designs = new DesignsService({
     run: args => new Promise((done, fail) => {
@@ -1350,7 +1362,9 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     },
     activeAudits: () => audits.active(),
     variablesMayHaveChanged: () => { userEnv.mayHaveChanged() },
+    onRemoteChats: cb => { sawRemoteChats = cb },
     settingsChanged: s => {
+      if (!s.remoteChats) sawRemoteChats([])
       if (s.designs !== designsOn) {
         designsOn = s.designs
         // The tools come with the process, so each chat gets a new one on its next message.

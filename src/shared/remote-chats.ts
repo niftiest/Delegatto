@@ -16,6 +16,8 @@ export interface RemoteChat {
   lastEventAt: string
   /** The same chat on this PC, such as a synced copy. */
   local: LocalCopy | null
+  /** The user moved it to this PC, though it's still connected there. */
+  movedHere?: true
   /** Set here, for this session. `title` is then the user's, and this claude.ai's. */
   icon?: ChannelIcon
   ownTitle?: string

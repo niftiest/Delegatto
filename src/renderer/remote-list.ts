@@ -1,5 +1,6 @@
 import { bareRemoteId, type RemoteChat, type RemoteMeta } from '../shared/remote-chats'
 import type { ChannelGroup } from '../shared/shell-types'
+import type { ChannelRow } from '../shared/types'
 
 /** One to list, and whether it can't be reached now. */
 export interface RemoteShown { chat: RemoteChat; offline: boolean }
@@ -26,6 +27,27 @@ export function dressRemotes(chats: RemoteChat[], metas: RemoteMeta[]): RemoteCh
     : [{ id: `session_${m.id}`, ...m.seen, state: 'idle', connected: false, local: null }]))
   return [...chats, ...kept].map(c => dressed(c, by.get(bareRemoteId(c.id))))
 }
+
+/** Sessions that are also a project in the list here, through a synced copy. Each such project is one
+ *  row, for its newest session: `uses` has that session by folder, and `merged` the ids whose own
+ *  row goes. One moved to this PC only loses its row. `chats` is newest first. */
+export function remotesInProjects(chats: RemoteChat[], channels: ChannelRow[]): { uses: ReadonlyMap<string, RemoteChat>; merged: ReadonlySet<string> } {
+  const listed = new Set(channels.filter(c => !c.meta.hidden && c.archived !== true).map(c => c.dirName))
+  const uses = new Map<string, RemoteChat>(), merged = new Set<string>()
+  for (const chat of chats) {
+    if (!chat.connected || chat.local === null || !listed.has(chat.local.dirName)) continue
+    if (chat.movedHere !== true) {
+      if (uses.has(chat.local.dirName)) continue
+      uses.set(chat.local.dirName, chat)
+    }
+    merged.add(chat.id)
+  }
+  return { uses, merged }
+}
+
+/** The session that has this chat open on another PC. */
+export const remoteUseOf = (chats: RemoteChat[] | null, sessionPk: number): RemoteChat | null =>
+  chats?.find(c => c.connected && c.movedHere !== true && c.local?.pk === sessionPk) ?? null
 
 /** Where each goes: favorites, its group, Hidden, or Remote Sessions, which has only those online.
  *  `looked` is false until the first answer, when nobody knows what's offline. */

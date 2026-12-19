@@ -17,6 +17,7 @@ import type { CombineRuns } from '../shared/combine-types'
 import { NewRoomDialog } from './components/NewRoomDialog'
 import { RoomView } from './components/RoomView'
 import type { RoomSummary } from '../shared/rooms'
+import { remotesInProjects, remoteUseOf } from './remote-list'
 import { remoteChatUrl, type RemoteChat } from '../shared/remote-chats'
 import { SplitLauncher } from './components/SplitLauncher'
 import { DesignPanes, DesignStrip, popOutDesign, useDesignPages } from './components/DesignPane'
@@ -786,6 +787,15 @@ export function App() {
   }
   /** Something other than the project's chat has the main pane. */
   const elsewhere = roomId !== null || remoteChat !== null
+  // A project in use on another PC opens there. Its copy here is a click away in that page's header.
+  const { uses: remoteUses } = remotesInProjects(remoteList.chats ?? [], channels)
+  const inProject = channels.find(c => remoteChat !== null && remoteUses.get(c.dirName)?.id === remoteChat.id)
+  const pickProject = (p: ChannelRow): void => {
+    const use = remoteUses.get(p.dirName)
+    if (use !== undefined) openRemote(use)
+    else void openProject(p).then(focusComposer)
+  }
+  const openUse = session === null ? null : remoteUseOf(remoteList.chats, session.id)
   const chatOpen = session !== null && project !== null && !elsewhere
   const designHidden = !chatOpen || manageOpen
 
@@ -796,7 +806,7 @@ export function App() {
       {(manageOpen || !sidebarExpanded) && (
         <IconRail channels={channels} groups={groups} selectedId={project?.id ?? null} unread={unread} remote={remoteProjects} active={activeProjects}
         sidebarExpanded={false} reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
-        onSelect={p => { setManageOpen(false); void openProject(p).then(focusComposer) }}
+        onSelect={p => { setManageOpen(false); pickProject(p) }}
         onToggleSidebar={() => { setManageOpen(false); setSidebarExpanded(true) }}
         onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }} onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
@@ -812,12 +822,12 @@ export function App() {
           <Nav onShowInExplorer={c => { void api.showProjectFolder(c.id).then(r => { if (!r.ok) noticeOpenChat(r.error) }) }}
             onManageMemory={setMemoryChannel}
             onOpenManage={() => setManageOpen(true)} onOpenSettings={() => { setSettingsSection(undefined); setSettingsOpen(true) }}
-            onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={elsewhere ? null : project?.id ?? null} width={navWidth}
+            onCollapse={() => setSidebarExpanded(false)} channels={channels} groups={groups} selectedId={remoteChat !== null && inProject !== undefined ? inProject.id : elsewhere ? null : project?.id ?? null} width={navWidth}
             rooms={settings?.groupChats === true ? rooms : null} selectedRoomId={roomId} onSelectRoom={id => openRoom(id)} onNewRoom={() => setNewRoomOpen(true)}
             remoteList={remoteOn ? remoteList : null} selectedRemoteId={remoteChat?.id ?? null} onSelectRemote={openRemote}
             reveal={revealChannel} onRevealed={() => setRevealChannel(null)}
             unread={unread} remote={remoteProjects} active={activeProjects} showRepos={githubReady} totalCost={totalCost} elevated={elevated} activeChats={activeChats} planUsage={planUsage} session={session}
-            onSelect={p => void openProject(p).then(focusComposer)} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
+            onSelect={pickProject} onNewChat={() => { setNewChatCwd(null); setNewChatOpen(true) }}
             onOpenSearch={() => setSearchOpen(true)} onOpenPool={() => setPoolOpen(true)}
             onRename={onRenameChannel} onToggleStar={onToggleStar} onMoveToGroup={onMoveToGroup}
             onCreateGroup={onCreateGroup} onDeleteGroup={onDeleteGroup} onRenameGroup={onRenameGroup}
@@ -887,12 +897,12 @@ export function App() {
           const away = remoteChat?.id !== opened.id
           return <RemoteChatView key={opened.id} chat={now ?? opened} offline={gone && opened.id !== ''} away={away}
             tools={!away && opened.id !== '' && <SplitLauncher first={{ remoteId: opened.id, title: (now ?? opened).title }} channels={channels} settings={settings} />}
-            copy={gone ? opened.local : null}
+            copy={gone ? opened.local : null} here={gone ? null : now?.local ?? null}
             fit={settings?.remotePage ?? 'ask'} onFit={choice => { void api.updateSettings({ remotePage: choice }).then(setSettings) }}
             onOpenCopy={c => { remotePages.close(opened.id); void openSearchResult(c.pk, c.dirName).then(focusComposer) }} onClose={() => { setRemoteChat(null); remotePages.close(opened.id) }} />
         })}
         {elsewhere ? null : chatOpen
-          ? <ChatPane ref={paneRef} session={session} project={project} sessions={sessions}
+          ? <ChatPane ref={paneRef} remoteUse={openUse === null ? null : { chat: openUse, open: () => openRemote(openUse), refresh: remoteList.refresh }} session={session} project={project} sessions={sessions}
               data={data} rail={rail} sync={paneSync} railSlot={railSlot} hidden={manageOpen}
               variant="main" focused={true} onFocus={() => {}}
               onOpenSession={(pk, dir) => void openSearchResult(pk, dir)}

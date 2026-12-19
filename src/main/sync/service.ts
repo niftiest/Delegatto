@@ -18,7 +18,7 @@ import { countImages, mergeFinding, redactSecrets, scanText } from './secret-sca
 import { isSessionId, isTextFile, keyEndingAt, locateRow, readRows, rowKey } from './transcript'
 import type {
   EnableProgress, SyncIncoming, FindingDecisions, GithubState, LinkOutcome, ProjectScan, RemoteProject, RepoSearch, ResolveOutcome, ScanProgress,
-  SecretFinding, SetupOutcome, TurnOnOutcome, SyncChatInfo, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus
+  SecretFinding, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus
 } from '../../shared/sync-types'
 
 /** Keeps chosen projects' chats the same across PCs through a private GitHub repo.
@@ -50,6 +50,11 @@ const PRESENCE_EVERY_MS = 3 * 60_000
 const ACTIVE_WITHIN_MS = 7 * 60_000
 const CLOSE_WAIT_MS = 8_000
 const SCAN_CACHE_MS = 60_000
+/** How far claude.ai's clock and the other PC's may disagree on when a chat last changed. */
+const UPLOAD_SLACK_MS = 2 * 60_000
+/** How long to wait for the other PC to upload its last reply. */
+const UPLOAD_LOOKS = 5
+const UPLOAD_LOOK_EVERY_MS = 15_000
 
 export type SyncHub = {
   status(): Promise<GithubState>
@@ -141,6 +146,12 @@ type SavedState = {
   conflicts: Record<string, SyncConflict>
   /** This PC chose to disconnect, so it isn't offered the repo again unprompted. */
   leftSync?: boolean
+  /** Chats in use on another PC over Remote Control: not downloaded, uploaded or changed here. */
+  paused?: string[]
+  /** Those whose files the local copy of the repo leaves out, which follows `paused`. */
+  leftOut?: string[]
+  /** Chats the user moved to this PC while they were still connected on the other. */
+  moved?: string[]
 }
 
 type Origin = { root: string; claudeDir: string; siblings: string[] }
@@ -274,6 +285,7 @@ export class SyncService {
   /** Set while a project's first sync runs, so its dialog can show how far along it is. */
   private enableProgress: { root: string; report: (p: EnableProgress) => void } | null = null
   private catalog = new Map<string, ProjectMeta>()
+  private readonly moving = new Set<string>()
   private chatMeta = new Map<string, { device: string; deviceId: string; at: number; head: string | null; title: string | null }>()
   private devices: SyncDevice[] = []
   private presenceShas = new Map<string, string>()
@@ -927,7 +939,78 @@ export class SyncService {
   }
 
   private async applySparse(): Promise<void> {
-    await this.git!.setProjects(Object.keys(this.state.projects))
+    const paused = [...this.state.paused ?? []]
+    // Until git is done, both the old ones and the new may be missing.
+    this.state.leftOut = [...new Set([...this.state.leftOut ?? [], ...paused])]
+    this.save()
+    await this.git!.setProjects(Object.keys(this.state.projects), paused.flatMap(id => {
+      const p = this.state.projects[this.state.chats[id]?.projectId ?? '']
+      return p === undefined ? [] : [this.chatFolder(p.projectId, id)]
+    }))
+    this.state.leftOut = paused
+    this.save()
+  }
+
+  /** Whether a chat's files in the repo aren't here to compare with. */
+  private isPaused(sessionId: string): boolean {
+    return this.state.paused?.includes(sessionId) === true || this.state.leftOut?.includes(sessionId) === true
+  }
+
+  /** Once its messages are in. */
+  movedHere(sessionId: string): boolean {
+    return this.state.moved?.includes(sessionId) === true && !this.moving.has(sessionId)
+  }
+
+  /** The chats connected on another PC over Remote Control, as last listed. Their synced copies
+   *  here wait: they'd be downloaded for nobody to read. */
+  setRemoteLive(sessionIds: string[]): void {
+    const live = sessionIds.filter(id => this.state.projects[this.state.chats[id]?.projectId ?? ''] !== undefined)
+    const moved = (this.state.moved ?? []).filter(id => live.includes(id))
+    if (this.setPaused(live.filter(id => !moved.includes(id)), moved)) this.catchUp()
+  }
+
+  /** True when a chat that was waiting no longer is. */
+  private setPaused(paused: string[], moved: string[]): boolean {
+    const before = this.state.paused ?? []
+    const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every(x => b.includes(x))
+    if (same(before, paused) && same(this.state.moved ?? [], moved)) return false
+    this.state.paused = paused
+    this.state.moved = moved
+    this.save()
+    this.deps.onChange()
+    return before.some(id => !paused.includes(id))
+  }
+
+  private catchUp(): void {
+    if (this.state.repo === null || !this.state.auto) return
+    void this.guarded('Catching up with a chat', () => this.cycle())
+  }
+
+  /** Moves a chat that's in use over Remote Control to this PC. The other PC closes its own process
+   *  once something said here reaches it. */
+  async takeOver(sessionId: string, lastEventAt: number, anyway: boolean): Promise<TakeOverOutcome> {
+    if (this.moving.has(sessionId)) return { ok: false, error: 'This chat is already on its way here.' }
+    if (!this.isPaused(sessionId)) return { ok: true }
+    this.moving.add(sessionId)
+    try { return await this.move(sessionId, lastEventAt, anyway) } finally { this.moving.delete(sessionId) }
+  }
+
+  private async move(sessionId: string, lastEventAt: number, anyway: boolean): Promise<TakeOverOutcome> {
+    const was = this.state.paused ?? []
+    this.setPaused(was.filter(id => id !== sessionId), [...new Set([...this.state.moved ?? [], sessionId])])
+    const back = (): void => {
+      this.setPaused([...new Set([...this.state.paused ?? [], sessionId])], (this.state.moved ?? []).filter(id => id !== sessionId))
+    }
+    for (let look = 1; ; look++) {
+      const r = await this.guarded('Moving a chat to this PC', async () => { this.requireRepo(); await this.cycle() })
+      if (!r.ok) { if (!anyway) back(); return anyway ? { ok: true } : r }
+      if (anyway || (this.chatMeta.get(sessionId)?.at ?? 0) >= lastEventAt - UPLOAD_SLACK_MS) return { ok: true }
+      if (look === UPLOAD_LOOKS) break
+      await this.sleep(UPLOAD_LOOK_EVERY_MS)
+    }
+    const from = this.chatMeta.get(sessionId)?.device ?? 'The other PC'
+    back()
+    return { ok: false, behind: true, error: `${from} hasn’t uploaded its latest messages yet.` }
   }
 
   /** Puts a project from the sync repo on this PC: makes the folder, clones the project's own
@@ -1058,7 +1141,7 @@ export class SyncService {
   private async localChanged(): Promise<boolean> {
     for (const p of Object.values(this.state.projects)) {
       for (const sessionId of this.listLocalChats(p.root)) {
-        if (p.excludedChats.includes(sessionId)) continue
+        if (p.excludedChats.includes(sessionId) || this.isPaused(sessionId)) continue
         const st = this.state.chats[sessionId]
         if (st === undefined) return true
         if (st.localDeleted === true) continue
@@ -1098,7 +1181,7 @@ export class SyncService {
     for (const path of paths) {
       const m = /^data\/([^/]+)\/chats\/([^/]+)\//.exec(path)
       if (m === null || this.state.projects[m[1]!] === undefined || !isSessionId(m[2]!)) continue
-      if (this.state.chats[m[2]!]?.localDeleted === true || this.incoming.has(m[2]!)) continue
+      if (this.state.paused?.includes(m[2]!) === true || this.state.chats[m[2]!]?.localDeleted === true || this.incoming.has(m[2]!)) continue
       // The PCs list may not have loaded yet; the chat itself knows who wrote to it last.
       const meta = this.chatMeta.get(m[2]!)
       const from = named ?? (meta !== undefined && meta.deviceId === deviceId ? meta.device : 'another PC')
@@ -1134,6 +1217,8 @@ export class SyncService {
     for (let attempt = 1; attempt <= PUSH_ATTEMPTS; attempt++) {
       const watch = this.enableProgress
       watch?.report({ workingDir: watch.root, phase: 'download', done: 0, total: 0 })
+      const paused = this.state.paused ?? [], leftOut = this.state.leftOut ?? []
+      if (paused.length !== leftOut.length || paused.some(id => !leftOut.includes(id))) await this.applySparse()
       const main = await git.pull((paths, lastBy) => this.markIncoming(paths, lastBy))
       this.checkRepoKey()
       await this.loadCatalog()
@@ -1280,6 +1365,8 @@ export class SyncService {
 
   private async syncChat(p: ProjectState, sessionId: string, code: Awaited<ReturnType<typeof codeState>>,
     findings: Map<string, SecretFinding>, pending: Array<() => void>, checked: Set<string>): Promise<boolean> {
+    // Its part of the repo isn't here, which would look like a chat that was never uploaded.
+    if (this.isPaused(sessionId)) return false
     const indexName = `${this.chatFolder(p.projectId, sessionId)}/index.bin`
     let index = await this.readRepoJson<ChatIndex>(indexName)
     const file = this.transcriptPath(p.root, sessionId)
@@ -1856,7 +1943,21 @@ export class SyncService {
       if (here.head === null) codeNote = `This chat last ran on ${meta.device}, and this folder isn't a clone of that project.`
       else if (here.head !== meta.head) codeNote = `This chat last ran on ${meta.device} at commit ${meta.head.slice(0, 7)}. This folder is on ${here.head.slice(0, 7)}, so its files may differ.`
     }
-    return { synced: true, elsewhere, conflict: this.state.conflicts[sessionId] ?? null, pendingSecrets: pending, codeNote }
+    return { synced: true, elsewhere, conflict: this.state.conflicts[sessionId] ?? null, pendingSecrets: pending, codeNote, ...(this.state.paused?.includes(sessionId) === true ? { paused: this.pausedInfo(sessionId, project.projectId) } : {}) }
+  }
+
+  private pausedInfo(sessionId: string, projectId: string): NonNullable<SyncChatInfo['paused']> {
+    const chat = this.chatMeta.get(sessionId), project = this.catalog.get(projectId)
+    const theirs = project !== undefined && project.updatedById !== this.state.deviceId ? project : undefined
+    const left = theirs === undefined ? [] : [
+      ...(theirs.uncommitted > 0 ? [`${theirs.uncommitted} changed file${theirs.uncommitted === 1 ? '' : 's'}`] : []),
+      ...(theirs.unpushed > 0 ? [`${theirs.unpushed} commit${theirs.unpushed === 1 ? '' : 's'}`] : [])
+    ]
+    const other = chat !== undefined && chat.deviceId !== this.state.deviceId ? chat : undefined
+    return {
+      from: other?.device ?? theirs?.updatedBy ?? 'another PC', uploadedAt: other?.at ?? null,
+      code: left.length === 0 ? null : `${theirs!.updatedBy} has ${left.join(' and ')} that ${theirs!.uncommitted + theirs!.unpushed === 1 ? 'isn’t' : 'aren’t'} on GitHub.`
+    }
   }
 
   /** Only asks GitHub if the last check is a few minutes old, such as after the PC woke from

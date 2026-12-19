@@ -11,7 +11,7 @@ import { githubStatus, ghPath, privateReposWithFile, realRunner, cleanOutput, ty
 import { getLiveSessions } from './manage/live'
 import { defaultPaths, type ClaudePaths } from './manage/paths'
 import { SyncService, type KeyStore, type SyncHub } from './sync/service'
-import { SYNC_IPC, type FindingDecisions, type SyncChatInfo } from '../shared/sync-types'
+import { SYNC_IPC, type FindingDecisions, type SyncChatInfo, type TakeOverOutcome } from '../shared/sync-types'
 
 /** Electron boundary for project sync: the user's own `gh` for GitHub, Windows' own
  *  protection for the key on this PC, timers, and the window. */
@@ -196,6 +196,10 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
       const i = infoFor(pk)
       return i === null ? noInfo : service.chatInfo(i.sessionId, i.cwd)
     },
+    [SYNC_IPC.takeOver]: (_e, pk: number, lastEventAt: string, anyway: boolean): Promise<TakeOverOutcome> | TakeOverOutcome => {
+      const i = infoFor(pk)
+      return i === null ? { ok: false, error: 'That chat isn’t here any more.' } : service.takeOver(i.sessionId, Date.parse(String(lastEventAt)) || 0, anyway === true)
+    },
     [SYNC_IPC.beforeSend]: (_e, pk: number) => {
       const i = infoFor(pk)
       return i === null ? noInfo : service.beforeSend(i.sessionId, i.cwd, BEFORE_SEND_WAIT_MS)
@@ -215,6 +219,15 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     service.chatsOpened(hub.visibility.all().map(pk => infoFor(pk)?.sessionId).filter((id): id is string => id !== undefined))
   }
   const offVisibility = hub.onVisibilityChange(reportOpenChats)
+
+  engine.onRemoteChats(chats => {
+    const ids = new Map(chats.flatMap(c => {
+      const id = c.connected && c.local !== null ? infoFor(c.local.pk)?.sessionId : undefined
+      return id === undefined ? [] : [[c, id] as const]
+    }))
+    service.setRemoteLive([...ids.values()])
+    return chats.map(c => (service.movedHere(ids.get(c) ?? '') ? { ...c, movedHere: true as const } : c))
+  })
 
   const check = (): void => { void service.tick() }
   const first = setTimeout(check, FIRST_CHECK_MS)

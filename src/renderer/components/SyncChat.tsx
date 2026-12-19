@@ -60,7 +60,7 @@ export function useSyncChat(sessionPk: number | null) {
 /** One line under the chat header when another PC or a decision matters here. */
 export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; onOpenSettings: () => void }) {
   const lines: Array<{ key: string; text: string; warn?: boolean; action?: boolean }> = []
-  if (info.elsewhere !== null) {
+  if (info.elsewhere !== null && info.paused === undefined) {
     const who = info.elsewhere.device === info.elsewhere.hostname ? info.elsewhere.device : `${info.elsewhere.device} (${info.elsewhere.hostname})`
     lines.push({
       key: 'elsewhere',

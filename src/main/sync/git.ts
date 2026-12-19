@@ -124,8 +124,15 @@ export class SyncGit {
     return main
   }
 
-  async setProjects(projectIds: string[]): Promise<void> {
-    await this.git(['sparse-checkout', 'set', '--cone', 'catalog', ...projectIds.map(id => `data/${id}`)], { network: true })
+  /** `without`: folders inside those projects to leave on GitHub. Their contents aren't downloaded,
+   *  and commits from here keep them as they are. */
+  async setProjects(projectIds: string[], without: string[] = []): Promise<void> {
+    if (without.length === 0) {
+      await this.git(['sparse-checkout', 'set', '--cone', 'catalog', ...projectIds.map(id => `data/${id}`)], { network: true })
+      return
+    }
+    await this.git(['sparse-checkout', 'set', '--no-cone', '/*', '!/*/', '/catalog/', '/data/', '!/data/*/',
+      ...projectIds.map(id => `/data/${id}/`), ...without.map(path => `!/${path}/`)], { network: true })
   }
 
   async disableSparse(): Promise<void> {

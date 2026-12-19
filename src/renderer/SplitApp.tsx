@@ -22,6 +22,8 @@ import { TextMenuHost } from './components/TextMenu'
 import { LayoutMenu } from './components/LayoutMenu'
 import { SavePanel, useSavedPanels } from './components/SavedPanels'
 import { remoteIcon, remoteProject } from './components/RemoteRow'
+import type { RemoteUse } from './components/InUseBar'
+import { remoteUseOf } from './remote-list'
 import { ClaudeBarButton, RemotePage, useRemoteChats, type PageHandle, type RemoteList } from './components/RemoteChats'
 import { StripUsage } from './components/UsageFooter'
 import { ProjectIcon, SlotPicker } from './components/SlotPicker'
@@ -600,7 +602,7 @@ export function SplitApp() {
           return {
             order: [0, project.id],
             node: (
-            <SplitPaneView key={`pane-${project.id}`} alone={layout === 'single'} index={i} project={project} session={session}
+            <SplitPaneView key={`pane-${project.id}`} remoteUse={(use => use === null ? null : { chat: use, refresh: remote.refresh, open: () => setPane(i, { remoteId: use.id, title: use.title }) })(remoteUseOf(remote.chats, session.id))} alone={layout === 'single'} index={i} project={project} session={session}
               dragging={paneDrag?.from === i} dropLabel={drop} onGripPointerDown={e => startPaneDrag(i, e)}
               sessions={sessionsByProject.get(project.id) ?? [session]}
               data={data} themeChoice={themeChoice} focused={i === focusedIndex} onFocus={() => setFocusedIndex(i)}
@@ -657,7 +659,8 @@ export function SplitApp() {
 }
 
 /** One filled slot: the pane's header around a ChatPane, and its context rail as an overlay. */
-function SplitPaneView({ alone, index, project, session, dragging, dropLabel, onGripPointerDown, sessions, data, themeChoice, focused, onFocus, actions, onRail, onShow, onShowPk, onNewChat, onSessionUpdated, onSessionsChanged, onReplace, onClose }: {
+function SplitPaneView({ remoteUse, alone, index, project, session, dragging, dropLabel, onGripPointerDown, sessions, data, themeChoice, focused, onFocus, actions, onRail, onShow, onShowPk, onNewChat, onSessionUpdated, onSessionsChanged, onReplace, onClose }: {
+  remoteUse: RemoteUse | null
   /** The window's only pane, so a design can have most of it. */
   alone: boolean
   index: number
@@ -783,7 +786,7 @@ function SplitPaneView({ alone, index, project, session, dragging, dropLabel, on
       className={`split-pane${focused ? ' focused' : ''}${dragging ? ' dragging' : ''}${dropLabel !== null ? ' drop-target' : ''}${sideRoom ? ' side-room' : ''}`}
       onPointerDownCapture={onFocus}>
       <main className="main split-pane-main" data-theme={chatPaneTheme(themeChoice)}>
-        <ChatPane session={session} project={project} sessions={listed}
+        <ChatPane remoteUse={remoteUse} session={session} project={project} sessions={listed}
           data={data} rail={rail} sync={sync} railSlot={railSlot} sideSlot={sideSlot} railShown={railOpen && showRail} onSideOpened={() => setRailOpen(false)} hidden={false}
           onOpenDesign={designsOn ? design.open : undefined}
           variant="split" focused={focused} onFocus={onFocus}

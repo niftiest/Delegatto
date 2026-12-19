@@ -14,7 +14,7 @@ import { ChannelContextMenu } from './ChannelContextMenu'
 import { SavedPanels } from './SavedPanels'
 import { RemoteChatsSection, type RemoteList } from './RemoteChats'
 import { bareRemoteId, remoteDirName, type RemoteChat } from '../../shared/remote-chats'
-import { arrangeRemotes, type RemoteRowActions } from '../remote-list'
+import { arrangeRemotes, remotesInProjects, type RemoteRowActions } from '../remote-list'
 import type { ActiveChat } from '../../shared/engine-types'
 import type { RoomSummary } from '../../shared/rooms'
 
@@ -168,7 +168,8 @@ export function Nav({
   const sections = useMemo(() => groupChannels(channels, groups), [channels, groups])
   const [contextMenu, setContextMenu] = useState<{ channel: ChannelRow; x: number; y: number } | null>(null)
   const [remoteMenu, setRemoteMenu] = useState<{ chat: RemoteChat; x: number; y: number } | null>(null)
-  const remotes = useMemo(() => (remoteList === null ? null : arrangeRemotes(remoteList, groups, remoteList.chats !== null || remoteList.error !== null)), [remoteList?.chats, remoteList?.metas, remoteList?.error, groups])
+  const { uses, merged } = useMemo(() => remotesInProjects(remoteList?.chats ?? [], channels), [remoteList?.chats, channels])
+  const remotes = useMemo(() => (remoteList === null ? null : arrangeRemotes({ metas: remoteList.metas, chats: remoteList.chats?.filter(c => !merged.has(c.id)) ?? null }, groups, remoteList.chats !== null || remoteList.error !== null)), [remoteList?.chats, remoteList?.metas, remoteList?.error, groups, merged])
   const remoteActions: RemoteRowActions = { selectedId: selectedRemoteId, onSelect: onSelectRemote, onMenu: (chat, x, y) => setRemoteMenu({ chat, x, y }) }
   const listRef = useRef<HTMLDivElement>(null)
   useRevealChannel(listRef, reveal, onRevealed)
@@ -204,7 +205,7 @@ export function Nav({
         <SavedPanels channels={channels} remote={remoteList} />
         {remoteList !== null && <RemoteChatsSection list={remoteList} shown={remotes?.own ?? []} actions={remoteActions} />}
         {rooms !== null && <RoomsSection rooms={rooms} selectedRoomId={selectedRoomId} onSelectRoom={onSelectRoom} onNewRoom={onNewRoom} />}
-        <GroupedNav remotes={remotes} remoteActions={remoteActions} reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} onReviewSync={onReviewSync} showRepos={showRepos} onSelect={onSelect}
+        <GroupedNav uses={uses} remotes={remotes} remoteActions={remoteActions} reveal={reveal} sections={sections} selectedId={selectedId} unread={unread} remote={remote} active={active} syncStates={syncStates} onReviewSync={onReviewSync} showRepos={showRepos} onSelect={onSelect}
           onContextMenu={(channel, x, y) => setContextMenu({ channel, x, y })} />
       </div>
       <button type="button" className="nav-foot" onClick={onOpenPool} title="Open the list of running Claude processes">

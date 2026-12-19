@@ -18,6 +18,7 @@ export const SYNC_IPC = {
   disableProject: 'sync:disableProject',
   linkProject: 'sync:linkProject',
   syncNow: 'sync:now',
+  takeOver: 'sync:take-over',
   decideFindings: 'sync:decideFindings',
   resolveConflict: 'sync:resolveConflict',
   chatInfo: 'sync:chatInfo',
@@ -162,7 +163,13 @@ export type SyncChatInfo = {
   pendingSecrets: number
   /** The project folder here isn't on the commit this chat last used. */
   codeNote: string | null
+  /** In use on another PC over Remote Control, so it isn't downloaded here. `code` says what
+   *  that PC has in the project's folder that isn't on GitHub. */
+  paused?: { from: string; uploadedAt: number | null; code: string | null }
 }
+
+/** `behind`: the other PC hasn't uploaded its latest messages. */
+export type TakeOverOutcome = { ok: true } | { ok: false; error: string; behind?: boolean }
 
 export type SetupOutcome =
   | { ok: true; repo: string; recoveryKey: string | null; encrypted: boolean }
@@ -245,6 +252,9 @@ export type SyncApi = {
   syncDecideFindings(projectId: string, decisions: FindingDecisions): Promise<SyncResult>
   syncResolveConflict(sessionId: string): Promise<ResolveOutcome>
   syncChatInfo(sessionPk: number): Promise<SyncChatInfo>
+  /** Moves a chat in use over Remote Control to this PC, once its messages are here.
+   *  `lastEventAt` is when claude.ai last saw something in it. */
+  syncTakeOver(sessionPk: number, lastEventAt: string, anyway: boolean): Promise<TakeOverOutcome>
   /** Checks for newer messages if the last check is a few minutes old. */
   syncBeforeSend(sessionPk: number): Promise<SyncChatInfo>
   syncRemoveFromGithub(projectId: string): Promise<SyncResult>

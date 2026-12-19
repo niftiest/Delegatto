@@ -52,10 +52,13 @@ type Pc = {
   run: Runner
   titles: Map<string, string>
   incoming: SyncIncoming[][]
+  keys: ReturnType<typeof memoryKeys>
 }
 
-function makePc(name: string, opts: { run?: Runner } = {}): Pc {
-  const tree = new FakeClaudeTree()
+/** `again`: the same PC, with Delegatto started over. */
+function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
+  const tree = opts.again?.tree ?? new FakeClaudeTree()
+  const keys = opts.again?.keys ?? memoryKeys()
   const dataDir = join(base, `${name}-data`)
   mkdirSync(dataDir, { recursive: true })
   const busy = new Set<string>()
@@ -66,7 +69,7 @@ function makePc(name: string, opts: { run?: Runner } = {}): Pc {
   const incoming: SyncIncoming[][] = []
   const run = opts.run ?? realRunner
   const service = new SyncService({
-    paths: tree.paths, run, hub, keys: memoryKeys(), dataDir, hostname: name,
+    paths: tree.paths, run, hub, keys, dataDir, hostname: name,
     remoteUrl: () => `file:///${bare.replace(/\\/g, '/')}`,
     credentialArgs: [],
     isChatBusy: id => busy.has(id),
@@ -81,7 +84,7 @@ function makePc(name: string, opts: { run?: Runner } = {}): Pc {
     onIncoming: list => { incoming.push(list) },
     sleep: () => Promise.resolve()
   })
-  return { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming }
+  return { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, keys }
 }
 
 function userRow(cwd: string, sessionId: string, text: string): string {
@@ -802,6 +805,108 @@ describe('when a chat changes on two PCs', () => {
     expect(linked.ok).toBe(true)
     expect((await b.service.status()).conflicts).toHaveLength(0)
     expect(linesOf(chatFile(b, rootB, sid))).toHaveLength(1)
+  })
+})
+
+describe('a chat open over Remote Control', () => {
+  /** PC B looks at PC A's chat over Remote Control, and PC A has gone on with it. */
+  async function watching() {
+    const p = await pair()
+    p.b.service.setRemoteLive([p.sid])
+    await ok(p.b.service.syncNow())
+    appendFileSync(chatFile(p.a, p.rootA, p.sid), `${userRow(p.rootA, p.sid, 'said from the phone')}\n`)
+    await ok(p.a.service.syncNow())
+    const here = (): string => readFileSync(chatFile(p.b, p.rootB, p.sid), 'utf8')
+    const folder = join(p.b.dataDir, 'sync-repo', 'data', p.projectId, 'chats', p.sid)
+    return { ...p, here, folder }
+  }
+
+  it("isn't downloaded meanwhile, and the rest of the project still is", async () => {
+    const { a, b, rootA, rootB, sid, here, folder } = await watching()
+    const other = randomUUID()
+    a.tree.addSessionRaw(rootA, other, userRow(rootA, other, 'another chat'))
+    await ok(a.service.syncNow())
+    const before = git(bare, 'rev-parse', 'main')
+    await ok(b.service.syncNow())
+    expect(here()).not.toContain('said from the phone')
+    expect(existsSync(folder)).toBe(false)
+    // Neither are its contents, which git would list here as still on GitHub only.
+    const missing = git(join(b.dataDir, 'sync-repo'), 'rev-list', '--objects', '--missing=print', '--no-walk', 'origin/main').split('\n').filter(l => l.startsWith('?'))
+    expect(missing.length).toBeGreaterThan(0)
+    expect(readFileSync(chatFile(b, rootB, other), 'utf8')).toContain('another chat')
+    expect(git(bare, 'rev-parse', 'main')).toBe(before)
+    expect((await b.service.chatInfo(sid, rootB)).paused).toMatchObject({ from: 'PC-A' })
+  })
+
+  it('catches up by itself once the other PC is offline', async () => {
+    const { b, rootB, sid, here } = await watching()
+    await ok(b.service.syncNow())
+    b.service.setRemoteLive([])
+    await ok(b.service.syncNow())
+    expect(here()).toContain('said from the phone')
+    expect((await b.service.chatInfo(sid, rootB)).paused).toBeUndefined()
+  })
+
+  it('stays paused over a restart, and loses nothing', async () => {
+    const { a, b, rootA, rootB, sid, here } = await watching()
+    await ok(b.service.syncNow())
+    const again = makePc('PC-B', { again: b })
+    await ok(again.service.syncNow())
+    expect(here()).not.toContain('said from the phone')
+    again.service.setRemoteLive([])
+    await ok(again.service.syncNow())
+    expect(here()).toContain('said from the phone')
+    await ok(a.service.syncNow())
+    expect(textsOf(chatFile(a, rootA, sid)).at(-1)).toBe('said from the phone')
+    expect(textsOf(chatFile(b, rootB, sid))).toHaveLength(3)
+  })
+
+  it('moves here when asked, and stays here though it is still connected there', async () => {
+    const { a, b, rootA, rootB, sid, here } = await watching()
+    const moving = b.service.takeOver(sid, Date.now(), false)
+    // Not before its messages are in, however often the sessions are listed meanwhile.
+    b.service.setRemoteLive([sid])
+    expect(b.service.movedHere(sid)).toBe(false)
+    expect(await moving).toEqual({ ok: true })
+    expect(here()).toContain('said from the phone')
+    b.service.setRemoteLive([sid])
+    expect(b.service.movedHere(sid)).toBe(true)
+    appendFileSync(chatFile(b, rootB, sid), `${userRow(rootB, sid, 'going on here')}\n`)
+    await ok(b.service.syncNow())
+    a.open.add(sid)
+    await ok(a.service.syncNow())
+    expect(a.stopped).toEqual([sid])
+    expect(readFileSync(chatFile(a, rootA, sid), 'utf8')).toContain('going on here')
+    // Once it has gone there, opening it there again is a new start.
+    b.service.setRemoteLive([])
+    expect(b.service.movedHere(sid)).toBe(false)
+  })
+
+  it("doesn't move while the other PC has messages it hasn't uploaded, unless told to", async () => {
+    const { b, rootB, sid } = await watching()
+    const later = Date.now() + 60 * 60_000
+    expect(await b.service.takeOver(sid, later, false)).toMatchObject({ ok: false, behind: true })
+    expect((await b.service.chatInfo(sid, rootB)).paused).toBeDefined()
+    expect(b.service.movedHere(sid)).toBe(false)
+    expect(await b.service.takeOver(sid, later, true)).toEqual({ ok: true })
+    expect((await b.service.chatInfo(sid, rootB)).paused).toBeUndefined()
+  })
+
+  it('leaves the repo whole when it is rebuilt meanwhile', async () => {
+    const { b, rootB, sid, here } = await watching()
+    await ok(b.service.syncNow())
+    await ok(b.service.startFresh())
+    expect(repoFiles().some(f => f.includes(`/chats/${sid}/`))).toBe(true)
+    b.service.setRemoteLive([])
+    await ok(b.service.syncNow())
+    expect(here()).toContain('said from the phone')
+    expect(textsOf(chatFile(b, rootB, sid))).toHaveLength(3)
+  })
+
+  it('only concerns chats synced here', async () => {
+    const { b } = await pair()
+    b.service.setRemoteLive([randomUUID()])
+    await ok(b.service.syncNow())
   })
 })
 

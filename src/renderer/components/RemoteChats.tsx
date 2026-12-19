@@ -163,7 +163,7 @@ export function RemoteChatsSection({ list, shown, actions }: {
           {list.error !== null && (
             <button type="button" className="btn-link remote-home" onClick={() => onSelect(CLAUDE_WEB_HOME)}>Open claude.ai</button>
           )}
-          {online.length > 0 && shown.length === 0 && <div className="nav-section-empty">All of them are in your favorites, groups or Hidden.</div>}
+          {online.length > 0 && shown.length === 0 && <div className="nav-section-empty">All of them are with your projects, or in your favorites, groups or Hidden.</div>}
           {shown.map(s => row(s.chat))}
           {SHOW_OFFLINE && offline.length > 0 && (
             <button type="button" className="nav-section-head remote-offline" aria-expanded={!offlineCollapsed} onClick={() => setOfflineCollapsed(c => !c)}>
@@ -497,7 +497,7 @@ export function RemotePage({ id, offline = false, fit, bar, onFit, shown = true,
 }
 
 /** Claude.ai's page for a chat, in the chat area. */
-export function RemoteChatView({ chat, offline, away, copy, tools, fit, onFit, onOpenCopy, onClose }: {
+export function RemoteChatView({ chat, offline, away, copy, here, tools, fit, onFit, onOpenCopy, onClose }: {
   chat: RemoteChat
   offline: boolean
   /** Loaded, but something else is in the chat area. */
@@ -508,6 +508,8 @@ export function RemoteChatView({ chat, offline, away, copy, tools, fit, onFit, o
   onFit: (choice: 'on' | 'off') => void
   /** This PC's copy, once the chat has gone offline. */
   copy: LocalCopy | null
+  /** This PC's copy while the chat is online, where it waits. */
+  here: LocalCopy | null
   onOpenCopy: (copy: LocalCopy) => void
   onClose: () => void
 }) {
@@ -521,6 +523,7 @@ export function RemoteChatView({ chat, offline, away, copy, tools, fit, onFit, o
           <div className="path">On claude.ai{chat.place !== '' ? ` · ${chat.place}` : ''}</div>
         </div>
         {copy !== null && <button type="button" className="btn-primary remote-btn" onClick={() => onOpenCopy(copy)}>Continue in the copy on this PC</button>}
+        {here !== null && <button type="button" className="btn-secondary remote-btn" title="The copy synced to this PC, and the project’s other chats" onClick={() => onOpenCopy(here)}>This PC’s copy</button>}
         {tools}
         {fit === 'on' && chat.id !== '' && <ClaudeBarButton shown={bar} onToggle={() => setBar(b => !b)} />}
         <button type="button" className="btn-secondary remote-btn" onClick={() => page.current?.reload()}>Reload</button>

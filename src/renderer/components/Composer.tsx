@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import { api } from '../api'
 import {
   collapsePastedText, queueReducer, imageFromDataUrl, buildOutgoingText, isRewindCommand,
@@ -102,7 +102,7 @@ export function runningHint(queued: number): string {
     : 'Enter queues for Claude\'s next step · Esc stops'
 }
 
-export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables, designs = false, onOpenDesign }: {
+export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, inUse = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables, designs = false, onOpenDesign }: {
   /** Shows a claude.ai page beside the chat. */
   onOpenDesign?: (url: string, title: string) => void
   /** Offer the user's claude.ai designs under +. */
@@ -128,6 +128,8 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   /** Set while messages from another PC are being added to this chat: nothing can be sent
    *  until they're in, and the chat reloads to show them. Any draft text is kept. */
   syncing?: SyncIncoming | null
+  /** Says the chat is in use on another PC, in place of writing here. */
+  inUse?: ReactNode
   /** The chat's folder: where / commands and @ files come from. */
   cwd?: string | null
   /** Ends the terminal holding this chat. Resolves to why it couldn't, or null. */
@@ -199,7 +201,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   const [hijacking, setHijacking] = useState(false)
   const [hijackError, setHijackError] = useState<string | null>(null)
   const hijackState = lock === null ? null : hijackBlock(lock)
-  const blocked = lock !== null || syncing !== null
+  const blocked = lock !== null || syncing !== null || inUse !== null
   useEffect(() => { if (hijackState !== null) setHijackConfirm(false) }, [hijackState])
   useEffect(() => { if (lock === null) { setHijackConfirm(false); setHijackError(null) } }, [lock])
   async function hijack() {
@@ -350,7 +352,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   useEffect(() => {
     const was = wasSyncing.current
     wasSyncing.current = syncing !== null
-    if (!was || syncing !== null || lock !== null || running) return
+    if (!was || blocked || running) return
     const next = nextHeld(queue)
     if (next !== undefined) sendHeld(next)
   }, [syncing]) // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
@@ -803,7 +805,8 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
           )}
         </div>
       )}
-      {syncing !== null && lock === null && (
+      {inUse !== null && lock === null && inUse}
+      {syncing !== null && lock === null && inUse === null && (
         <div className="composer-lock composer-syncing" role="status">
           <span className="composer-lock-icon" aria-hidden="true">⟳</span>
           <span className="composer-syncing-body">
@@ -837,7 +840,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
           <textarea
             ref={textareaRef}
             className="composer-input"
-            placeholder={lock !== null ? 'Chat is open elsewhere' : syncing !== null ? 'Syncing new messages…' : 'Message Claude  ·  / for commands  ·  @ for files  ·  ! for a shell command'}
+            placeholder={lock !== null || inUse !== null ? 'Chat is open elsewhere' : syncing !== null ? 'Syncing new messages…' : 'Message Claude  ·  / for commands  ·  @ for files  ·  ! for a shell command'}
             disabled={blocked}
             value={text}
             rows={1}

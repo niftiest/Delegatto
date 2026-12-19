@@ -448,6 +448,7 @@ const sync: SyncApi = {
   syncDecideFindings: (id, decisions) => ipcRenderer.invoke(SYNC_IPC.decideFindings, id, decisions),
   syncResolveConflict: id => ipcRenderer.invoke(SYNC_IPC.resolveConflict, id),
   syncChatInfo: pk => ipcRenderer.invoke(SYNC_IPC.chatInfo, pk),
+  syncTakeOver: (pk, lastEventAt, anyway) => ipcRenderer.invoke(SYNC_IPC.takeOver, pk, lastEventAt, anyway),
   syncBeforeSend: pk => ipcRenderer.invoke(SYNC_IPC.beforeSend, pk),
   syncRemoveFromGithub: id => ipcRenderer.invoke(SYNC_IPC.removeFromGithub, id),
   syncStartFresh: () => ipcRenderer.invoke(SYNC_IPC.startFresh),
