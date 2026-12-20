@@ -48,13 +48,16 @@ function textOf(node: ReactNode): string {
 /** While a reply is being written, its last block changes with every word, so a long one waits. */
 const MAX_STREAMING = 8_000
 
+/** Box-drawing characters, or a +---+ rule: lines that have to stay whole to line up. */
+const DRAWN = /[\u2500-\u259f]|^\s*\+[-=+]{2,}\+\s*$/m
+
 function CodeBlock({ children, streaming }: { children?: ReactNode; streaming: boolean }) {
   const [copied, setCopied] = useState(false)
   const named = /language-([\w+#.-]+)/.exec(String((children as { props?: { className?: string } } | undefined)?.props?.className ?? ''))?.[1] ?? null
   const code = textOf(children)
   const language = named ?? (streaming ? null : guessLanguage(code))
   return (
-    <div className="md-code">
+    <div className={`md-code${DRAWN.test(code) ? ' drawn' : ''}`}>
       <div className="md-code-head">
         <span>{named ?? ''}</span>
         <button type="button" onClick={() => {

@@ -217,6 +217,7 @@ export function skinCss(s: PageSkin): string {
   return `:root, .cds-root, [data-transcript-width] { ${Object.entries(vars).map(([k, v]) => `${k}:${v} !important;`).join(' ')} }
 body, [data-cds="UserMessage"], [data-cds="AssistantMessage"], [data-cds="Prose"], [data-cds="ChatComposer"] { font-family:${s.font} !important; }
 [data-cds="Prose"] :is(code, pre, pre *) { font-family:${s.mono} !important; }
+[data-cds="Prose"] :is(pre, pre code) { white-space:pre-wrap !important; overflow-wrap:anywhere !important; }
 [data-cds="Prose"] :not(pre) > code { background:${s.s3} !important; color:${s.txt} !important; border-color:transparent !important; }
 [data-cds="Prose"] a { color:${s.accent} !important; }
 ${s.bubbles ? `
