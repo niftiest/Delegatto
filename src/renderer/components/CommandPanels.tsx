@@ -8,7 +8,7 @@ import { Markdown } from './Markdown'
 import { DiffLines as EditLines } from './DiffLines'
 import type { PermissionDiff } from '../lib'
 import type { BackgroundTask } from '../../shared/engine-types'
-import type { DiffFile, HookEntry, HookScope, HooksListing, WorkspaceDiff } from '../../shared/command-panels-types'
+import type { ChromeState, PanelResult, DiffFile, HookEntry, HookScope, HooksListing, WorkspaceDiff } from '../../shared/command-panels-types'
 
 /** Delegatto's screens for Claude Code's /hooks, /diff, /tasks and /export. */
 
@@ -43,6 +43,63 @@ function PanelModal({ title, label, wide = false, onClose, children, actions }: 
 }
 
 const SCOPE_NAMES: Record<HookScope, string> = { user: 'All projects (~/.claude/settings.json)', project: 'This project, shared (.claude/settings.json)', local: 'This project, just you (.claude/settings.local.json)' }
+
+/** /chrome: whether the Claude extension is connected, and what the terminal's own /chrome does about it. */
+export function ChromeDialog({ sessionPk, onClose, onOpenSettings }: { sessionPk: number; onClose: () => void; onOpenSettings: () => void }) {
+  const [state, setState] = useState<ChromeState | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<'reconnect' | 'select' | null>(null)
+  const take = useCallback((r: PanelResult<ChromeState>): ChromeState | null => {
+    if (!r.ok) { setError(r.error); return null }
+    setState(r.value)
+    return r.value
+  }, [])
+  useEffect(() => {
+    let alive = true
+    void api.chromeState(sessionPk).then(r => { if (alive) take(r) })
+    return () => { alive = false }
+  }, [sessionPk, take])
+  async function reconnect(): Promise<void> {
+    setBusy('reconnect'); setError(null)
+    const now = take(await api.chromeReconnect(sessionPk))
+    setBusy(null)
+    if (now !== null && !now.connected) setError('Chrome still isn’t connected. Check that the Claude extension is turned on there, and signed in to claude.ai with the same account as Claude Code. Restarting Chrome also helps.')
+  }
+  async function select(id: string): Promise<void> {
+    setBusy('select'); setError(null)
+    take(await api.chromeSelect(sessionPk, id))
+    setBusy(null)
+  }
+  const away = state !== null && state.paired !== null && state.browsers.length > 0 && !state.browsers.some(b => b.current)
+  return (
+    <PanelModal title="Claude in Chrome" label="Claude in Chrome" onClose={onClose} actions={state?.on === true ? <>
+      <button type="button" className="btn-secondary" onClick={() => { void api.chromePermissions(sessionPk) }}>Site permissions</button>
+      <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => void reconnect()}>{busy === 'reconnect' ? 'Reconnecting…' : 'Reconnect'}</button>
+    </> : undefined}>
+      {error !== null && <div className="modal-error" role="alert">{error}</div>}
+      {state === null ? error === null && <p className="settings-note">Asking Claude Code…</p>
+        : !state.on ? <>
+          <p className="settings-note">Claude in Chrome is off for chats in Delegatto.</p>
+          <button type="button" className="btn-secondary" onClick={onOpenSettings}>Open Settings</button>
+        </> : <>
+          <div className="project-option"><span>Extension</span><span>{state.connected ? 'Connected' : state.installed ? 'Not connected' : 'Not installed'}</span></div>
+          {busy === 'reconnect' && <p className="settings-note">A page opens in Chrome to wake the extension. This can take up to 20 seconds.</p>}
+          {!state.installed && !state.connected && <button type="button" className="project-options-link" onClick={() => { void api.openLink('https://claude.ai/chrome') }}>Get the extension</button>}
+          {away && <p className="settings-note">Claude Code remembers {state.paired}, which isn’t connected. Choose the browser to use instead:</p>}
+          <div className="ms-list">
+            {state.browsers.map(b => (
+              <div key={b.id} className="ms-item">
+                <div className="ms-item-head">
+                  <span className="ms-name">{b.name}{b.platform !== '' ? ` (${b.platform})` : ''}</span>
+                  {b.current ? <span>In use</span> : <button type="button" className="btn-secondary" aria-label={`Use ${b.name}`} disabled={busy !== null} onClick={() => void select(b.id)}>Use this one</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>}
+    </PanelModal>
+  )
+}
 
 /** /hooks: every hook Claude Code has for this chat, by event, and where each one comes from.
  *  Hooks in a settings file can be removed, and new ones added, as the terminal's screen allows. */

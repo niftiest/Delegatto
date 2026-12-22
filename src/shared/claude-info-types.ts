@@ -92,7 +92,7 @@ export const APP_COMMANDS: ReadonlyArray<Pick<ClaudeCommand, 'name' | 'descripti
   { name: 'plan', description: 'Turn on plan mode, optionally with what to plan', argumentHint: '[description]', aliases: [] },
   { name: 'focus', description: 'Hide tool calls and thoughts in this project, or show them again', argumentHint: '[on|off]', aliases: [] },
   { name: 'remote-control', description: 'Continue this chat from claude.ai or the Claude app', argumentHint: '[on|off]', aliases: ['rc'] },
-  { name: 'chrome', description: 'Claude in Chrome settings', argumentHint: '', aliases: [] },
+  { name: 'chrome', description: 'Claude in Chrome: see its connection, reconnect it, or choose a browser', argumentHint: '', aliases: [] },
   { name: 'color', description: 'In the terminal, the prompt bar’s color; here, how to tell chats apart', argumentHint: '', aliases: [] },
   { name: 'changelog', description: 'What’s new in Claude Code', argumentHint: '', aliases: ['release-notes'] },
   { name: 'hooks', description: 'See, add and remove the hooks Claude Code runs', argumentHint: '', aliases: [] },

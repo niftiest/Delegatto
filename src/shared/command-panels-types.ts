@@ -81,6 +81,18 @@ export type PluginActionResult = { ok: true; output: string; reloaded: number } 
 
 export type ExportChatResult = { status: 'saved'; path: string } | { status: 'text'; text: string } | { status: 'cancelled' } | { status: 'failed'; message: string }
 
+/** The Claude extension in Chrome, as a chat's Claude Code sees it. */
+export interface ChromeState {
+  /** Chats here start with Claude in Chrome. */
+  on: boolean
+  installed: boolean
+  connected: boolean
+  /** The browser Claude Code remembers, connected or not. */
+  paired: string | null
+  browsers: { id: string; name: string; platform: string; current: boolean }[]
+  reconnectUrl: string
+  permissionsUrl: string
+}
 export type PanelResult<T> ={ ok: true; value: T } | { ok: false; error: string }
 
 function isObj(v: unknown): v is Record<string, unknown> {

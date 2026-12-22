@@ -25,11 +25,12 @@ import { EngineCoordinator, type EngineDefaults, type RulesStore, type SessionIn
 import { PendingQuestions } from './pending-questions'
 import { SessionPool } from './pool'
 import { findClaude, LIVE_DETAIL_FLAGS, supportsLiveDetail } from './find-claude'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { chromePath, readChrome, reconnectChrome, type AskChrome } from './chrome-link'
 import { SessionWatcher } from './watcher'
 import { ClaudeLogin } from './claude-login'
 import { ClaudeInfoService, ControlSession, parseContextUsage, parseSkillStates, PLAN_USAGE_ARGS } from './claude-info'
-import { RemoteChatsService } from '../remote-chats'
+import { RemoteChatsService, remoteIdInTranscript } from '../remote-chats'
 import { DesignsService } from '../designs'
 import { projectDesigns } from '../project-designs'
 import { ArtifactGuard } from './artifact-guard'
@@ -329,6 +330,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const questions = new PendingQuestions()
   const coordinator = new EngineCoordinator({
     rememberRemote: (sessionPk, on) => { rememberRemote(db, sessionPk, on) },
+    lastRemoteId: async sessionPk => { const info = getEngineSessionInfo(db, sessionPk); return info === null ? null : await remoteIdInTranscript(info.filePath) },
     folderExists: existsSync,
     contextForMessage: sessionPk => shellRunBlocks(shellRunner.takeFinished(sessionPk)),
     wantsSuggestions: sessionPk => suggestionsWanted(getSettings(db).promptSuggestions, getProjectSettings(db, sessionPk), claudeAllowsSuggestions()),
@@ -765,7 +767,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   ipcMain.handle(ENGINE_IPC.clearProjectModels, () => clearProjectModels(db))
   ipcMain.handle(ENGINE_IPC.sendNow, (_e, sessionPk: number, uuid: unknown) => (typeof uuid === 'string' ? coordinator.sendNow(sessionPk, uuid) : { ok: false, outcome: 'no message' }))
   ipcMain.handle(ENGINE_IPC.resume, (_e, sessionPk: number) => { coordinator.resume(sessionPk) })
-  ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true))
+  ipcMain.handle(ENGINE_IPC.setRemoteControl, (_e, sessionPk: number, enabled: boolean) => coordinator.setRemoteControl(sessionPk, enabled === true, { byUser: true }))
   ipcMain.handle(ENGINE_IPC.remoteControlUrl, (_e, sessionPk: number) => coordinator.remoteControlUrl(sessionPk))
   roomsApi.nameMemberChats()
   keepGroupChatsOn(db)
@@ -890,6 +892,34 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const hooksOf = async (sessionPk: number): Promise<PanelResult<HooksListing>> => {
     try { return { ok: true, value: parseHooksListing(await askAboutChat(sessionPk, 'get_hooks_listing')) } } catch (err) { return { ok: false, error: errorText(err) } }
   }
+  /** /chrome is about this chat's own process, so it's started if it isn't running. */
+  const askChrome = (sessionPk: number): AskChrome => async (subtype, body = {}) => {
+    const info = getEngineSessionInfo(db, sessionPk)
+    if (info !== null) wokenFor(sessionPk, info.filePath)
+    const answer = info === null ? null : pool.request(info.filePath, subtype, body, PANEL_TIMEOUT_MS)
+    if (answer === null) throw new Error("This chat can't start here. It may be open in a terminal, or its folder may be missing.")
+    return await answer
+  }
+  const openInChrome = (url: string): void => {
+    const chrome = chromePath(process.env, existsSync)
+    if (chrome === null) { void shell.openExternal(url); return }
+    const child = spawn(chrome, [url], { detached: true, stdio: 'ignore' })
+    child.on('error', () => { void shell.openExternal(url) })
+    child.unref()
+  }
+  const chromeResult = async <T>(work: () => Promise<T>): Promise<PanelResult<T>> => {
+    try { return { ok: true, value: await work() } } catch (err) { return { ok: false, error: errorText(err) } }
+  }
+  ipcMain.handle(ENGINE_IPC.chromeState, (_e, sessionPk: number) => chromeResult(() => readChrome(askChrome(sessionPk), chromeOn())))
+  ipcMain.handle(ENGINE_IPC.chromeReconnect, (_e, sessionPk: number) => chromeResult(() => reconnectChrome({ ask: askChrome(sessionPk), open: openInChrome, on: chromeOn() })))
+  ipcMain.handle(ENGINE_IPC.chromeSelect, (_e, sessionPk: number, deviceId: unknown) => chromeResult(async () => {
+    await askChrome(sessionPk)('select_chrome_browser', { device_id: String(deviceId ?? '') })
+    return await readChrome(askChrome(sessionPk), chromeOn())
+  }))
+  ipcMain.handle(ENGINE_IPC.chromePermissions, (_e, sessionPk: number) => chromeResult(async () => {
+    openInChrome((await readChrome(askChrome(sessionPk), chromeOn())).permissionsUrl)
+    return null
+  }))
   /** Hooks are read when a process starts, so running chats in the folder start again. */
   const reloadChatsIn = (cwd: string | null): void => {
     for (const s of pool.snapshot()) {
@@ -1448,6 +1478,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       ipcMain.removeHandler(ENGINE_IPC.claudeInfo)
       ipcMain.removeHandler(ENGINE_IPC.mcpStatus)
       ipcMain.removeHandler(ENGINE_IPC.mcpReconnect)
+      for (const ch of [ENGINE_IPC.chromeState, ENGINE_IPC.chromeReconnect, ENGINE_IPC.chromeSelect, ENGINE_IPC.chromePermissions]) ipcMain.removeHandler(ch)
       ipcMain.removeHandler(ENGINE_IPC.mcpToggle)
       ipcMain.removeHandler(ENGINE_IPC.mcpCheck)
       ipcMain.removeHandler(ENGINE_IPC.mcpLogin)

@@ -9,7 +9,7 @@ import type { MemoryFile, MemoryFileContent, MemorySaveResult } from './project-
 import type { ProjectSettings, ContextUsage } from './project-options'
 import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, SkillStateInfo } from './claude-info-types'
 import type { SessionSummary } from './types'
-import type { ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
+import type { ChromeState, ExportChatResult, HookEntry, HookScope, HooksListing, PanelResult, PluginActionResult, PluginsState, WorkspaceDiff } from './command-panels-types'
 import type { ClaudeUpdateState, RemoteChat } from './remote-chats'
 import type { Design } from './designs'
 import type { PageLook } from './claude-page-fit'
@@ -130,6 +130,11 @@ export const ENGINE_IPC = {
   /** invoke: reconnect one MCP server in this chat's running process. */
   mcpReconnect: 'engine:mcpReconnect',
   mcpToggle: 'engine:mcpToggle',
+  /** invoke: /chrome -- the Claude extension's connection, bringing it back, and choosing a browser. */
+  chromeState: 'engine:chromeState',
+  chromeReconnect: 'engine:chromeReconnect',
+  chromeSelect: 'engine:chromeSelect',
+  chromePermissions: 'engine:chromePermissions',
   /** invoke: /hooks -- the hooks Claude Code has for this chat, and adding or removing one. */
   hooksListing: 'engine:hooksListing',
   addHook: 'engine:addHook',
@@ -253,6 +258,11 @@ export type EngineApi = {
   mcpReconnect(sessionPk: number, name: string): Promise<McpCheckResult>
   /** Turns a server off or on in this chat. Claude Code remembers it, as `/mcp disable` does. */
   mcpToggle(sessionPk: number, name: string, enabled: boolean): Promise<McpCheckResult>
+  chromeState(sessionPk: number): Promise<PanelResult<ChromeState>>
+  chromeReconnect(sessionPk: number): Promise<PanelResult<ChromeState>>
+  chromeSelect(sessionPk: number, deviceId: string): Promise<PanelResult<ChromeState>>
+  /** Opens the extension's own page of the sites Claude may use. */
+  chromePermissions(sessionPk: number): Promise<PanelResult<null>>
   /** The chat's own process answers if it has one, otherwise a brief one in its folder. */
   hooksListing(sessionPk: number): Promise<PanelResult<HooksListing>>
   addHook(sessionPk: number, scope: HookScope, hook: { event: string; matcher: string | null; command: string; timeout?: number; shell?: 'powershell' }): Promise<PanelResult<HooksListing>>

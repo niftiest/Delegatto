@@ -1515,6 +1515,7 @@ export function renameCommandOf(text: string): string | null {
 export type AppCommand =
   | { kind: 'settings'; section: 'appearance' | 'skills' | 'claude' | 'engine' | 'plugins' }
   | { kind: 'hooks' }
+  | { kind: 'chrome' }
   | { kind: 'diff' }
   | { kind: 'tasks' }
   /** Bare opens the choice of copy or save; with a name it saves to the chat's folder. */
@@ -1557,7 +1558,7 @@ export function appCommandOf(text: string): AppCommand | null {
     case 'permissions': case 'allowed-tools': return { kind: 'settings', section: 'claude' }
     // With key=value, Claude Code sets it itself; bare, it only prints usage.
     case 'config': case 'settings': return args === '' ? { kind: 'settings', section: 'claude' } : null
-    case 'chrome': return { kind: 'settings', section: 'engine' }
+    case 'chrome': return { kind: 'chrome' }
     case 'memory': return { kind: 'memory' }
     case 'resume': case 'continue': return { kind: 'search', query: args }
     case 'copy': {

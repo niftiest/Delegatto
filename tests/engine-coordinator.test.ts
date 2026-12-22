@@ -156,6 +156,7 @@ function makeCoordinator(opts: {
   contextForMessage?: (sessionPk: number) => ContentBlock[]
   answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
   rememberRemote?: (sessionPk: number, on: boolean) => void
+  lastRemoteId?: (sessionPk: number) => Promise<string | null>
 } = {}): {
   coordinator: EngineCoordinator
   pool: FakePool
@@ -183,6 +184,7 @@ function makeCoordinator(opts: {
     isExternallyLive: opts.isExternallyLive ?? (() => false),
     ...(opts.contextForMessage !== undefined ? { contextForMessage: opts.contextForMessage } : {}),
     ...(opts.answerMcp !== undefined ? { answerMcp: opts.answerMcp } : {}),
+    ...(opts.lastRemoteId !== undefined ? { lastRemoteId: opts.lastRemoteId } : {}),
     ...(opts.rememberRemote !== undefined ? { rememberRemote: opts.rememberRemote } : {})
   })
 
@@ -977,6 +979,41 @@ describe('EngineCoordinator -- Remote Control for one chat', () => {
     expect(pool.remote.get('session-1')).toBe(true)
     expect(coordinator.remoteControlUrl(1)).toBe('https://claude.ai/code/session_abc')
     expect(seen).toContainEqual({ kind: 'remoteControl', url: 'https://claude.ai/code/session_abc' })
+  })
+
+  describe('for a chat that had it before', () => {
+    // Joined to its old page again, claude.ai would lack what was said while it was off.
+    class Pages extends RemotePool {
+      page = 'session_old'
+      override request(key: string, subtype: string, extra?: object): Promise<unknown> {
+        void super.request(key, subtype, extra)
+        if ((extra as { enabled: boolean }).enabled === false) { this.page = 'session_new'; return Promise.resolve({}) }
+        return Promise.resolve({ session_url: `https://claude.ai/code/${this.page}`, bridge_session_id: this.page.replace('session_', 'cse_') })
+      }
+    }
+    const turns = (pool: RemotePool): unknown[] => pool.asked.map(a => (a.extra as { enabled: boolean }).enabled)
+    it('starts a new page, which gets the whole conversation, when the user turns it on', async () => {
+      const pool = new Pages(); const kept: boolean[] = []
+      const { coordinator } = makeCoordinator({ pool, lastRemoteId: async () => 'old', rememberRemote: (_pk, on) => { kept.push(on) } })
+      expect(await coordinator.setRemoteControl(1, true, { byUser: true })).toEqual({ ok: true, url: 'https://claude.ai/code/session_new' })
+      expect(turns(pool)).toEqual([true, false, true])
+      expect(kept).toEqual([true])
+    })
+    it('keeps its page when it comes back by itself, and when the page is new anyway', async () => {
+      const back = new Pages()
+      await makeCoordinator({ pool: back, lastRemoteId: async () => 'old' }).coordinator.setRemoteControl(1, true)
+      expect(turns(back)).toEqual([true])
+      const first = new Pages()
+      await makeCoordinator({ pool: first, lastRemoteId: async () => null }).coordinator.setRemoteControl(1, true, { byUser: true })
+      expect(turns(first)).toEqual([true])
+    })
+    it('leaves it be when it is already on', async () => {
+      const pool = new Pages()
+      const { coordinator } = makeCoordinator({ pool, lastRemoteId: async () => 'old' })
+      await coordinator.setRemoteControl(1, true)
+      await coordinator.setRemoteControl(1, true, { byUser: true })
+      expect(turns(pool)).toEqual([true, true])
+    })
   })
 
   it('turns it off, and counts it off when the chat\'s process ends', async () => {

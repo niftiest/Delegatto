@@ -55,7 +55,7 @@ const compactPutOff = new Map<number, number>()
 const settingsPutOff = new Set<string>()
 import { RewindDialog } from './RewindDialog'
 import { TaskOutputDialog } from './TaskOutputDialog'
-import { DiffDialog, ExportDialog, HooksDialog, PlanDialog, TasksDialog } from './CommandPanels'
+import { ChromeDialog, DiffDialog, ExportDialog, HooksDialog, PlanDialog, TasksDialog } from './CommandPanels'
 import { ProjectSearchBox, ProjectSearchResults } from './ProjectSearch'
 import type { ProjectSearchResult } from '../../shared/project-search'
 import type { ShellRun } from '../../shared/shell-run-types'
@@ -234,7 +234,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
   const [rewindOpen, setRewindOpen] = useState(false)
   const [taskOutputOpen, setTaskOutputOpen] = useState<{ id: string; title: string } | null>(null)
   /** The screen a terminal command opened: /hooks, /diff, /tasks or /export. */
-  const [panel, setPanel] = useState<'hooks' | 'diff' | 'tasks' | 'export' | null>(null)
+  const [panel, setPanel] = useState<'hooks' | 'chrome' | 'diff' | 'tasks' | 'export' | null>(null)
   const closePanel = useCallback((): void => setPanel(null), [])
   const closeSubagent = useCallback((): void => setSubagentOpen(null), [])
   const closeRewind = useCallback((): void => setRewindOpen(false), [])
@@ -979,6 +979,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
         })
         return
       case 'hooks': setPanel('hooks'); return
+      case 'chrome': setPanel('chrome'); return
       case 'diff': setPanel('diff'); return
       case 'tasks': setPanel('tasks'); return
       case 'export':
@@ -1509,6 +1510,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
           onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => setTaskOutputOpen({ id, title })} />
         {planView !== null && <PlanDialog plan={planView} onClose={() => setPlanView(null)} />}
         {panel === 'hooks' && <HooksDialog sessionPk={session.id} onClose={closePanel} />}
+        {panel === 'chrome' && <ChromeDialog sessionPk={session.id} onClose={closePanel} onOpenSettings={() => { closePanel(); app.openSettings('engine') }} />}
         {panel === 'diff' && <DiffDialog sessionPk={session.id} turnEdits={lastTurnEdits(items)} onClose={closePanel} />}
         {panel === 'tasks' && <TasksDialog tasks={backgroundTasks} onStop={id => { void api.stopTask(session.id, id) }} onShowOutput={(id, title) => { setPanel(null); setTaskOutputOpen({ id, title }) }} onClose={closePanel} />}
         {panel === 'export' && <ExportDialog sessionPk={session.id} onClose={closePanel}

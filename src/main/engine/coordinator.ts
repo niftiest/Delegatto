@@ -3,7 +3,7 @@ import { safeExtraFlags, type SpawnSpec } from './transport'
 import { isSignedOutError } from '../../shared/login-types'
 import { alwaysAllowChanges, outsideFolder, sessionRuleStrings } from '../../shared/permission-scope'
 import { allowAlwaysRule } from './permission-bridge'
-import { isEndRemote } from '../../shared/remote-chats'
+import { bareRemoteId, isEndRemote } from '../../shared/remote-chats'
 import type { StreamedRow } from '../jsonl/stream'
 import { RESUME_NOTE } from '../jsonl/synthetic'
 import type { ContentBlock } from '../../shared/types'
@@ -51,6 +51,12 @@ const REMOTE_FORGET_MS = 60_000
 function remoteSessionUrl(answer: unknown): string | null {
   const url = (answer as { session_url?: unknown } | null)?.session_url
   return typeof url === 'string' && url.length > 0 ? url : null
+}
+
+/** The id in that answer, without its prefix. */
+function remoteSessionId(answer: unknown): string | null {
+  const id = (answer as { bridge_session_id?: unknown } | null)?.bridge_session_id
+  return typeof id === 'string' ? bareRemoteId(id) : null
 }
 
 export interface PoolLike {
@@ -110,6 +116,8 @@ export type EngineCoordinatorDeps = {
   answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
   /** Keeps whether a chat has Remote Control on, for after a restart. */
   rememberRemote?: (sessionPk: number, on: boolean) => void
+  /** The Remote Control id the chat was last shared under, without its prefix. */
+  lastRemoteId?: (sessionPk: number) => Promise<string | null>
   makeWatcher: () => WatcherLike
   bridge: BridgeLike
   lookupSession: (sessionPk: number) => SessionInfo | null
@@ -352,16 +360,23 @@ export class EngineCoordinator {
   }
 
   /** Turns Remote Control on or off for one chat, starting its process first if it has none,
-   *  as /remote-control does in the terminal. On, it hands back the chat's claude.ai link. */
-  async setRemoteControl(sessionPk: number, enabled: boolean): Promise<{ ok: true; url: string | null } | { ok: false; error: string }> {
+   *  as /remote-control does in the terminal. On, it hands back the chat's claude.ai link.
+   *  `byUser`: the user switched it on, so claude.ai should get what was said while it was off. A chat
+   *  that comes back by itself keeps its page, which someone may be using on another PC. */
+  async setRemoteControl(sessionPk: number, enabled: boolean, { byUser = false }: { byUser?: boolean } = {}): Promise<{ ok: true; url: string | null } | { ok: false; error: string }> {
     if (!enabled) this.deps.rememberRemote?.(sessionPk, false)
     const info = this.deps.lookupSession(sessionPk)
     if (info === null) return { ok: false, error: 'That chat is no longer in the list.' }
     if (this.deps.isExternallyLive(info.sessionKey)) return { ok: false, error: 'This chat is open in a terminal. Use /remote-control there.' }
     if (enabled && !this.wake(sessionPk)) return { ok: false, error: "This chat can't start here: its project folder may be missing." }
+    const ask = (on: boolean): Promise<unknown> => this.deps.pool.request?.(info.sessionKey, 'remote_control', { enabled: on }, REMOTE_CONTROL_WAIT_MS) ?? Promise.reject(new Error('This chat isn’t running.'))
     let answer: unknown
     try {
-      answer = await (this.deps.pool.request?.(info.sessionKey, 'remote_control', { enabled }, REMOTE_CONTROL_WAIT_MS) ?? Promise.reject(new Error('This chat isn’t running.')))
+      const before = enabled && byUser && !this.remoteUrls.has(sessionPk) ? await this.deps.lastRemoteId?.(sessionPk) ?? null : null
+      answer = await ask(enabled)
+      // Claude Code (2.1.356) joins a chat to its old page without sending what the page missed. Off
+      // and on again, it makes a new page and sends it everything.
+      if (before !== null && remoteSessionId(answer) === before) { await ask(false); answer = await ask(true) }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
