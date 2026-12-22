@@ -57,7 +57,8 @@ import type { ClaudeInfoResult, McpCheckResult, McpServerStatus, SkillState, Ski
 import { ARTIFACTS_ON, controlErrorCode, defaultSpawn, setExtraDirInstructions, Transport } from './transport'
 import { PermissionBridge } from './permission-bridge'
 import { normalizeCwd, removeSlashShells, startNewChat } from './new-chat'
-import { availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
+import type { CreateRepoOptions } from '../../shared/github-types'
+import { availableRepos, createProjectRepo, defaultCloneRoot, githubStatus, listGithubRepos, prepareRepo, readOriginRepo, realRunner } from './github'
 import type { GithubRepoList } from '../../shared/github-types'
 import { createIndexDebouncer, syncSessionToCatalog } from './catalog-sync'
 import { isExternallyLiveSession, isPidAlive, readLiveSessions, sweepStaleSdkLocks, type OwnedProcess } from './live-sessions'
@@ -183,7 +184,7 @@ export type EngineHooks = {
 }
 
 /** What sync knows about a chat's files, for the chat itself. */
-export type SyncedFiles = { isSynced(sessionId: string, cwd: string): boolean; filesNotHere(sessionId: string): Promise<FileNotHere[]> }
+export type SyncedFiles = { isSynced(sessionId: string, cwd: string): boolean; filesNotHere(sessionId: string): Promise<FileNotHere[]>; notesFor(sessionId: string): Promise<string[]> }
 
 export type EngineIpcHandle = {
   dispose(): void
@@ -366,7 +367,10 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     makeWatcher: () => new SessionWatcher(),
     bridge,
     answerMcp: (sessionPk, server, message) => server === FILES_TOOL_SERVER
-      ? handleFilesMcp(message, { notHere: async () => { const info = getEngineSessionInfo(db, sessionPk); return info === null || syncedFiles === null ? [] : await syncedFiles.filesNotHere(info.resumeId) } })
+      ? handleFilesMcp(message, {
+        notHere: async () => { const info = getEngineSessionInfo(db, sessionPk); return info === null || syncedFiles === null ? [] : await syncedFiles.filesNotHere(info.resumeId) },
+        notes: async () => { const info = getEngineSessionInfo(db, sessionPk); return info === null || syncedFiles === null ? [] : await syncedFiles.notesFor(info.resumeId) }
+      })
       : handleMcp(message, { sessionPk }, roomTools),
     lookupSession: (sessionPk): SessionInfo | null => {
       const info = getEngineSessionInfo(db, sessionPk)
@@ -600,6 +604,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     }
   })
   ipcMain.handle(ENGINE_IPC.githubPrepare, (_e, options: { repo: string; cwd: string }) => prepareRepo(realRunner, options))
+  ipcMain.handle(ENGINE_IPC.githubCreate, (_e, o: CreateRepoOptions) =>
+    createProjectRepo(realRunner, { cwd: String(o?.cwd ?? ''), name: String(o?.name ?? ''), isPrivate: o?.isPrivate !== false, ...(typeof o?.readme === 'string' ? { readme: o.readme } : {}) }))
   ipcMain.handle(ENGINE_IPC.contextUsage, async (_e, sessionPk: number): Promise<ContextUsage | null> => {
     const info = getEngineSessionInfo(db, sessionPk)
     const answer = info === null ? null : pool.request(info.filePath, 'get_context_usage')
@@ -1464,6 +1470,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       ipcMain.removeHandler(ENGINE_IPC.githubStatus)
       ipcMain.removeHandler(ENGINE_IPC.githubRepos)
       ipcMain.removeHandler(ENGINE_IPC.githubPrepare)
+      ipcMain.removeHandler(ENGINE_IPC.githubCreate)
       ipcMain.removeHandler(ENGINE_IPC.pickDirectory)
       ipcMain.removeHandler(ENGINE_IPC.isSessionLive)
       ipcMain.removeHandler(ENGINE_IPC.turnInfo)

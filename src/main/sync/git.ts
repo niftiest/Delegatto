@@ -268,7 +268,9 @@ export async function codeState(run: Runner, cwd: string): Promise<{ branch: str
     if (head.code !== 0) return none
     const branch = await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd })
     const status = await run('git', ['status', '--porcelain'], { cwd })
-    const ahead = await run('git', ['rev-list', '--count', '@{u}..HEAD'], { cwd })
+    let ahead = await run('git', ['rev-list', '--count', '@{u}..HEAD'], { cwd })
+    // A branch that was never pushed has nothing to compare with, and none of it is on GitHub.
+    if (ahead.code !== 0) ahead = await run('git', ['rev-list', '--count', 'HEAD', '--not', '--remotes'], { cwd })
     return {
       branch: branch.code === 0 ? branch.stdout.trim() : null,
       head: head.stdout.trim(),
@@ -278,4 +280,29 @@ export async function codeState(run: Runner, cwd: string): Promise<{ branch: str
   } catch {
     return none
   }
+}
+
+/** What came of bringing a project's folder up to date. `no`: it's on another branch, or has none to follow. */
+export type FolderUpdate = { kind: 'updated'; commits: number } | { kind: 'current' } | { kind: 'blocked' } | { kind: 'no' }
+
+/** Fetches, then moves the folder's branch forward if that's all it takes. Git itself refuses
+ *  when a file changed here is in the way or the branches went separate ways, and then nothing
+ *  here changes. Throws when GitHub can't be reached. */
+export async function updateFolder(run: Runner, cwd: string): Promise<FolderUpdate> {
+  const upstream = await run('git', ['rev-parse', '--abbrev-ref', '@{u}'], { cwd })
+  if (upstream.code !== 0) return { kind: 'no' }
+  const fetched = await run('git', ['fetch', '--quiet'], { cwd, timeoutMs: QUICK_TIMEOUT_MS })
+  if (fetched.code !== 0) throw new Error(cleanOutput(fetched.stderr) || "Couldn't reach GitHub.")
+  const behind = await run('git', ['rev-list', '--count', 'HEAD..@{u}'], { cwd })
+  const commits = behind.code === 0 ? Number(behind.stdout.trim()) || 0 : 0
+  if (commits === 0) return { kind: 'current' }
+  // Never stash the user's changes to make room, whatever their settings say.
+  const moved = await run('git', ['-c', 'merge.autoStash=false', 'merge', '--ff-only', '--quiet', '@{u}'], { cwd, timeoutMs: QUICK_TIMEOUT_MS })
+  return moved.code === 0 ? { kind: 'updated', commits } : { kind: 'blocked' }
+}
+
+/** Whether the folder's history already holds a commit. */
+export async function hasCommit(run: Runner, cwd: string, commit: string): Promise<boolean> {
+  if (!/^[0-9a-f]{40,64}$/.test(commit)) return false
+  return (await run('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd })).code === 0
 }

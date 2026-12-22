@@ -22,9 +22,11 @@ export function Switch({ label, on, onChange }: { label: string; on: boolean; on
 /** Remote Control for the open chat: whether it's on, its claude.ai link, and whether a change is under way. */
 export type RemoteControlState = { on: boolean; url: string | null; busy: boolean }
 
-export function ProjectOptions({ settings, chat, onChange, onOpenSettings, session, sessions, onOpenChat, onFork, summary, sync, onSync, remote = null, onRemote = () => {}, onOpenLink = () => {}, onAudit, children }: {
+export function ProjectOptions({ settings, chat, onChange, onOpenSettings, session, sessions, onOpenChat, onFork, summary, sync, onSync, remote = null, onRemote = () => {}, onOpenLink = () => {}, onAudit, onCreateRepo, children }: {
   /** Runs the prompt audit in a new chat; no value leaves the option out. */
   onAudit?: () => void
+  /** Makes a GitHub repo for the project; no value (it has one) leaves the option out. */
+  onCreateRepo?: () => void
   /** Remote Control for this chat; no value leaves the option out. */
   remote?: RemoteControlState | null
   onRemote?: (enabled: boolean) => void
@@ -68,6 +70,7 @@ export function ProjectOptions({ settings, chat, onChange, onOpenSettings, sessi
           {children}
           <button type="button" className="project-options-link" onClick={() => { setOpen(false); onFork() }}>Fork this chat, to try something else from here</button>
           {onAudit !== undefined && <button type="button" className="project-options-link" onClick={() => { setOpen(false); onAudit() }}>Audit this project's instructions (CLAUDE.md, rules, skills)</button>}
+          {onCreateRepo !== undefined && <button type="button" className="project-options-link" onClick={() => { setOpen(false); onCreateRepo() }}>Set up a GitHub repo for this project</button>}
           {sessions.length > 1 && (
             <div className="project-chats">
               <div className="project-option"><span>Chats here</span></div>

@@ -125,6 +125,8 @@ export type AppSettings = {
   // Experimental features
   /** Group chats are shown and run. Off, their rooms are paused and kept. */
   groupChats: boolean
+  /** Synced projects without a GitHub repo are offered one, and their folders follow GitHub. Needs sync. */
+  projectRepos: boolean
   /** Remote Control chats on other PCs are listed, and open as claude.ai's own page. */
   remoteChats: boolean
   /** Whether Delegatto may adjust claude.ai's page for a Remote Control chat. `ask`: not answered yet, so it doesn't. */

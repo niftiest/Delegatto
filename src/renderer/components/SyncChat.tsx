@@ -57,8 +57,26 @@ export function useSyncChat(sessionPk: number | null) {
   }
 }
 
+const NO_REPO_QUIET = 'delegatto.noRepoQuiet'
+function readNoRepoQuiet(): ReadonlySet<string> {
+  try {
+    const v: unknown = JSON.parse(window.localStorage.getItem(NO_REPO_QUIET) ?? '[]')
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  } catch { return new Set() }
+}
+
 /** One line under the chat header when another PC or a decision matters here. */
-export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; onOpenSettings: () => void }) {
+export function SyncChatBanner({ info, cwd = null, onOpenSettings, onCreateRepo, onGetRepo }: {
+  info: SyncChatInfo
+  /** The project's folder, which "Don't ask" is remembered by. */
+  cwd?: string | null
+  onOpenSettings: () => void
+  onCreateRepo?: () => void
+  onGetRepo?: () => void
+}) {
+  const [quiet, setQuiet] = useState(readNoRepoQuiet)
+  const askForRepo = info.noRepo === true && cwd !== null && onCreateRepo !== undefined && !quiet.has(cwd.toLowerCase())
+  const get = onGetRepo === undefined ? undefined : info.repoToGet
   const [showFiles, setShowFiles] = useState(false)
   const lines: Array<{ key: string; text: string; warn?: boolean; action?: boolean }> = []
   if (info.elsewhere !== null && info.paused === undefined) {
@@ -79,7 +97,7 @@ export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; o
   }
   if (info.codeNote !== null) lines.push({ key: 'code', text: info.codeNote })
   const files = info.filesNotHere ?? []
-  if (lines.length === 0 && files.length === 0) return null
+  if (lines.length === 0 && files.length === 0 && !askForRepo && get === undefined) return null
   return (
     <div className="sync-banner">
       {lines.map(l => (
@@ -88,6 +106,23 @@ export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; o
           {l.action === true && <button type="button" className="sync-banner-action" onClick={onOpenSettings}>Review</button>}
         </div>
       ))}
+      {askForRepo && (
+        <div className="sync-banner-line warn">
+          <span>This project syncs but has no GitHub repo, so only its chats reach your other PCs, not its files.</span>
+          <button type="button" className="sync-banner-action" onClick={onCreateRepo}>Set up a repo</button>
+          <button type="button" className="sync-banner-action" onClick={() => {
+            const next = new Set([...readNoRepoQuiet(), cwd.toLowerCase()])
+            window.localStorage.setItem(NO_REPO_QUIET, JSON.stringify([...next]))
+            setQuiet(next)
+          }}>Don’t ask for this project</button>
+        </div>
+      )}
+      {get !== undefined && (
+        <div className="sync-banner-line warn">
+          <span>This project is now on GitHub as {get.repo}. {get.empty ? 'This PC doesn’t have its files yet.' : 'This folder isn’t linked to it, and already has files in it.'}</span>
+          <button type="button" className="sync-banner-action" onClick={onGetRepo}>{get.empty ? `Download it to ${get.folder}` : 'Have Claude compare them'}</button>
+        </div>
+      )}
       {files.length > 0 && (
         <div className="sync-banner-line">
           <span>{filesNote(files)}</span>

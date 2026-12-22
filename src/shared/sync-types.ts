@@ -198,6 +198,10 @@ export type SyncChatInfo = {
   codeNote: string | null
   /** Files it used on the other PC it last ran on that this one doesn't have. */
   filesNotHere?: FileNotHere[]
+  /** The project syncs, but its folder isn't in any repo, so only its chats reach other PCs. */
+  noRepo?: true
+  /** Another PC made a repo for the project, and this PC's folder isn't linked to it yet. */
+  repoToGet?: { repo: string; folder: string; empty: boolean }
   /** In use on another PC over Remote Control, so it isn't downloaded here. `code` says what
    *  that PC has in the project's folder that isn't on GitHub. */
   paused?: { from: string; uploadedAt: number | null; code: string | null }

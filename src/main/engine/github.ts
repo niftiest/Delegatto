@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
-import type { GithubRepo, GithubRepoOption, GithubStatus, PrepareRepoOutcome } from '../../shared/github-types'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import type { CreateRepoOptions, CreateRepoOutcome, GithubRepo, GithubRepoOption, GithubStatus, PrepareRepoOutcome } from '../../shared/github-types'
 
 export type { GithubRepo, GithubRepoOption, GithubStatus, PrepareRepoOutcome } from '../../shared/github-types'
 
@@ -132,6 +133,60 @@ export function readOriginRepo(cwd: string): string | null {
   }
 }
 
+/** Whether the repo a folder is in has a remote of any kind, on GitHub or not. */
+export function hasRemote(cwd: string): boolean {
+  try {
+    const dir = gitConfigDir(cwd)
+    return dir !== null && remotesIn(readFileSync(join(dir, 'config'), 'utf8')).size > 0
+  } catch {
+    return false
+  }
+}
+
+/** Makes a GitHub repo for a project that has none, and links its folder to it. Nothing is
+ *  committed or pushed: what goes in is for Claude to work out and the user to approve. */
+export async function createProjectRepo(run: Runner, options: CreateRepoOptions & { home?: string }): Promise<CreateRepoOutcome> {
+  const name = options.name.trim()
+  if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/.test(name) || /\.git$/i.test(name) || name.includes('..')) {
+    return { ok: false, error: 'Use letters, digits, dashes, dots and underscores for the name.' }
+  }
+  if (!isAbsolute(options.cwd)) return { ok: false, error: 'This project has no folder on this PC.' }
+  const cwd = resolve(options.cwd)
+  const home = resolve(options.home ?? homedir())
+  if (dirname(cwd) === cwd || samePath(cwd, home) || home.toLowerCase().startsWith(`${cwd.toLowerCase()}${sep}`)) {
+    return { ok: false, error: `${cwd} holds much more than one project, so it shouldn't be a repo.` }
+  }
+  const own = join(cwd, '.git')
+  let started = false
+  const undo = (): void => { if (started) rmSync(own, { recursive: true, force: true }) }
+  try {
+    if (!statSync(cwd).isDirectory()) return { ok: false, error: `${cwd} isn't a folder.` }
+    if (hasRemote(cwd)) return { ok: false, error: 'This folder is already linked to a repo.' }
+    if (!existsSync(own)) {
+      if (gitConfigDir(cwd) !== null) return { ok: false, error: 'This folder is inside another git repo, so it can\'t have its own.' }
+      const init = await run('git', ['init', '-q', '-b', 'main'], { cwd })
+      started = existsSync(own)
+      if (init.code !== 0) { undo(); return { ok: false, error: `Couldn't start git here: ${cleanOutput(init.stderr) || 'git gave no reason.'}` } }
+    }
+    const made = await run('gh', ['repo', 'create', name, options.isPrivate ? '--private' : '--public'], { timeoutMs: LIST_TIMEOUT_MS })
+    if (made.code !== 0) {
+      undo()
+      const why = cleanOutput(made.stderr)
+      return { ok: false, error: /already exists/i.test(why) ? `You already have a repo called ${name}. Choose another name.` : `GitHub didn't make the repo: ${why || 'gh gave no reason.'}` }
+    }
+    const repo = parseGithubRemote(/https:\/\/github\.com\/\S+/.exec(made.stdout)?.[0] ?? '')
+    if (repo === null) return { ok: false, error: 'GitHub made the repo but didn\'t say where. Link this folder to it with git remote add.' }
+    const linked = await run('git', ['remote', 'add', 'origin', `https://github.com/${repo}.git`], { cwd })
+    if (linked.code !== 0) return { ok: false, error: `GitHub made ${repo}, but this folder couldn't be linked to it: ${cleanOutput(linked.stderr) || 'git gave no reason.'}` }
+    if (options.readme === undefined || options.readme.trim() === '') return { ok: true, repo }
+    if (readdirSync(cwd).some(f => /^readme(\.|$)/i.test(f))) return { ok: true, repo, readme: 'kept' }
+    writeFileSync(join(cwd, 'README.md'), `${options.readme.trimEnd()}\n`, { flag: 'wx' })
+    return { ok: true, repo, readme: 'written' }
+  } catch (err) {
+    return { ok: false, error: `Couldn't run the GitHub tools: ${cleanOutput(err instanceof Error ? err.message : String(err))}` }
+  }
+}
+
 export async function githubStatus(run: Runner): Promise<GithubStatus> {
   try {
     const version = await run('gh', ['--version'])
@@ -225,7 +280,7 @@ export function availableRepos(repos: GithubRepo[], projectCwds: string[], clone
   })
 }
 
-function isEmptyOrMissing(path: string): boolean {
+export function isEmptyOrMissing(path: string): boolean {
   try {
     return readdirSync(path).length === 0
   } catch (err) {

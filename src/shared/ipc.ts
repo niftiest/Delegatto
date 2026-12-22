@@ -126,6 +126,7 @@ export type MainAction =
   | { kind: 'syncProject'; workingDir: string; name: string }
   | { kind: 'signIn'; reason: 'expired' | 'asked' }
   | { kind: 'auditInstructions'; key: string }
+  | { kind: 'createRepo'; cwd: string; sessionPk: number }
 
 export type DelegattoApi = {
   listProjects(): Promise<ProjectSummary[]>

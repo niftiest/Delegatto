@@ -142,6 +142,7 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     setChatTitle: (file, title) => {
       db.prepare('UPDATE sessions SET title = ? WHERE file_path = ? COLLATE NOCASE').run(title.slice(0, 120), file)
     },
+    projectRepos: () => getSettings(db).projectRepos,
     trustFolder: folder => {
       const current = getSettings(db).trustedFolders
       if (!current.includes(folder)) updateSettings(db, { trustedFolders: [...current, folder] })

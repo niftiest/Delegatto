@@ -14,6 +14,11 @@ export type GithubRepoOption = GithubRepo & { destination: string; onThisPc: boo
 
 export type GithubRepoList = { ok: true; repos: GithubRepoOption[] } | { ok: false; error: string }
 
+export type CreateRepoOptions = { cwd: string; name: string; isPrivate: boolean; /** What README.md should say. */ readme?: string }
+
+/** `readme`: `kept` when the folder already had one, which is never replaced. */
+export type CreateRepoOutcome = { ok: true; repo: string; readme?: 'written' | 'kept' } | { ok: false; error: string }
+
 export type PrepareRepoOutcome =
   | { ok: true; action: 'cloned' | 'pulled' | 'kept'; warning?: string }
   | { ok: false; error: string }

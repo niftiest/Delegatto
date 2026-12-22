@@ -67,17 +67,18 @@ describe('the file log tool', () => {
     path: `C:\\work\\app\\some\\folder\\file-${i}.bin`, note: 'made by build.py', device: 'PC-A', state: 'missing'
   }))
   const call = (method: string, params: object, list: FileNotHere[] = []): Promise<Record<string, any>> =>
-    handleFilesMcp({ jsonrpc: '2.0', id: 1, method, params }, { notHere: vi.fn(async () => list) }) as Promise<Record<string, any>>
+    handleFilesMcp({ jsonrpc: '2.0', id: 1, method, params }, { notHere: vi.fn(async () => list), notes: async () => ['The repo is me/app.'] }) as Promise<Record<string, any>>
 
   it('tells Claude to log files, and which ones are not on this PC', async () => {
     const r = await call('initialize', {}, missing(2))
     expect(r.result.serverInfo.name).toBe(FILES_TOOL_SERVER)
     expect(r.result.instructions).toContain('log_files')
+    expect(r.result.instructions).toContain('The repo is me/app.')
     expect(r.result.instructions).toContain('C:\\work\\app\\some\\folder\\file-1.bin (PC-A; made by build.py)')
   })
 
   it('stays inside what Claude Code keeps of a server\'s instructions, and says how many are left', () => {
-    const text = instructionsFor(missing(200))
+    const text = instructionsFor(missing(200), ['n'.repeat(500)])
     expect(text.length).toBeLessThanOrEqual(2000)
     expect(text).toMatch(/and \d+ more: call files_not_here/)
   })
@@ -93,7 +94,7 @@ describe('the file log tool', () => {
   })
 
   it('still answers when the list can\'t be read', async () => {
-    const r = await handleFilesMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { notHere: async () => { throw new Error('x') } }) as Record<string, any>
+    const r = await handleFilesMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { notHere: async () => { throw new Error('x') }, notes: async () => { throw new Error('x') } }) as Record<string, any>
     expect(r.result.instructions).toContain('log_files')
   })
 })

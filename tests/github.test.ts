@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
-  availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, parseGithubRemote, prepareRepo, readOriginRepo,
+  availableRepos, defaultCloneRoot, githubStatus, listGithubRepos, parseGithubRemote, prepareRepo, readOriginRepo, createProjectRepo, hasRemote, realRunner,
   type GithubRepo, type Runner
 } from '../src/main/engine/github'
+import { codeState } from '../src/main/sync/git'
 import { openCatalog, closeCatalog } from '../src/main/catalog/db'
 import { upsertProject, setProjectCwd } from '../src/main/catalog/repos'
 import { setFriendlyName } from '../src/main/catalog/metadata'
@@ -262,5 +263,79 @@ describe('listChannels', () => {
     const byName = Object.fromEntries(listChannels(db).map(c => [c.dirName, c.repo]))
     expect(byName).toEqual({ linked: 'me/app', plain: null, 'no-cwd': null })
     closeCatalog(db)
+  })
+})
+
+// Runs real git, which is slow to start while the rest of the suite runs.
+describe('making a repo for a project', { timeout: 60_000 }, () => {
+  /** gh is a stand-in; git is real. */
+  const runner = (reply: { code: number; stdout?: string; stderr?: string }): Runner & { gh: string[][] } => {
+    const gh: string[][] = []
+    const run = (async (file, args, opts) => {
+      if (file !== 'gh') return realRunner(file, args, opts)
+      gh.push(args)
+      return { code: reply.code, stdout: reply.stdout ?? '', stderr: reply.stderr ?? '' }
+    }) as Runner & { gh: string[][] }
+    run.gh = gh
+    return run
+  }
+  const made = { code: 0, stdout: 'https://github.com/me/orchard\n' }
+
+  it('creates it on GitHub, starts git in the folder and links the two, committing nothing', async () => {
+    const run = runner(made)
+    writeFileSync(join(dir, 'a.txt'), 'x')
+    expect(await createProjectRepo(run, { cwd: dir, name: 'orchard', isPrivate: true })).toEqual({ ok: true, repo: 'me/orchard' })
+    expect(run.gh).toEqual([['repo', 'create', 'orchard', '--private']])
+    expect(readOriginRepo(dir)).toBe('me/orchard')
+    expect((await codeState(realRunner, dir)).head).toBeNull()
+  })
+
+  it('writes the README it was given, and never over one that is there', async () => {
+    const run = runner(made)
+    expect(await createProjectRepo(run, { cwd: dir, name: 'orchard', isPrivate: true, readme: '# Orchard\n\nTrees.' })).toEqual({ ok: true, repo: 'me/orchard', readme: 'written' })
+    expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('# Orchard\n\nTrees.\n')
+    const other = join(dir, '..', `${basename(dir)}-2`)
+    mkdirSync(other)
+    try {
+      writeFileSync(join(other, 'readme.txt'), 'mine')
+      expect(await createProjectRepo(run, { cwd: other, name: 'orchard', isPrivate: true, readme: 'new' })).toMatchObject({ ok: true, readme: 'kept' })
+      expect(readFileSync(join(other, 'readme.txt'), 'utf8')).toBe('mine')
+      expect(existsSync(join(other, 'README.md'))).toBe(false)
+    } finally { rmSync(other, { recursive: true, force: true }) }
+  })
+
+  it('makes a public one only when asked', async () => {
+    const run = runner(made)
+    await createProjectRepo(run, { cwd: dir, name: 'orchard', isPrivate: false })
+    expect(run.gh[0]).toContain('--public')
+  })
+
+  it('leaves the folder as it was when GitHub says no', async () => {
+    const r = await createProjectRepo(runner({ code: 1, stderr: 'GraphQL: Name already exists on this account (createRepository)' }), { cwd: dir, name: 'orchard', isPrivate: true })
+    expect(r).toEqual({ ok: false, error: 'You already have a repo called orchard. Choose another name.' })
+    expect(existsSync(join(dir, '.git'))).toBe(false)
+  })
+
+  it('refuses a bad name, a folder that has a remote, one inside another repo, and a whole drive or home folder', async () => {
+    const run = runner(made)
+    for (const name of ['', '..', 'a b', '-x', 'me/orchard', 'x.git']) expect((await createProjectRepo(run, { cwd: dir, name, isPrivate: true })).ok).toBe(false)
+    expect((await createProjectRepo(run, { cwd: dir.slice(0, 3), name: 'x', isPrivate: true })).ok).toBe(false)
+    expect((await createProjectRepo(run, { cwd: dir, name: 'x', isPrivate: true, home: join(dir, 'sub') })).ok).toBe(false)
+    const linked = join(dir, 'linked')
+    fakeClone(linked, 'https://gitlab.example/me/app.git')
+    expect(hasRemote(linked)).toBe(true)
+    expect((await createProjectRepo(run, { cwd: linked, name: 'x', isPrivate: true })).ok).toBe(false)
+    const inner = join(linked, 'inner')
+    mkdirSync(inner)
+    expect((await createProjectRepo(run, { cwd: inner, name: 'x', isPrivate: true })).ok).toBe(false)
+    expect(run.gh).toEqual([])
+  })
+
+  it('counts commits as not pushed when the branch has never been pushed', async () => {
+    await createProjectRepo(runner(made), { cwd: dir, name: 'orchard', isPrivate: true })
+    writeFileSync(join(dir, 'a.txt'), 'x')
+    await realRunner('git', ['add', '.'], { cwd: dir })
+    await realRunner('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one'], { cwd: dir })
+    expect((await codeState(realRunner, dir)).unpushed).toBe(1)
   })
 })

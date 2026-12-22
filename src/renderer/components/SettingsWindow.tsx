@@ -16,6 +16,7 @@ import { UpdatesPanel } from './UpdatesPanel'
 import { ClaudeCodeSettings, type ProjectChoice } from './ClaudeCodeSettings'
 import { ChatHistorySettings } from './ChatHistorySettings'
 import { SyncSettings } from './SyncSettings'
+import { useSyncStatus } from './SyncChat'
 import { ThemeControls } from './ThemeControls'
 
 export type { SettingsSection }
@@ -209,6 +210,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <p className="settings-note">Features still being worked out. They may change a lot, or go away.</p>
               <Toggle label="Group chats" hint="Agents in different projects share one chat and hand work to each other when tagged. Turning this off pauses and hides your group chats; they're kept for when you turn it back on."
                 value={settings.groupChats} on={v => patch({ groupChats: v })} />
+              <ProjectReposToggle value={settings.projectRepos} on={v => patch({ projectRepos: v })} onOpenSync={() => setSection('sync')} />
               <Toggle label="Remote Sessions" hint="Lists chats under Remote Control on your other PCs, and opens them here as claude.ai's own page. Delegatto doesn't read what you type in that page, so it can't warn you about keys or passwords there."
                 value={settings.remoteChats} on={v => patch({ remoteChats: v })} />
               {settings.remoteChats && (
@@ -324,12 +326,24 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return <section className="settings-group"><h2>{title}</h2>{children}</section>
 }
 
-function Toggle({ label, hint, value, on }: { label: string; hint?: string; value: boolean; on: (v: boolean) => void }) {
+function Toggle({ label, hint, value, on, disabled = false }: { label: string; hint?: string; value: boolean; on: (v: boolean) => void; disabled?: boolean }) {
   return (
     <label className="settings-row">
       <div className="settings-row-label">{label}{hint && <span className="settings-hint">{hint}</span>}</div>
-      <input type="checkbox" checked={value} onChange={e => on(e.target.checked)} />
+      <input type="checkbox" checked={value} disabled={disabled} onChange={e => on(e.target.checked)} />
     </label>
+  )
+}
+
+/** Only means anything with sync on, so it can't be turned on without it. */
+function ProjectReposToggle({ value, on, onOpenSync }: { value: boolean; on: (v: boolean) => void; onOpenSync: () => void }) {
+  const synced = useSyncStatus()?.configured === true
+  return (
+    <>
+      <Toggle label="GitHub repos for synced projects" hint="Warns you when a synced project has no GitHub repo, and sets one up: you pick a name and who can see it, Claude prepares the first commit, and nothing is pushed until you say so. Your other PCs are then offered the files. When you go back to a PC, the project's folder gets the newest pushed code, without overwriting anything you changed there."
+        value={value && synced} on={on} disabled={!synced} />
+      {!synced && <p className="settings-note">Turn on <button type="button" className="project-options-link" onClick={onOpenSync}>Project sync</button> first.</p>}
+    </>
   )
 }
 function TextField({ label, hint, value, placeholder, on, password }: { label: string; hint?: string; value: string; placeholder?: string; on: (v: string) => void; password?: boolean }) {

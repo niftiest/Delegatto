@@ -311,6 +311,7 @@ export function SplitApp() {
     signIn: reason => focusMain({ kind: 'signIn', reason }),
     // Settings, where the audit shows, opens in the main window.
     auditInstructions: key => focusMain({ kind: 'auditInstructions', key }),
+    createRepo: (cwd, sessionPk) => focusMain({ kind: 'createRepo', cwd, sessionPk }),
     // /clear: the new chat takes this chat's place in the pane.
     clearChat: async sessionPk => {
       if (creating.current) return null

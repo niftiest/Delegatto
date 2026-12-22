@@ -9,11 +9,11 @@ import { atomicWriteBytes, atomicWriteText } from '../manage/safe-file'
 import { scanProject as scanOneProject, scanProjects } from '../manage/scanner'
 import { dirSize } from '../manage/fs-util'
 import type { ProjectInfo } from '../manage/types'
-import { defaultCloneRoot, prepareRepo, readOriginRepo, type Runner } from '../engine/github'
+import { defaultCloneRoot, hasRemote, isEmptyOrMissing, prepareRepo, readOriginRepo, type Runner } from '../engine/github'
 import {
   deriveKey, formatRecoveryKey, keyCheck, newKdf, newRecoveryKey, SyncCodec, verifyKeyCheck, type KdfHeader
 } from './crypto'
-import { codeState, SyncGit, type GitProgress } from './git'
+import { codeState, hasCommit, SyncGit, updateFolder, type FolderUpdate, type GitProgress } from './git'
 import { countImages, mergeFinding, redactSecrets, scanText } from './secret-scan'
 import { isSessionId, isTextFile, keyEndingAt, locateRow, readRows, rowKey, saysSomething } from './transcript'
 import { readFilesUsed, type FileUsed } from './files-used'
@@ -42,6 +42,8 @@ const HEADER_FILE = 'delegatto-sync.json'
 const DEFAULT_REPO = 'delegatto-sync'
 const CHUNK_BYTES = 32 * 1024 * 1024
 /** GitHub refuses files over 100 MB. */
+/** How soon a folder that couldn't be updated is tried again. */
+const FOLDER_RETRY_MS = 5 * 60_000
 const MAX_REPO_FILE = 95 * 1024 * 1024
 const MAX_SIDE_FILE = 256 * 1024 * 1024
 const PUSH_ATTEMPTS = 4
@@ -99,6 +101,8 @@ export type SyncDeps = {
   /** Delegatto lists a chat under its first message, so a chat renamed by a row needs telling. */
   setChatTitle(filePath: string, title: string): void
   trustFolder(path: string): void
+  /** The experimental setting: projects without a repo are offered one, and folders follow GitHub. */
+  projectRepos(): boolean
   onChange(): void
   /** Which chats are getting messages from another PC, each time that changes. */
   onIncoming?(list: SyncIncoming[]): void
@@ -204,6 +208,8 @@ function sha256(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex').slice(0, 40)
 }
 
+const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
+
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
@@ -291,6 +297,10 @@ export class SyncService {
   private enableProgress: { root: string; report: (p: EnableProgress) => void } | null = null
   private catalog = new Map<string, ProjectMeta>()
   private readonly moving = new Set<string>()
+  /** What came of updating each project's folder, and which commit on the other PC it was for. */
+  private folders = new Map<string, { head: string; at: number; from: string; result: FolderUpdate }>()
+  /** Projects whose folder waits for a chat there to finish. */
+  private folderWaiting = new Set<string>()
   private filesUsed = new Map<string, { size: number; mtimeMs: number; used: FileUsed[] }>()
   private chatMeta = new Map<string, { device: string; deviceId: string; at: number; head: string | null; title: string | null }>()
   private devices: SyncDevice[] = []
@@ -1331,6 +1341,7 @@ export class SyncService {
 
     let localChanges = false
     const uploadsBefore = pending.length
+    await this.bringUpToDate(p, chats)
     const code = await codeState(this.deps.run, p.root)
     const included = [...chats].filter(id => !p.excludedChats.includes(id))
     const watch = this.enableProgress !== null && isSamePath(this.enableProgress.root, p.root) ? this.enableProgress : null
@@ -1363,15 +1374,39 @@ export class SyncService {
     return localChanges
   }
 
+  /** The other PC worked on the project and pushed, so this PC's folder follows, as the user would
+   *  do by hand on coming back to it. Never at the cost of anything changed here. */
+  private async bringUpToDate(p: ProjectState, chats: ReadonlySet<string>): Promise<void> {
+    const meta = this.catalog.get(p.projectId)
+    if (!this.deps.projectRepos() || meta === undefined || meta.head === null || meta.github === null) return
+    const waiting = this.folderWaiting.has(p.projectId)
+    if (!waiting && meta.updatedById === this.state.deviceId) return
+    if (readOriginRepo(p.root)?.toLowerCase() !== meta.github.toLowerCase()) return
+    const last = this.folders.get(p.projectId)
+    if (!waiting && last?.head === meta.head && (last.result.kind !== 'blocked' && last.result.kind !== 'current' || this.now() - last.at < FOLDER_RETRY_MS)) return
+    const here = await codeState(this.deps.run, p.root)
+    if (here.head === null || (!waiting && here.branch !== meta.branch)) return
+    if (!waiting && await hasCommit(this.deps.run, p.root, meta.head)) return
+    if ([...chats].some(id => this.deps.isChatBusy(id) || this.deps.isExternallyLive(id))) { this.folderWaiting.add(p.projectId); return }
+    try {
+      const result = await updateFolder(this.deps.run, p.root)
+      this.folderWaiting.delete(p.projectId)
+      this.folders.set(p.projectId, { head: meta.head, at: this.now(), from: meta.updatedBy, result })
+    } catch { /* GitHub couldn't be reached: the next sync tries again */ }
+  }
+
   /** Describes the PC that last uploaded. Other PCs leave it alone until they upload something
    *  too, or two PCs on different commits would rewrite it back and forth on every sync. */
   private async writeProjectMeta(p: ProjectState, code: Awaited<ReturnType<typeof codeState>>, chatCount: number, uploaded: boolean): Promise<void> {
     const name = `catalog/${p.projectId}.bin`
     const existing = await this.readRepoJson<ProjectMeta>(name).catch(() => null)
     if (existing !== null && !uploaded && existing.updatedById !== this.state.deviceId) return
+    const github = readOriginRepo(p.root)
+    // Not linked here yet: what the PC with the repo said about its code still stands.
+    const about = github === null && existing !== null && existing.github !== null ? existing : code
     const meta: ProjectMeta = {
-      projectId: p.projectId, name: existing?.name ?? basename(p.root), github: readOriginRepo(p.root) ?? existing?.github ?? null,
-      branch: code.branch, head: code.head, unpushed: code.unpushed, uncommitted: code.uncommitted, chats: chatCount,
+      projectId: p.projectId, name: existing?.name ?? basename(p.root), github: github ?? existing?.github ?? null,
+      branch: about.branch, head: about.head, unpushed: about.unpushed, uncommitted: about.uncommitted, chats: chatCount,
       updatedBy: this.deviceName, updatedById: this.state.deviceId, updatedAt: this.now()
     }
     const same = existing !== null && existing.updatedById === this.state.deviceId && existing.updatedBy === meta.updatedBy && existing.github === meta.github && existing.branch === meta.branch && existing.head === meta.head &&
@@ -2058,15 +2093,60 @@ export class SyncService {
     }
 
     let codeNote: string | null = null
+    const repoToGet = this.repoToGet(project)
     const meta = this.chatMeta.get(sessionId)
     if (meta !== undefined && meta.deviceId !== this.state.deviceId && meta.head !== null) {
       const here = await codeState(this.deps.run, project.root)
-      if (here.head === null) codeNote = `This chat last ran on ${meta.device}, and this folder isn't a clone of that project.`
-      else if (here.head !== meta.head) codeNote = `This chat last ran on ${meta.device} at commit ${meta.head.slice(0, 7)}. This folder is on ${here.head.slice(0, 7)}, so its files may differ.`
+      const update = this.folders.get(project.projectId)
+      const left = this.leftBehind(project.projectId)
+      if (repoToGet !== null) { /* that says it all */ }
+      else if (here.head === null) codeNote = `This chat last ran on ${meta.device}, and this folder isn't a clone of that project.`
+      else if (left !== null) codeNote = `This chat last ran on ${left.on}, which has ${left.what}. This folder doesn’t have them.`
+      else if (update?.head === meta.head && update.result.kind === 'updated') codeNote = `This folder was brought up to date from GitHub: ${count(update.result.commits, 'new commit')} from ${update.from}.`
+      else if (update?.head === meta.head && update.result.kind === 'blocked') codeNote = `${update.from} pushed newer code, but this folder couldn’t be brought up to date because of changes made here. Ask Claude to sort it out.`
+      else if (here.head !== meta.head && !await hasCommit(this.deps.run, project.root, meta.head)) codeNote = `This chat last ran on ${meta.device} at commit ${meta.head.slice(0, 7)}. This folder is on ${here.head.slice(0, 7)}, so its files may differ.`
     }
     // Only until the chat has gone on here, like the note about the code.
     const filesNotHere = meta !== undefined && meta.deviceId !== this.state.deviceId ? await this.filesNotHere(sessionId).catch(() => []) : []
-    return { synced: true, elsewhere, conflict: this.state.conflicts[sessionId] ?? null, pendingSecrets: pending, codeNote, ...(filesNotHere.length > 0 ? { filesNotHere } : {}), ...(this.state.paused?.includes(sessionId) === true ? { paused: this.pausedInfo(sessionId, project.projectId) } : {}) }
+    return { synced: true, elsewhere, conflict: this.state.conflicts[sessionId] ?? null, pendingSecrets: pending, codeNote, ...(filesNotHere.length > 0 ? { filesNotHere } : {}), ...(repoToGet !== null ? { repoToGet } : {}), ...(this.hasNoRepo(project) ? { noRepo: true as const } : {}), ...(this.state.paused?.includes(sessionId) === true ? { paused: this.pausedInfo(sessionId, project.projectId) } : {}) }
+  }
+
+  private hasNoRepo(p: ProjectState): boolean {
+    return this.deps.projectRepos() && existsSync(p.root) && !hasRemote(p.root) && (this.catalog.get(p.projectId)?.github ?? null) === null
+  }
+
+  /** The repo another PC made for the project, once there's something in it to get. */
+  private repoToGet(p: ProjectState): { repo: string; folder: string; empty: boolean } | null {
+    const meta = this.catalog.get(p.projectId)
+    if (!this.deps.projectRepos() || meta === undefined || meta.github === null || meta.head === null || meta.unpushed > 0 || hasRemote(p.root)) return null
+    return { repo: meta.github, folder: p.root, empty: isEmptyOrMissing(p.root) }
+  }
+
+  /** What the other PC that last worked on the project has that isn't on GitHub. */
+  private leftBehind(projectId: string): { on: string; what: string } | null {
+    const meta = this.catalog.get(projectId)
+    if (meta === undefined || meta.updatedById === this.state.deviceId || meta.unpushed + meta.uncommitted === 0) return null
+    const what = [...(meta.unpushed > 0 ? [`${count(meta.unpushed, 'commit')} not pushed`] : []), ...(meta.uncommitted > 0 ? [`${count(meta.uncommitted, 'changed file')} not committed`] : [])]
+    return { on: meta.updatedBy, what: what.join(' and ') }
+  }
+
+  /** What Claude is told about the project's folder and repo as a chat starts on this PC. */
+  async notesFor(sessionId: string): Promise<string[]> {
+    const project = this.state.projects[this.state.chats[sessionId]?.projectId ?? '']
+    if (project === undefined || !this.deps.projectRepos()) return []
+    const get = this.repoToGet(project)
+    if (get !== null) {
+      return [`This project now has a GitHub repo, ${get.repo}, made on another PC. ${get.folder} isn't linked to it yet. Tell the user, and ask where they want the code before getting it; never overwrite files already here.`]
+    }
+    const repo = readOriginRepo(project.root)
+    if (repo === null) return []
+    const notes = [`The project's code reaches the user's other PCs through GitHub (${repo}). When a piece of work is finished, offer to commit and push it. Don't do either without their OK.`]
+    const update = this.folders.get(project.projectId)
+    if (update?.result.kind === 'updated') notes.push(`Delegatto brought this folder up to date from GitHub (${count(update.result.commits, 'commit')} from ${update.from}), so read files again before relying on what you remember of them.`)
+    if (update?.result.kind === 'blocked') notes.push(`${update.from} pushed newer code, but this folder couldn't be fast-forwarded because of changes here. Tell the user before working on the code.`)
+    const left = this.leftBehind(project.projectId)
+    if (left !== null) notes.push(`${left.on} has ${left.what}, so that work isn't here. Tell the user if it matters to what they ask.`)
+    return notes
   }
 
   /** Whether a chat syncs, or will once it has something to sync. */

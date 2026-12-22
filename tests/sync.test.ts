@@ -56,6 +56,7 @@ type Pc = {
   incoming: SyncIncoming[][]
   transfers: Array<SyncTransfer | null>
   keys: ReturnType<typeof memoryKeys>
+  projectRepos: boolean
 }
 
 /** `again`: the same PC, with Delegatto started over. */
@@ -84,12 +85,13 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
     sessionPkOf: () => null,
     setChatTitle: (file, title) => { titles.set(file, title) },
     trustFolder: () => {},
+    projectRepos: () => pc.projectRepos,
     onChange: () => {},
     onIncoming: list => { incoming.push(list) },
     onTransfer: t => { transfers.push(t) },
     sleep: () => Promise.resolve()
   })
-  const pc: Pc = { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, keys }
+  const pc: Pc = { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, keys, projectRepos: true }
   return pc
 }
 
@@ -931,6 +933,122 @@ describe('when a chat changes on two PCs', () => {
     expect(linked.ok).toBe(true)
     expect((await b.service.status()).conflicts).toHaveLength(0)
     expect(linesOf(chatFile(b, rootB, sid))).toHaveLength(1)
+  })
+})
+
+describe('a synced project and its GitHub repo', () => {
+  /** Two PCs with a clone each, and a local stand-in for the repo on GitHub. */
+  async function clones() {
+    const github = join(base, 'app.git')
+    mkdirSync(github)
+    git(github, 'init', '-q', '--bare', '-b', 'main')
+    const { a, b, rootA, rootB, sid } = await pair()
+    const linkUp = (root: string): void => {
+      git(root, 'config', 'user.email', 't@example.invalid')
+      git(root, 'config', 'user.name', 'T')
+      git(root, 'config', `url.${github.replace(/\\/g, '/')}.insteadOf`, 'https://github.com/me/app.git')
+    }
+    git(rootA, 'init', '-q', '-b', 'main')
+    git(rootA, 'remote', 'add', 'origin', 'https://github.com/me/app.git')
+    linkUp(rootA)
+    writeFileSync(join(rootA, 'a.txt'), 'one')
+    git(rootA, 'add', '.')
+    git(rootA, 'commit', '-qm', 'one')
+    git(rootA, 'push', '-qu', 'origin', 'main')
+    return { a, b, rootA, rootB, sid, github, linkUp, cloneB: () => {
+      mkdirSync(rootB, { recursive: true })
+      git(rootB, 'init', '-q', '-b', 'main')
+      git(rootB, 'remote', 'add', 'origin', 'https://github.com/me/app.git')
+      linkUp(rootB)
+      git(rootB, 'pull', '-q', 'origin', 'main')
+      git(rootB, 'branch', '-q', '-u', 'origin/main')
+    } }
+  }
+  const workOn = async (pc: Pc, root: string, sid: string, change: () => void): Promise<void> => {
+    change()
+    appendFileSync(chatFile(pc, root, sid), `${userRow(root, sid, 'more work')}\n`)
+    await ok(pc.service.syncNow())
+  }
+  const commit = (root: string, file: string, text: string, push = true): void => {
+    writeFileSync(join(root, file), text)
+    git(root, 'add', '.')
+    git(root, 'commit', '-qm', file)
+    if (push) git(root, 'push', '-q')
+  }
+
+  it('says when a synced project has no repo at all', async () => {
+    const { a, rootA, sid } = await pair()
+    expect((await a.service.chatInfo(sid, rootA)).noRepo).toBe(true)
+    a.projectRepos = false
+    expect((await a.service.chatInfo(sid, rootA)).noRepo).toBeUndefined()
+    a.projectRepos = true
+    git(rootA, 'init', '-q')
+    git(rootA, 'remote', 'add', 'origin', 'https://github.com/me/app.git')
+    expect((await a.service.chatInfo(sid, rootA)).noRepo).toBeUndefined()
+  })
+
+  it('brings the folder up to date when the other PC pushed, and keeps changes made here', async () => {
+    const { a, b, rootA, rootB, sid, cloneB } = await clones()
+    cloneB()
+    writeFileSync(join(rootB, 'mine.txt'), 'not committed')
+    await workOn(a, rootA, sid, () => commit(rootA, 'b.txt', 'two'))
+    await ok(b.service.syncNow())
+    expect(readFileSync(join(rootB, 'b.txt'), 'utf8')).toBe('two')
+    expect(readFileSync(join(rootB, 'mine.txt'), 'utf8')).toBe('not committed')
+    expect((await b.service.chatInfo(sid, rootB)).codeNote).toBe('This folder was brought up to date from GitHub: 1 new commit from PC-A.')
+    expect((await b.service.notesFor(sid)).join(' ')).toContain('read files again')
+  })
+
+  it('leaves the folder alone when its own changes are in the way, and says so', async () => {
+    const { a, b, rootA, rootB, sid, cloneB } = await clones()
+    cloneB()
+    writeFileSync(join(rootB, 'a.txt'), 'changed here')
+    const before = git(rootB, 'rev-parse', 'HEAD')
+    await workOn(a, rootA, sid, () => commit(rootA, 'a.txt', 'changed there'))
+    await ok(b.service.syncNow())
+    expect(readFileSync(join(rootB, 'a.txt'), 'utf8')).toBe('changed here')
+    expect(git(rootB, 'rev-parse', 'HEAD')).toBe(before)
+    expect((await b.service.chatInfo(sid, rootB)).codeNote).toContain('couldn\u2019t be brought up to date')
+  })
+
+  it('waits while a chat in the project is working', async () => {
+    const { a, b, rootA, rootB, sid, cloneB } = await clones()
+    cloneB()
+    await workOn(a, rootA, sid, () => commit(rootA, 'b.txt', 'two'))
+    b.busy.add(sid)
+    await ok(b.service.syncNow())
+    expect(existsSync(join(rootB, 'b.txt'))).toBe(false)
+    b.busy.delete(sid)
+    await ok(b.service.syncNow())
+    expect(existsSync(join(rootB, 'b.txt'))).toBe(true)
+  })
+
+  it('does nothing when turned off', async () => {
+    const { a, b, rootA, rootB, sid, cloneB } = await clones()
+    cloneB()
+    b.projectRepos = false
+    await workOn(a, rootA, sid, () => commit(rootA, 'b.txt', 'two'))
+    await ok(b.service.syncNow())
+    expect(existsSync(join(rootB, 'b.txt'))).toBe(false)
+  })
+
+  it('says what the other PC has that is not on GitHub', async () => {
+    const { a, b, rootA, rootB, sid, cloneB } = await clones()
+    cloneB()
+    await workOn(a, rootA, sid, () => { commit(rootA, 'b.txt', 'two', false); writeFileSync(join(rootA, 'c.txt'), 'three') })
+    await ok(b.service.syncNow())
+    expect((await b.service.chatInfo(sid, rootB)).codeNote).toBe('This chat last ran on PC-A, which has 1 commit not pushed and 1 changed file not committed. This folder doesn\u2019t have them.')
+  })
+
+  it('tells the other PC a repo now exists once it has been pushed, and whether the folder there is free', async () => {
+    const { a, b, rootA, rootB, sid } = await clones()
+    await workOn(a, rootA, sid, () => {})
+    await ok(b.service.syncNow())
+    expect((await b.service.chatInfo(sid, rootB)).repoToGet).toEqual({ repo: 'me/app', folder: rootB, empty: true })
+    writeFileSync(join(rootB, 'old.txt'), 'x')
+    expect((await b.service.chatInfo(sid, rootB)).repoToGet).toMatchObject({ empty: false })
+    expect((await b.service.notesFor(sid)).join(' ')).toContain('me/app')
+    expect((await b.service.chatInfo(sid, rootB)).noRepo).toBeUndefined()
   })
 })
 

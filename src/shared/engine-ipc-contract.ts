@@ -3,7 +3,7 @@ import type { PlanUsage } from './plan-usage'
 import type { EnvResult } from './env-types'
 import type { AuditReport, AuditRow, AuditRuns } from './audit-types'
 import type { RoomMemberView, RoomPost, RoomPostHit, RoomSummary } from './rooms'
-import type { GithubRepoList, GithubStatus, PrepareRepoOutcome } from './github-types'
+import type { GithubRepoList, GithubStatus, CreateRepoOptions, CreateRepoOutcome, PrepareRepoOutcome } from './github-types'
 import type { FolderTrust, ShellRun } from './shell-run-types'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from './project-memory-types'
 import type { ProjectSettings, ContextUsage } from './project-options'
@@ -199,6 +199,7 @@ export const ENGINE_IPC = {
   githubRepos: 'engine:githubRepos',
   /** invoke: clone or pull a repo, ready for a new chat there. */
   githubPrepare: 'engine:githubPrepare',
+  githubCreate: 'engine:githubCreate',
   /** broadcast: (sessionPk, ExternalLock | null) whenever a chat's lock changes. */
   lockChanged: 'engine:lockChanged',
   /** invoke: every chat currently under Remote Control. */
@@ -335,6 +336,8 @@ export type EngineApi = {
   githubStatus(): Promise<GithubStatus>
   githubRepos(): Promise<GithubRepoList>
   githubPrepare(options: { repo: string; cwd: string }): Promise<PrepareRepoOutcome>
+  /** Makes a repo for a project's folder and links them. Commits and pushes nothing. */
+  githubCreate(options: CreateRepoOptions): Promise<CreateRepoOutcome>
   /** `typed`: the user typed it. Claude Code is then told so, as the terminal tells it,
    *  which is what makes a /skill mid-message reach Claude. Left off for what the app sends itself. */
   send(sessionPk: number, text: string, images?: EngineImageInput[], uuid?: string, typed?: boolean): void

@@ -18,6 +18,7 @@ import { LiveIndicator } from './LiveIndicator'
 import { ChatHeaderControls } from './ChatHeaderControls'
 import type { SettingsSection } from './SettingsWindow'
 import { USER_AUDIT } from '../../shared/audit-types'
+import { getRepoMessage } from './CreateRepoDialog'
 import { SyncChatBanner, type useSyncChat } from './SyncChat'
 import { InUseBar, type RemoteUse } from './InUseBar'
 import type { ProjectSyncState } from '../../shared/sync-types'
@@ -87,6 +88,8 @@ export type AppActions = {
   clearChat(sessionPk: number, name?: string | null): Promise<string | null>
   /** Runs Claude Code's prompt audit in Settings > Audits, for USER_AUDIT or a project's folder. */
   auditInstructions(key: string): void
+  /** Asks for a name, makes the project a GitHub repo, and has this chat prepare the first commit. */
+  createRepo(cwd: string, sessionPk: number): void
 }
 
 /** Sync for the chat on screen. The window owns it, so a conflict shows once whichever chat
@@ -184,6 +187,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
   const refreshNavRef = useRef(data.refreshNav)
   refreshNavRef.current = data.refreshNav
   const syncChat = sync.chat
+  const gettingRepo = useRef(false)
   const [liveStatus, setLiveStatus] = useState<string | null>(null)
   const [turnStartedAt, setTurnStartedAt] = useState(0)
   const [turnTokens, setTurnTokens] = useState(0)
@@ -838,6 +842,21 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
       onOpenChat(r.session)
     })
   }
+  /** Another PC made the project a repo. An empty folder just gets it; anything else is for
+   *  Claude to compare and the user to decide. */
+  const getRepo = (): void => {
+    const get = syncChat.info.repoToGet
+    if (get === undefined || gettingRepo.current) return
+    if (!get.empty) { api.send(session.id, getRepoMessage(get.repo, get.folder), []); return }
+    gettingRepo.current = true
+    void api.githubPrepare({ repo: get.repo, cwd: get.folder }).then(r => {
+      const note = r.ok ? `${get.repo} is now in ${get.folder}.` : r.error
+      if (r.ok) setGoodNotice(note)
+      setTerminalNotice(note)
+      syncChat.refresh()
+      refreshNavRef.current()
+    }).catch((e: Error) => setTerminalNotice(e.message)).finally(() => { gettingRepo.current = false })
+  }
   const renameChatRef = useRef(renameChat)
   renameChatRef.current = renameChat
   const forkChatRef = useRef(forkChat)
@@ -1343,6 +1362,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
           onChange={patch => { void api.setProjectSettings(session.id, patch).then(setProjectSettings) }}
           onOpenSettings={() => app.openSettings('appearance')}
           session={session} sessions={sessions} onOpenChat={s => onOpenChat(s)} onFork={forkChat}
+          onCreateRepo={settings.projectRepos && syncStates.get(project.id)?.kind === 'on' && project.cwd !== null && project.repo == null ? () => app.createRepo(project.cwd!, session.id) : undefined}
           onAudit={project.cwd !== null ? () => app.auditInstructions(project.cwd!) : undefined}
           summary={`${permissionModeLabel(chatMode)} · ${liveModel ?? session.model ?? 'Default model'}`}
           sync={syncStates.get(project.id) ?? null} onSync={app.syncProject}
@@ -1407,7 +1427,8 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
     <OpenDesignContext.Provider value={onOpenDesign ?? null}>
     <OpenSubagentContext.Provider value={setSubagentOpen}>
         {header}
-        <SyncChatBanner info={syncChat.info} onOpenSettings={() => app.openSettings('sync')} />
+        <SyncChatBanner info={syncChat.info} cwd={project.cwd} onOpenSettings={() => app.openSettings('sync')}
+          onCreateRepo={project.cwd !== null ? () => app.createRepo(project.cwd!, session.id) : undefined} onGetRepo={getRepo} />
         {recommendation !== null && (
           <RecommendBanner rec={recommendation}
             onAct={() => {

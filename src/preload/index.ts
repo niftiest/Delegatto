@@ -308,6 +308,7 @@ const api: DelegattoApi & EngineApi = {
   githubStatus: () => ipcRenderer.invoke(ENGINE_IPC.githubStatus),
   githubRepos: () => ipcRenderer.invoke(ENGINE_IPC.githubRepos),
   githubPrepare: (options: { repo: string; cwd: string }) => ipcRenderer.invoke(ENGINE_IPC.githubPrepare, options),
+  githubCreate: options => ipcRenderer.invoke(ENGINE_IPC.githubCreate, options),
   onLockChanged: cb => {
     const listener = (_e: IpcRendererEvent, sessionPk: number, lock: ExternalLock | null) => cb(sessionPk, lock)
     ipcRenderer.on(ENGINE_IPC.lockChanged, listener)

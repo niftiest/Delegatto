@@ -9,6 +9,8 @@ export const FILES_TOOL_SERVER = 'delegatto-files'
 export type FilesTools = {
   /** Files this chat used on another PC that this one doesn't have, or has an older copy of. */
   notHere(): Promise<FileNotHere[]>
+  /** What else Claude should know about the project's folder and its repo on this PC. */
+  notes(): Promise<string[]>
 }
 
 /** Claude Code cuts a server's instructions off at about 2 KB. */
@@ -58,9 +60,10 @@ function line(f: FileNotHere): string {
   return `- ${clean(f.path, 260)} (${about.join('; ')})`
 }
 
-export function instructionsFor(files: FileNotHere[]): string {
-  if (files.length === 0) return STANDING
-  let out = `${STANDING}\n\nUsed by this chat on another PC and not on this PC, or older here. Check before relying on one, and tell the user if you need it:`
+export function instructionsFor(files: FileNotHere[], notes: string[] = []): string {
+  const start = [STANDING, ...notes].join('\n\n')
+  if (files.length === 0) return start
+  let out = `${start}\n\nUsed by this chat on another PC and not on this PC, or older here. Check before relying on one, and tell the user if you need it:`
   for (let i = 0; i < files.length; i++) {
     const next = `\n${line(files[i]!)}`
     const more = `\n- and ${files.length - i} more: call files_not_here`
@@ -84,7 +87,7 @@ export async function handleFilesMcp(message: unknown, tools: FilesTools): Promi
         capabilities: { tools: {} },
         serverInfo: { name: FILES_TOOL_SERVER, version: '1.0.0' },
         // Not knowing what's missing is no reason to hold up the chat.
-        instructions: instructionsFor(await tools.notHere().catch(() => []))
+        instructions: instructionsFor(await tools.notHere().catch(() => []), await tools.notes().catch(() => []))
       })
     case 'ping':
       return ok({})

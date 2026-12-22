@@ -343,7 +343,9 @@ type Choice = 'redact' | 'allow' | 'exclude'
 /** Starts syncing a project from outside Settings: checks it for likely secrets, then shows the
  *  same review, which a project with nothing in it yet doesn't need. Closing this while the
  *  first upload runs doesn't stop it, and Settings shows any error from then on. */
-export function StartProjectSync({ workingDir, name, encrypted, onClose }: {
+export function StartProjectSync({ workingDir, name, encrypted, onClose, onStarted }: {
+  /** It's on. Not called when the user backs out. */
+  onStarted?: () => void
   workingDir: string
   name: string
   encrypted: boolean
@@ -363,6 +365,8 @@ export function StartProjectSync({ workingDir, name, encrypted, onClose }: {
   }, [workingDir])
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const startedRef = useRef(onStarted)
+  startedRef.current = onStarted
   const aliveRef = useRef(true)
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
 
@@ -370,7 +374,7 @@ export function StartProjectSync({ workingDir, name, encrypted, onClose }: {
     setStarting(true)
     void api.syncEnableProject(workingDir, decisions).then(r => {
       if (!aliveRef.current) return
-      if (r.ok) closeRef.current()
+      if (r.ok) { startedRef.current?.(); closeRef.current() }
       else { setStarting(false); setError(r.error) }
     })
   }

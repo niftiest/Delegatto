@@ -25,6 +25,7 @@ import { bringPageBack, forgetAsking, RemoteChatView, useRemoteChats, useRemoteP
 import { SearchOverlay, type SearchJump } from './components/SearchOverlay'
 import { SettingsWindow, type SettingsSection } from './components/SettingsWindow'
 import { BlockedBanner } from './components/BlockedBanner'
+import { CreateRepoDialog } from './components/CreateRepoDialog'
 import { SyncConflictDialog, useSyncChat, useSyncOffer } from './components/SyncChat'
 import { StartProjectSync } from './components/SyncSettings'
 import type { ProjectSyncState } from '../shared/sync-types'
@@ -540,8 +541,21 @@ export function App() {
   // The main pane's chat. A conflict shows once, here, whichever chat it's in.
   const syncChat = useSyncChat(session?.id ?? null)
   const syncOfferNotice = useSyncOffer(syncStatus)
+  // What a chat says about its repo depends on the setting.
+  const refreshSyncChat = syncChat.refresh
+  useEffect(() => { refreshSyncChat() }, [settings?.projectRepos, refreshSyncChat])
   const [startingSync, setStartingSync] = useState<{ workingDir: string; name: string } | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
+  const [creatingRepo, setCreatingRepo] = useState<{ cwd: string; sessionPk: number } | null>(null)
+  /** Sync was just turned on. Without a repo only the project's chats would travel, so offer one. */
+  const offerRepo = async (workingDir: string): Promise<void> => {
+    const same = (p: string | null): boolean => p !== null && p.replace(/\\/g, '/').toLowerCase() === workingDir.replace(/\\/g, '/').toLowerCase()
+    const channel = channelsRef.current.find(c => same(c.cwd))
+    if (channel === undefined) return
+    // Its open chat if it has one, else its latest.
+    const chat = project?.id === channel.id && session !== null ? session : (await api.listSessions(channel.id))[0]
+    if (chat !== undefined && (await api.syncChatInfo(chat.id)).noRepo === true) setCreatingRepo({ cwd: workingDir, sessionPk: chat.id })
+  }
   const onSyncProject = (state: ProjectSyncState): void => {
     if (state.kind === 'setup') { setSettingsSection('sync'); setSettingsOpen(true) }
     else if (state.kind === 'off') setStartingSync({ workingDir: state.workingDir, name: state.name })
@@ -745,7 +759,8 @@ export function App() {
     syncProject: onSyncProject,
     signIn: reason => setSignIn(reason),
     clearChat,
-    auditInstructions
+    auditInstructions,
+    createRepo: (cwd, sessionPk) => setCreatingRepo({ cwd, sessionPk })
   }
 
   // What a split pane asked of this window: main has brought it to the front already.
@@ -763,6 +778,7 @@ export function App() {
       case 'delete': setDeleteTarget(action.target); return
       case 'syncProject': setStartingSync({ workingDir: action.workingDir, name: action.name }); return
       case 'auditInstructions': auditInstructions(action.key); return
+      case 'createRepo': setCreatingRepo({ cwd: action.cwd, sessionPk: action.sessionPk }); return
       case 'signIn': setSignIn(action.reason); return
     }
   }
@@ -970,7 +986,16 @@ export function App() {
       )}
       {startingSync !== null && (
         <StartProjectSync workingDir={startingSync.workingDir} name={startingSync.name} encrypted={syncStatus?.encrypted ?? true}
-          onClose={() => setStartingSync(null)} />
+          onClose={() => setStartingSync(null)} onStarted={() => { void offerRepo(startingSync.workingDir).catch(() => {}) }} />
+      )}
+      {creatingRepo !== null && (
+        <CreateRepoDialog key={creatingRepo.cwd} cwd={creatingRepo.cwd} onClose={() => setCreatingRepo(null)}
+          onCreated={message => {
+            api.send(creatingRepo.sessionPk, message, [])
+            setCreatingRepo(null)
+            syncChat.refresh()
+            void api.listChannels().then(setChannels).catch(() => {})
+          }} />
       )}
       {signIn !== null && <SignInDialog reason={signIn} onClose={() => setSignIn(null)} />}
       {syncError !== null && (
