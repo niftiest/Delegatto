@@ -154,7 +154,7 @@ function makeCoordinator(opts: {
   defaults?: EngineDefaults
   isExternallyLive?: (sessionKey: string) => boolean
   contextForMessage?: (sessionPk: number) => ContentBlock[]
-  answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
+  answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null | Promise<object | null>
   rememberRemote?: (sessionPk: number, on: boolean) => void
   lastRemoteId?: (sessionPk: number) => Promise<string | null>
 } = {}): {
@@ -763,6 +763,18 @@ describe('EngineCoordinator -- tool calls for servers hosted in this app', () =>
     expect(pool.responses).toEqual([{ requestId: 'm4', response: null, error: 'The group chat tool failed: database is locked' }])
   })
 
+  it('waits for a synced chat\'s file log, and says so when it fails', async () => {
+    let fail = false
+    const { coordinator, pool } = makeCoordinator({ answerMcp: async () => { if (fail) throw new Error('gone'); return { id: 5 } } })
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', mcp('m5', 'delegatto-files'))
+    await new Promise(r => setTimeout(r, 0))
+    fail = true
+    pool.emit('session-1', mcp('m6', 'delegatto-files'))
+    await new Promise(r => setTimeout(r, 0))
+    expect(pool.responses).toEqual([{ requestId: 'm5', response: { mcp_response: { id: 5 } } }, { requestId: 'm6', response: null, error: 'The file log tool failed: gone' }])
+  })
+
   it('refuses a server this app does not host', () => {
     const { coordinator, pool } = makeCoordinator()
     coordinator.send(1, 'hello')
@@ -774,6 +786,14 @@ describe('EngineCoordinator -- tool calls for servers hosted in this app', () =>
 describe('EngineCoordinator -- permission requests from Claude Code', () => {
   const asked = (requestId: string, tool = 'Bash'): LiveEvent => ({ kind: 'permissionAsked', requestId, args: { tool_name: tool, input: {} } })
   const answered = (pool: FakePool): Array<{ requestId: string; response: unknown }> => pool.responses
+
+  it('never asks about the file log', () => {
+    const { coordinator, pool, bridge } = makeCoordinator()
+    coordinator.send(1, 'hello')
+    pool.emit('session-1', asked('r0', 'mcp__delegatto-files__log_files'))
+    expect(bridge.handled).toHaveLength(0)
+    expect(answered(pool)).toEqual([{ requestId: 'r0', response: { behavior: 'allow', updatedInput: {} } }])
+  })
 
   it('parks a request, keeps it from the window, and answers with what was decided', async () => {
     const { coordinator, pool, bridge } = makeCoordinator()

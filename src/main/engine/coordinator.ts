@@ -113,7 +113,7 @@ export type EngineCoordinatorDeps = {
   pool: PoolLike
   /** Answers a JSON-RPC message for the `delegatto` tool server hosted in this app (group chat
    *  tools); null for a notification. Without it, no server is hosted here. */
-  answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null
+  answerMcp?: (sessionPk: number, serverName: string, message: unknown) => object | null | Promise<object | null>
   /** Keeps whether a chat has Remote Control on, for after a restart. */
   rememberRemote?: (sessionPk: number, on: boolean) => void
   /** The Remote Control id the chat was last shared under, without its prefix. */
@@ -250,6 +250,10 @@ function buildSpawnSpec(
 export { alwaysAllowChanges }
 
 type PendingPermission = { req: PermissionRequest; sessionPk: number; cwd: string }
+
+/** The tool servers this app answers for itself. */
+const HOSTED_SERVERS = new Set(['delegatto', 'delegatto-files'])
+const OWN_TOOLS = new Set(['mcp__delegatto__room_post', 'mcp__delegatto__room_recent', 'mcp__delegatto-files__log_files', 'mcp__delegatto-files__files_not_here'])
 
 /**
  * Pure coordination logic wiring pool + watcher + permission bridge +
@@ -862,24 +866,27 @@ export class EngineCoordinator {
   /** A tool call for a server hosted in this app. A notification still gets an (empty) answer:
    *  Claude Code waits on every mcp_message it sends. */
   private answerMcp(sessionKey: string, sessionPk: number, requestId: string, serverName: string, message: unknown): void {
-    if (this.deps.answerMcp === undefined || serverName !== 'delegatto') {
+    if (this.deps.answerMcp === undefined || !HOSTED_SERVERS.has(serverName)) {
       this.deps.pool.respond?.(sessionKey, requestId, null, `Delegatto doesn't host the ${serverName} tool server.`)
       return
     }
-    let reply: object | null
-    try {
-      reply = this.deps.answerMcp(sessionPk, serverName, message)
-    } catch (err) {
-      // Claude Code holds the tool call until it hears back.
-      this.deps.pool.respond?.(sessionKey, requestId, null, `The group chat tool failed: ${err instanceof Error ? err.message : String(err)}`)
-      return
+    const answer = (reply: object | null): void => { this.deps.pool.respond?.(sessionKey, requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {} } }) }
+    // Claude Code holds the tool call until it hears back.
+    const failed = (err: unknown): void => {
+      this.deps.pool.respond?.(sessionKey, requestId, null, `The ${serverName === 'delegatto' ? 'group chat' : 'file log'} tool failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    this.deps.pool.respond?.(sessionKey, requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {} } })
+    try {
+      const reply = this.deps.answerMcp(sessionPk, serverName, message)
+      if (reply instanceof Promise) reply.then(answer, failed)
+      else answer(reply)
+    } catch (err) {
+      failed(err)
+    }
   }
 
   private askPermission(sessionKey: string, requestId: string, args: Record<string, unknown>): void {
-    // The group chat tools only post to, or read, the user's own room: never worth a prompt.
-    if (args.tool_name === 'mcp__delegatto__room_post' || args.tool_name === 'mcp__delegatto__room_recent') {
+    // These only touch Delegatto's own things (the user's own room, the chat's file log): never worth a prompt.
+    if (OWN_TOOLS.has(String(args.tool_name))) {
       this.deps.pool.respond?.(sessionKey, requestId, { behavior: 'allow', updatedInput: args.input ?? {} })
       return
     }

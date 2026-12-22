@@ -158,6 +158,8 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     }
   })
 
+  engine.setSyncedFiles(service)
+
   const infoFor = (pk: number): { sessionId: string; cwd: string } | null => {
     const info = getEngineSessionInfo(db, pk)
     return info === null ? null : { sessionId: info.resumeId, cwd: info.cwd }

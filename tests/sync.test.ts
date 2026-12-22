@@ -48,6 +48,8 @@ type Pc = {
   open: Set<string>
   external: Set<string>
   stopped: string[]
+  /** What the chat's process writes on its way out. */
+  onStop?: () => void
   dataDir: string
   run: Runner
   titles: Map<string, string>
@@ -77,7 +79,7 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
     isChatBusy: id => busy.has(id),
     isChatOpen: id => open.has(id),
     isExternallyLive: id => external.has(id),
-    stopChat: id => { stopped.push(id); open.delete(id) },
+    stopChat: id => { stopped.push(id); open.delete(id); pc.onStop?.() },
     afterLocalChange: async () => {},
     sessionPkOf: () => null,
     setChatTitle: (file, title) => { titles.set(file, title) },
@@ -87,7 +89,8 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
     onTransfer: t => { transfers.push(t) },
     sleep: () => Promise.resolve()
   })
-  return { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, keys }
+  const pc: Pc = { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, keys }
+  return pc
 }
 
 function userRow(cwd: string, sessionId: string, text: string): string {
@@ -783,6 +786,75 @@ describe('when a chat changes on two PCs', () => {
     expect(textsOf(chatFile(a, rootA, sid))).not.toContain('from b')
   })
 
+  /** What Claude Code writes as a chat's process starts or closes, with nothing said. */
+  function closingRows(root: string, sid: string): string {
+    return [
+      { type: 'bridge-session', sessionId: sid }, { type: 'cost-state', sessionId: sid, total: 1 }, { type: 'last-prompt', leafUuid: randomUUID(), sessionId: sid },
+      { type: 'attachment', uuid: randomUUID(), cwd: root, sessionId: sid, attachment: { type: 'hook_success' } },
+      { type: 'system', subtype: 'turn_duration', uuid: randomUUID(), cwd: root, sessionId: sid }
+    ].map(r => `${JSON.stringify(r)}\n`).join('')
+  }
+
+  it('takes the other PC\'s messages when all this PC added was from closing the chat', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'from a')}\n`)
+    await ok(a.service.syncNow())
+    appendFileSync(chatFile(b, rootB, sid), closingRows(rootB, sid))
+    await ok(b.service.syncNow())
+    expect((await b.service.status()).conflicts).toHaveLength(0)
+    expect(textsOf(chatFile(b, rootB, sid))).toEqual([`work in ${rootB}`, 'done', 'from a'])
+
+    appendFileSync(chatFile(b, rootB, sid), `${userRow(rootB, sid, 'from b')}\n`)
+    await ok(b.service.syncNow())
+    await ok(a.service.syncNow())
+    expect(textsOf(chatFile(a, rootA, sid)).at(-1)).toBe('from b')
+  })
+
+  it('keeps this PC\'s messages on top when all the other PC added was from closing the chat', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    appendFileSync(chatFile(a, rootA, sid), closingRows(rootA, sid))
+    await ok(a.service.syncNow())
+    appendFileSync(chatFile(b, rootB, sid), `${userRow(rootB, sid, 'from b')}\n${assistantRow(rootB, sid, 'b replied')}\n`)
+    await ok(b.service.syncNow())
+    expect((await b.service.status()).conflicts).toHaveLength(0)
+    expect(textsOf(chatFile(b, rootB, sid)).slice(-2)).toEqual(['from b', 'b replied'])
+    await ok(a.service.syncNow())
+    expect(textsOf(chatFile(a, rootA, sid)).slice(-2)).toEqual(['from b', 'b replied'])
+    expect(linesOf(chatFile(a, rootA, sid)).map(rowKey)).toEqual(linesOf(chatFile(b, rootB, sid)).map(rowKey))
+  })
+
+  it('waits for the chat\'s process to close, and counts what it wrote while closing', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'from a')}\n`)
+    await ok(a.service.syncNow())
+    appendFileSync(chatFile(b, rootB, sid), closingRows(rootB, sid))
+    b.open.add(sid)
+    b.onStop = () => appendFileSync(chatFile(b, rootB, sid), closingRows(rootB, sid))
+    await ok(b.service.syncNow())
+    expect(b.stopped).toEqual([sid])
+    expect(textsOf(chatFile(b, rootB, sid))).toEqual([`work in ${rootB}`, 'done', 'from a'])
+  })
+
+  it('keeps a new name given here when the rest was only from closing the chat', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'from a')}\n`)
+    await ok(a.service.syncNow())
+    appendFileSync(chatFile(b, rootB, sid), `${JSON.stringify({ type: 'custom-title', customTitle: 'Named on B', sessionId: sid })}\n${closingRows(rootB, sid)}`)
+    await ok(b.service.syncNow())
+    await ok(a.service.syncNow())
+    expect(readFileSync(chatFile(a, rootA, sid), 'utf8')).toContain('Named on B')
+    expect(textsOf(chatFile(b, rootB, sid))).toContain('from a')
+  })
+
+  it('still asks when a message typed here was waiting to be sent', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'from a')}\n`)
+    await ok(a.service.syncNow())
+    appendFileSync(chatFile(b, rootB, sid), `${JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: 'unsent', timestamp: 't', sessionId: sid })}\n`)
+    await ok(b.service.syncNow())
+    expect((await b.service.status()).conflicts).toHaveLength(1)
+  })
+
   it('keeps both: the synced version stays, and this PC\'s messages become a linked chat', async () => {
     const { a, b, rootA, rootB, sid } = await pair()
     appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'from a')}\n`)
@@ -859,6 +931,37 @@ describe('when a chat changes on two PCs', () => {
     expect(linked.ok).toBe(true)
     expect((await b.service.status()).conflicts).toHaveLength(0)
     expect(linesOf(chatFile(b, rootB, sid))).toHaveLength(1)
+  })
+})
+
+describe('files a synced chat used on another PC', () => {
+  const wrote = (root: string, sid: string, path: string, at: string): string => JSON.stringify({
+    type: 'assistant', uuid: randomUUID(), cwd: root, sessionId: sid, timestamp: at,
+    message: { role: 'assistant', content: [{ type: 'tool_use', id: randomUUID(), name: 'Write', input: { file_path: path, content: 'x' } }] }
+  })
+
+  it('lists those that are not here, and those that are older here', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    mkdirSync(rootB, { recursive: true })
+    writeFileSync(join(rootB, 'here.txt'), 'x')
+    writeFileSync(join(rootB, 'old.txt'), 'x')
+    appendFileSync(chatFile(a, rootA, sid), ['gone.txt', 'here.txt'].map(f => `${wrote(rootA, sid, join(rootA, f), '2020-01-01T00:00:00.000Z')}\n`).join('') +
+      `${wrote(rootA, sid, join(rootA, 'old.txt'), '2099-01-01T00:00:00.000Z')}\n`)
+    await ok(a.service.syncNow())
+    await ok(b.service.syncNow())
+    expect((await b.service.filesNotHere(sid)).map(f => [f.path, f.state, f.device])).toEqual([
+      [join(rootB, 'old.txt'), 'older', 'PC-A'], [join(rootB, 'gone.txt'), 'missing', 'PC-A']
+    ])
+    expect((await b.service.chatInfo(sid, rootB)).filesNotHere).toHaveLength(2)
+    expect(await a.service.filesNotHere(sid)).toEqual([])
+    expect((await a.service.chatInfo(sid, rootA)).filesNotHere).toBeUndefined()
+  })
+
+  it('knows which chats are synced, a new one included', async () => {
+    const { a, rootA, sid } = await pair()
+    expect(a.service.isSynced(sid, rootA)).toBe(true)
+    expect(a.service.isSynced(randomUUID(), rootA)).toBe(true)
+    expect(a.service.isSynced(randomUUID(), join(base, 'other'))).toBe(false)
   })
 })
 

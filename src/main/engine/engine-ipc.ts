@@ -12,6 +12,8 @@ import { getRoom, listMembers, listPosts, memberBySession } from '../catalog/roo
 import { RoomService } from '../rooms/service'
 import { createRoomsApi } from '../rooms/rooms-api'
 import { RoomReplyRelay } from '../rooms/relay'
+import { FILES_TOOL_SERVER, handleFilesMcp } from '../sync/files-tool'
+import type { FileNotHere } from '../../shared/sync-types'
 import { handleMcp, ROOM_TOOL_SERVER, type RoomTools } from '../rooms/tool-server'
 import { recapFor } from '../rooms/format'
 import type { AppSettings } from '../../shared/shell-types'
@@ -180,8 +182,13 @@ export type EngineHooks = {
   ask?: (question: Omit<MainDialogRequest, 'id'>, from?: WebContents) => Promise<number>
 }
 
+/** What sync knows about a chat's files, for the chat itself. */
+export type SyncedFiles = { isSynced(sessionId: string, cwd: string): boolean; filesNotHere(sessionId: string): Promise<FileNotHere[]> }
+
 export type EngineIpcHandle = {
   dispose(): void
+  /** Sync starts after the engine, and hands it this. */
+  setSyncedFiles(files: SyncedFiles): void
   /** Chats with a turn or background task running: a restart now would cut them off. */
   activeWork(): number
   /** Prompt audits and fixes waiting or running (Settings > Audits). */
@@ -283,17 +290,23 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
 
   /** For chats and their / menu. Audits and the rest never get the artifact tools. */
   const chatSpawn = (bin: string, args: string[], cwd: string): ReturnType<typeof defaultSpawn> => defaultSpawn(bin, args, cwd, getSettings(db).designs ? ARTIFACTS_ON : {})
+  let syncedFiles: SyncedFiles | null = null
   const pool = new SessionPool({
     idleReapMs: () => getSettings(db).idleReapMin * 60 * 1000,
     // Read at each start, so the setting applies from the next chat process on.
     transportFactory: (spec) => { setExtraDirInstructions(getSettings(db).extraDirInstructions); return new Transport(spec, { claudeBin: claudeBin(), spawnFn: chatSpawn, ...(getSettings(db).designs ? { guard: new ArtifactGuard(() => getSettings(db).askBeforePublish) } : {}) }) },
     isExternallyLive: isSessionExternallyLive,
     trustToAttest: cwd => trustToAttest(cwd),
-    // A group chat member's chat is told about the room tools when it starts.
+    // A group chat member's chat is told about the room tools when it starts, and a synced one
+    // about its file log.
     sdkServersFor: sessionKey => {
-      if (!getSettings(db).groupChats) return []
       const row = db.prepare('SELECT id FROM sessions WHERE file_path = ?').get(sessionKey) as { id: number } | undefined
-      return row !== undefined && memberBySession(db, row.id) !== null ? [ROOM_TOOL_SERVER] : []
+      if (row === undefined) return []
+      const info = syncedFiles === null ? null : getEngineSessionInfo(db, row.id)
+      return [
+        ...(getSettings(db).groupChats && memberBySession(db, row.id) !== null ? [ROOM_TOOL_SERVER] : []),
+        ...(info !== null && syncedFiles?.isSynced(info.resumeId, info.cwd) === true ? [FILES_TOOL_SERVER] : [])
+      ]
     },
     // The / menu then lists what a running chat really has (claudeInfo is made further down).
     onCommands: (cwd, commands, answer) => { if (answer !== undefined) claudeInfo.seed(cwd, answer); else claudeInfo.seedCommands(cwd, commands) }
@@ -352,7 +365,9 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     pool,
     makeWatcher: () => new SessionWatcher(),
     bridge,
-    answerMcp: (sessionPk, _server, message) => handleMcp(message, { sessionPk }, roomTools),
+    answerMcp: (sessionPk, server, message) => server === FILES_TOOL_SERVER
+      ? handleFilesMcp(message, { notHere: async () => { const info = getEngineSessionInfo(db, sessionPk); return info === null || syncedFiles === null ? [] : await syncedFiles.filesNotHere(info.resumeId) } })
+      : handleMcp(message, { sessionPk }, roomTools),
     lookupSession: (sessionPk): SessionInfo | null => {
       const info = getEngineSessionInfo(db, sessionPk)
       if (info === null) return null
@@ -1385,6 +1400,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const sessionIdOf = (sessionKey: string): string => basename(sessionKey).replace(/\.jsonl$/i, '')
 
   return {
+    setSyncedFiles(files) { syncedFiles = files },
     resync: serialSweep,
     ownedProcesses() {
       return pool.snapshot().map(e => ({ sessionId: sessionIdOf(e.sessionKey), pid: e.pid }))

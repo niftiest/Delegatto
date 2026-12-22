@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { syncOffer, type SyncChatInfo, type SyncConflict, type SyncOffer, type SyncStatus } from '../../shared/sync-types'
+import { syncOffer, type FileNotHere, type SyncChatInfo, type SyncConflict, type SyncOffer, type SyncStatus } from '../../shared/sync-types'
 
 const NOTHING: SyncChatInfo = { synced: false, elsewhere: null, conflict: null, pendingSecrets: 0, codeNote: null }
 
@@ -59,6 +59,7 @@ export function useSyncChat(sessionPk: number | null) {
 
 /** One line under the chat header when another PC or a decision matters here. */
 export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; onOpenSettings: () => void }) {
+  const [showFiles, setShowFiles] = useState(false)
   const lines: Array<{ key: string; text: string; warn?: boolean; action?: boolean }> = []
   if (info.elsewhere !== null && info.paused === undefined) {
     const who = info.elsewhere.device === info.elsewhere.hostname ? info.elsewhere.device : `${info.elsewhere.device} (${info.elsewhere.hostname})`
@@ -77,7 +78,8 @@ export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; o
     lines.push({ key: 'secrets', text: `Not uploading: ${info.pendingSecrets} likely secret${info.pendingSecrets === 1 ? '' : 's'} in this chat need a decision.`, warn: true, action: true })
   }
   if (info.codeNote !== null) lines.push({ key: 'code', text: info.codeNote })
-  if (lines.length === 0) return null
+  const files = info.filesNotHere ?? []
+  if (lines.length === 0 && files.length === 0) return null
   return (
     <div className="sync-banner">
       {lines.map(l => (
@@ -86,8 +88,30 @@ export function SyncChatBanner({ info, onOpenSettings }: { info: SyncChatInfo; o
           {l.action === true && <button type="button" className="sync-banner-action" onClick={onOpenSettings}>Review</button>}
         </div>
       ))}
+      {files.length > 0 && (
+        <div className="sync-banner-line">
+          <span>{filesNote(files)}</span>
+          <button type="button" className="sync-banner-action" aria-expanded={showFiles} onClick={() => setShowFiles(s => !s)}>{showFiles ? 'Hide' : 'Show'}</button>
+        </div>
+      )}
+      {files.length > 0 && showFiles && (
+        <ul className="sync-banner-files">
+          {files.map(f => (
+            <li key={f.path}><code>{f.path}</code>{f.state === 'older' ? ' (older here)' : ''}{f.note !== null ? `: ${f.note}` : ''}</li>
+          ))}
+        </ul>
+      )}
     </div>
   )
+}
+
+function filesNote(files: FileNotHere[]): string {
+  const from = [...new Set(files.map(f => f.device).filter(d => d !== null))]
+  const where = from.length === 1 ? from[0]! : 'another PC'
+  const gone = files.filter(f => f.state === 'missing').length, older = files.length - gone
+  const count = (n: number): string => `${n} file${n === 1 ? '' : 's'}`
+  if (gone === 0) return `${count(older)} this chat changed on ${where} ${older === 1 ? 'is' : 'are'} older here. Claude is told which.`
+  return `${count(gone)} this chat used on ${where} ${gone === 1 ? 'isn’t' : 'aren’t'} on this PC${older > 0 ? `, and ${older} more ${older === 1 ? 'is' : 'are'} older here` : ''}. Claude is told which.`
 }
 
 /** The chat changed on two PCs. Nothing is lost whichever button is pressed. */

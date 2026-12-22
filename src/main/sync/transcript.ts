@@ -53,6 +53,25 @@ export function rowKey(text: string): string {
   }
 }
 
+/** Written as a chat's process works, starts or closes, with nothing in them to lose. */
+const QUIET_SYSTEM = new Set(['turn_duration', 'stop_hook_summary', 'away_summary', 'bridge_status', 'informational', 'api_error'])
+/** The attachments that hold something the user gave. */
+const GIVEN = new Set(['queued_command', 'file'])
+
+/** Whether a row holds something said, by either side. Claude Code also writes rows of its own
+ *  (costs, links, modes, hook results) whenever a chat opens, goes idle or closes. */
+export function saysSomething(text: string): boolean {
+  let row: Record<string, unknown>
+  try { row = JSON.parse(text) as Record<string, unknown> } catch { return true }
+  switch (row.type) {
+    case 'attachment': return GIVEN.has(String((row.attachment as { type?: unknown } | null | undefined)?.type))
+    case 'system': return !QUIET_SYSTEM.has(String(row.subtype))
+    case 'queue-operation': return row.operation === 'enqueue'
+    // Messages have a uuid. Rows of its own don't, and new kinds of those come with every version.
+    default: return typeof row.uuid === 'string'
+  }
+}
+
 /** The key of the line that ends at `offset`, without reading the whole file. */
 export async function keyEndingAt(file: string, offset: number): Promise<string | null> {
   if (offset <= 0) return null

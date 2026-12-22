@@ -183,6 +183,9 @@ export type SyncStatus = {
   devices: SyncDevice[]
 }
 
+/** A file a chat used on another PC. `older`: there's a copy here from before it was changed there. */
+export type FileNotHere = { path: string; note: string | null; device: string | null; state: 'missing' | 'older' }
+
 /** What to show for one chat. */
 export type SyncChatInfo = {
   synced: boolean
@@ -193,6 +196,8 @@ export type SyncChatInfo = {
   pendingSecrets: number
   /** The project folder here isn't on the commit this chat last used. */
   codeNote: string | null
+  /** Files it used on the other PC it last ran on that this one doesn't have. */
+  filesNotHere?: FileNotHere[]
   /** In use on another PC over Remote Control, so it isn't downloaded here. `code` says what
    *  that PC has in the project's folder that isn't on GitHub. */
   paused?: { from: string; uploadedAt: number | null; code: string | null }

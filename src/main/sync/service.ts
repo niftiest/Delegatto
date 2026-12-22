@@ -15,10 +15,11 @@ import {
 } from './crypto'
 import { codeState, SyncGit, type GitProgress } from './git'
 import { countImages, mergeFinding, redactSecrets, scanText } from './secret-scan'
-import { isSessionId, isTextFile, keyEndingAt, locateRow, readRows, rowKey } from './transcript'
+import { isSessionId, isTextFile, keyEndingAt, locateRow, readRows, rowKey, saysSomething } from './transcript'
+import { readFilesUsed, type FileUsed } from './files-used'
 import type {
   EnableProgress, SyncIncoming, FindingDecisions, GithubState, LinkOutcome, ProjectScan, RemoteProject, RepoSearch, ResolveOutcome, ScanProgress,
-  SecretFinding, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus, SyncTransfer
+  SecretFinding, FileNotHere, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus, SyncTransfer
 } from '../../shared/sync-types'
 
 /** Keeps chosen projects' chats the same across PCs through a private GitHub repo.
@@ -290,6 +291,7 @@ export class SyncService {
   private enableProgress: { root: string; report: (p: EnableProgress) => void } | null = null
   private catalog = new Map<string, ProjectMeta>()
   private readonly moving = new Set<string>()
+  private filesUsed = new Map<string, { size: number; mtimeMs: number; used: FileUsed[] }>()
   private chatMeta = new Map<string, { device: string; deviceId: string; at: number; head: string | null; title: string | null }>()
   private devices: SyncDevice[] = []
   private presenceShas = new Map<string, string>()
@@ -1464,6 +1466,25 @@ export class SyncService {
       remoteNew = index.rows - st.baseRows
     }
 
+    // Rows that say nothing don't make two conversations. A chat's process writes some as it
+    // closes, which is often after its messages were synced.
+    let merged = false
+    if (local.rows > 0 && remoteNew > 0 && index !== null) {
+      const remoteSays = await this.remoteSays(p.projectId, sessionId, index, st.baseRows)
+      if (!remoteSays || !await this.localSays(file, st.offset)) {
+        if (!await this.closeForChange(sessionId)) { this.state.chats[sessionId] = st; return false }
+        // Closing it can add more.
+        const localSays = await this.localSays(file, st.offset)
+        if (!remoteSays || !localSays) {
+          await this.mergeRows(p, sessionId, index, st, file, localSays)
+          merged = true
+        }
+        stat = await statOrNull(file)
+        local = await this.countLocal(file, st.offset, stat)
+        remoteNew = index.rows - st.baseRows
+      }
+    }
+
     if (local.rows > 0 && remoteNew > 0 && index !== null) {
       this.state.conflicts[sessionId] = {
         sessionId, projectId: p.projectId, title: index.title ?? 'A chat', otherDevice: index.device.name, otherAt: index.at,
@@ -1475,7 +1496,7 @@ export class SyncService {
     }
     delete this.state.conflicts[sessionId]
 
-    let changedHere = false
+    let changedHere = merged
     let indexChanged = false
     if (remoteNew > 0 && index !== null) {
       if (!await this.closeForChange(sessionId)) { this.state.chats[sessionId] = st; return false }
@@ -1538,6 +1559,56 @@ export class SyncService {
       pending.push(() => { for (const f of after) f() })
     }
     return changedHere
+  }
+
+  private async localSays(file: string, offset: number): Promise<boolean> {
+    for await (const row of readRows(file, offset)) if (saysSomething(row.text)) return true
+    return false
+  }
+
+  private async remoteSays(projectId: string, sessionId: string, index: ChatIndex, fromRow: number): Promise<boolean> {
+    for await (const { text } of this.remoteRows(projectId, sessionId, index, fromRow)) if (saysSomething(text)) return true
+    return false
+  }
+
+  /** Puts the other PC's new rows after the shared ones, then this PC's when they say something.
+   *  Otherwise this PC's are dropped: they'd point the chat back at where it used to end. Only a
+   *  new name survives. Built beside the chat and swapped in, so stopping halfway loses nothing. */
+  private async mergeRows(p: ProjectState, sessionId: string, index: ChatIndex, st: ChatState, file: string, keepLocal: boolean): Promise<void> {
+    const temp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
+    const next: ChatState = { ...st }
+    try {
+      const nameOf = (text: string): string | null => {
+        if (!text.includes('"customTitle"')) return null
+        try {
+          const v = (JSON.parse(text) as { customTitle?: unknown }).customTitle
+          return typeof v === 'string' ? v : null
+        } catch { return null }
+      }
+      const own: string[] = []
+      let before: string | null = null
+      let renamed: { name: string; row: string } | null = null
+      for await (const row of readRows(file)) {
+        const name = nameOf(row.text)
+        if (row.endOffset <= st.offset) { before = name ?? before; continue }
+        if (keepLocal) own.push(`${row.text}\n`)
+        else if (name !== null) renamed = { name, row: `${row.text}\n` }
+      }
+      if (renamed !== null && renamed.name !== before) own.push(renamed.row)
+
+      await fsp.copyFile(file, temp)
+      await fsp.truncate(temp, st.offset)
+      await this.appendRemoteRows(p, sessionId, index, next, temp)
+      if (own.length > 0) await fsp.appendFile(temp, own.join(''))
+      await fsp.rename(temp, file)
+      const title = this.titlesToApply.get(temp)
+      if (renamed !== null && renamed.name !== before) this.titlesToApply.set(file, renamed.name)
+      else if (title !== undefined) this.titlesToApply.set(file, title)
+      Object.assign(st, next)
+    } finally {
+      this.titlesToApply.delete(temp)
+      await fsp.rm(temp, { force: true }).catch(() => {})
+    }
   }
 
   /** A chat's process has to be closed before its transcript changes underneath it. It starts
@@ -1993,7 +2064,49 @@ export class SyncService {
       if (here.head === null) codeNote = `This chat last ran on ${meta.device}, and this folder isn't a clone of that project.`
       else if (here.head !== meta.head) codeNote = `This chat last ran on ${meta.device} at commit ${meta.head.slice(0, 7)}. This folder is on ${here.head.slice(0, 7)}, so its files may differ.`
     }
-    return { synced: true, elsewhere, conflict: this.state.conflicts[sessionId] ?? null, pendingSecrets: pending, codeNote, ...(this.state.paused?.includes(sessionId) === true ? { paused: this.pausedInfo(sessionId, project.projectId) } : {}) }
+    // Only until the chat has gone on here, like the note about the code.
+    const filesNotHere = meta !== undefined && meta.deviceId !== this.state.deviceId ? await this.filesNotHere(sessionId).catch(() => []) : []
+    return { synced: true, elsewhere, conflict: this.state.conflicts[sessionId] ?? null, pendingSecrets: pending, codeNote, ...(filesNotHere.length > 0 ? { filesNotHere } : {}), ...(this.state.paused?.includes(sessionId) === true ? { paused: this.pausedInfo(sessionId, project.projectId) } : {}) }
+  }
+
+  /** Whether a chat syncs, or will once it has something to sync. */
+  isSynced(sessionId: string, cwd: string): boolean {
+    if (this.state.repo === null) return false
+    const st = this.state.chats[sessionId]
+    const project = (st === undefined ? undefined : this.state.projects[st.projectId]) ?? Object.values(this.state.projects).find(p => isSamePath(p.root, cwd))
+    return project !== undefined && !project.excludedChats.includes(sessionId)
+  }
+
+  /** Files the chat last used on another PC that aren't here, or are older here: the ones Claude
+   *  logged first, and otherwise the latest first. */
+  async filesNotHere(sessionId: string): Promise<FileNotHere[]> {
+    const project = this.state.projects[this.state.chats[sessionId]?.projectId ?? '']
+    if (project === undefined || this.codec === null) return []
+    const file = this.transcriptPath(project.root, sessionId)
+    const stat = await statOrNull(file)
+    if (stat === null) return []
+    let known = this.filesUsed.get(sessionId)
+    if (known?.size !== stat.size || known.mtimeMs !== stat.mtimeMs) {
+      const index = await this.readRepoJson<ChatIndex>(`${this.chatFolder(project.projectId, sessionId)}/index.bin`)
+      let end = 0
+      const from = (index?.chunks ?? []).map(c => ({ end: end += c.rows, device: c.device }))
+      let at = 0
+      const used = await readFilesUsed(file, project.root, row => {
+        while (at < from.length && row >= from[at]!.end) at++
+        return from[at]?.device ?? this.deviceName
+      })
+      known = { size: stat.size, mtimeMs: stat.mtimeMs, used }
+      this.filesUsed.set(sessionId, known)
+    }
+    const out: Array<FileNotHere & { logged: boolean }> = []
+    for (const f of [...known.used].reverse()) {
+      // Looking for a file on a network share would reach out to that server.
+      if (f.device === this.deviceName || f.path.startsWith('\\\\') || f.path.startsWith('//')) continue
+      const here = await statOrNull(f.path)
+      const older = here !== null && f.how === 'changed' && f.at !== null && here.mtimeMs < f.at
+      if (here === null || older) out.push({ path: f.path, note: f.note, device: f.device, state: here === null ? 'missing' : 'older', logged: f.how === 'logged' })
+    }
+    return [...out.filter(f => f.logged), ...out.filter(f => !f.logged)].map(({ logged: _logged, ...f }) => f)
   }
 
   private pausedInfo(sessionId: string, projectId: string): NonNullable<SyncChatInfo['paused']> {
