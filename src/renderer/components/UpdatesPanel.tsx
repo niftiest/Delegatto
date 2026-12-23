@@ -82,10 +82,33 @@ export function useUpdateStatus(): UpdateStatus | null {
   return status
 }
 
+/** The dialog that says what changed and offers to update. Updating always goes through it. */
+function useUpdateOffer(status: UpdateStatus | null): { show: (s: UpdateStatus) => void; dialog: ReactNode } {
+  const restart = useRestartRequest()
+  /** The version the dialog is about, kept while a background check briefly forgets it. */
+  const [offer, setOffer] = useState<{ version: string; reason?: string } | null>(null)
+  const close = useCallback(() => setOffer(null), [])
+  const show = (s: UpdateStatus): void => {
+    if (s.state === 'ready') setOffer({ version: s.version })
+    else if (s.state === 'available') setOffer({ version: s.version, ...(s.reason !== undefined ? { reason: s.reason } : {}) })
+  }
+  const visible = offer !== null && status !== null && status.state !== 'downloading' && status.restartWaiting === null
+  return {
+    show,
+    dialog: (
+      <>
+        {visible && <UpdateDialog version={offer.version} currentVersion={status.currentVersion} {...(offer.reason !== undefined ? { reason: offer.reason } : {})}
+          ready={status.state === 'ready' || status.state === 'available'} onUpdate={restart.request} onClose={close} />}
+        {restart.dialog}
+      </>
+    )
+  }
+}
+
 /** Settings > Updates: current version, status, and the actions that apply. */
 export function UpdatesPanel({ autoInstall }: { autoInstall: boolean }) {
   const status = useUpdateStatus()
-  const restart = useRestartRequest()
+  const offer = useUpdateOffer(status)
   // Opening this tab checks right away. Main ignores it when a check is already running, or
   // when an update is downloading or ready, and development builds never check.
   useEffect(() => { void api.checkForUpdates().catch(() => {}) }, [])
@@ -103,12 +126,12 @@ export function UpdatesPanel({ autoInstall }: { autoInstall: boolean }) {
       <p className={`updates-status updates-${status.state}`}>{status.restartWaiting !== null ? `${describeRestartWait(status.restartWaiting)}.` : describeUpdate(status, autoInstall)}</p>
       <div className="updates-actions">
         {status.channel !== 'dev' && status.state !== 'ready' && (
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => void api.checkForUpdates()}>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => void api.checkForUpdates().then(offer.show).catch(() => {})}>
             {status.state === 'checking' ? 'Checking…' : 'Check for updates'}
           </button>
         )}
         {status.state === 'ready' && status.restartWaiting === null && (
-          <button type="button" className="btn-primary" onClick={restart.request}>Restart to update</button>
+          <button type="button" className="btn-primary" onClick={() => offer.show(status)}>Restart to update</button>
         )}
         {status.state === 'downloading' && status.restartAfterDownload && (
           <button type="button" className="btn-secondary" onClick={() => void api.cancelUpdateRestart()}>Don’t restart</button>
@@ -121,9 +144,9 @@ export function UpdatesPanel({ autoInstall }: { autoInstall: boolean }) {
         )}
         {status.state === 'available' && (status.reason !== undefined
           ? <button type="button" className="btn-primary" onClick={() => void api.openUpdateDownload()}>Open the download page</button>
-          : <button type="button" className="btn-primary" onClick={restart.request}>Update and restart</button>)}
+          : <button type="button" className="btn-primary" onClick={() => offer.show(status)}>Update and restart</button>)}
       </div>
-      {restart.dialog}
+      {offer.dialog}
     </div>
   )
 }
@@ -131,32 +154,21 @@ export function UpdatesPanel({ autoInstall }: { autoInstall: boolean }) {
 /** The corner icon: there's a new version, and a click says what changed and offers to update. */
 export function UpdateIcon() {
   const status = useUpdateStatus()
-  const restart = useRestartRequest()
-  /** The version the dialog is about, kept while a background check briefly forgets it. */
-  const [offer, setOffer] = useState<{ version: string; reason?: string } | null>(null)
-  const closeOffer = useCallback(() => setOffer(null), [])
+  const offer = useUpdateOffer(status)
   if (status === null) return null
   // Waiting to restart has its own bar, with a way to change your mind.
   if (status.restartWaiting !== null || status.restartAfterDownload) return null
   const downloading = status.state === 'downloading'
   const canAct = status.state === 'ready' || status.state === 'available'
-  const dialog = offer !== null && !downloading && (
-    <UpdateDialog version={offer.version} currentVersion={status.currentVersion} {...(offer.reason !== undefined ? { reason: offer.reason } : {})}
-      ready={canAct} onUpdate={restart.request} onClose={closeOffer} />
-  )
   return (
     <>
       {(downloading || canAct) && <button type="button" className={`update-icon${downloading ? ' update-icon-busy' : ''}`} disabled={downloading}
         title={downloading ? `A new version is downloading (${status.percent}%)` : status.state === 'ready' ? 'A new version is ready, click to see what changed' : 'A new version is available, click to see what changed'}
         aria-label={downloading ? 'A new version is downloading' : status.state === 'ready' ? 'A new version is ready, click to see what changed' : 'A new version is available, click to see what changed'}
-        onClick={() => {
-          if (status.state === 'ready') setOffer({ version: status.version })
-          else if (status.state === 'available') setOffer({ version: status.version, ...(status.reason !== undefined ? { reason: status.reason } : {}) })
-        }}>
+        onClick={() => offer.show(status)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M3 13.5h10" /></svg>
       </button>}
-      {dialog}
-      {restart.dialog}
+      {offer.dialog}
     </>
   )
 }

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { fake } from './fake-api'
 import { flush } from './render'
-import { UpdateIcon } from '../../src/renderer/components/UpdatesPanel'
+import { UpdateIcon, UpdatesPanel } from '../../src/renderer/components/UpdatesPanel'
 import type { UpdateStatus } from '../../src/shared/update-types'
 
 afterEach(cleanup)
@@ -81,5 +81,43 @@ describe('the update dialog', () => {
     expect(screen.getByRole('dialog').textContent).toContain('no portable download')
     fireEvent.click(screen.getByRole('button', { name: 'Open the download page' }))
     expect(page).toHaveBeenCalled()
+  })
+})
+
+describe('Settings > Updates', () => {
+  async function panel(found: object): Promise<ReturnType<typeof vi.fn>> {
+    const go = vi.fn(async () => {})
+    fake.override({
+      getUpdateStatus: async () => status({ state: 'none', checkedAt: 1 }), checkForUpdates: async () => { act(() => fake.emit('onUpdateStatus', status(found))); return status(found) },
+      updateNotes: async () => [{ version: '1.2.0', notes: 'New thing' }], updateAndRestart: go, updateRestartWork: async () => quiet
+    })
+    render(<UpdatesPanel autoInstall={false} />); await flush()
+    return go
+  }
+
+  it('opens the dialog when Check for updates finds one, and not just from opening the tab', async () => {
+    const go = await panel({})
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' })); await flush()
+    expect(screen.getByRole('dialog').textContent).toContain('New thing')
+    expect(go).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Update' })); await flush()
+    expect(go).toHaveBeenCalledWith('whenFinished')
+  })
+
+  it('opens nothing when there is no new version', async () => {
+    await panel({ state: 'none', checkedAt: 2 })
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' })); await flush()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([['available', 'Update and restart'], ['ready', 'Restart to update']])('shows the dialog first for an update already %s', async (state, name) => {
+    const go = await panel({ state })
+    act(() => fake.emit('onUpdateStatus', status({ state }))); await flush()
+    fireEvent.click(screen.getByRole('button', { name })); await flush()
+    expect(go).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Not Now' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(go).not.toHaveBeenCalled()
   })
 })
