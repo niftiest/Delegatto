@@ -385,6 +385,7 @@ const update: UpdateApi = {
   restartWhenFinished: () => ipcRenderer.invoke(UPDATE_IPC.restartWhenFinished),
   cancelUpdateRestart: () => ipcRenderer.invoke(UPDATE_IPC.cancelRestart),
   openUpdateDownload: () => ipcRenderer.invoke(UPDATE_IPC.openDownload),
+  updateNotes: version => ipcRenderer.invoke(UPDATE_IPC.notes, version),
   onUpdateStatus: cb => {
     const listener = (_e: IpcRendererEvent, s: UpdateStatus) => cb(s)
     ipcRenderer.on(UPDATE_IPC.status, listener)

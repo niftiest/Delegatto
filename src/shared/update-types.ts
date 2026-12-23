@@ -1,3 +1,5 @@
+import type { VersionNotes } from './release-notes'
+
 /** Self-update surface (renderer <-> main). Installed and portable builds both
  *  check GitHub Releases for new versions, download one only when the user clicks
  *  Download, and then restart into it; development runs don't update at all. */
@@ -13,6 +15,7 @@ export const UPDATE_IPC = {
   restartWhenFinished: 'update:restartWhenFinished',
   cancelRestart: 'update:cancelRestart',
   openDownload: 'update:openDownload',
+  notes: 'update:notes',
   setOpenChat: 'update:setOpenChat',
   takeResumedChat: 'update:takeResumedChat',
   status: 'update:status'
@@ -109,5 +112,7 @@ export type UpdateApi = {
   takeResumedChat(): Promise<{ sessionPk: number; projectDir: string } | null>
   /** Open the release page for a newer version (portable builds, if the download failed). */
   openUpdateDownload(): Promise<void>
+  /** What changed after this version, up to `version`, newest first. Rejects if GitHub can't be asked. */
+  updateNotes(version: string): Promise<VersionNotes[]>
   onUpdateStatus(cb: (s: UpdateStatus) => void): () => void
 }

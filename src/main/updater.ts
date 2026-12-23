@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { autoUpdater } from 'electron-updater'
 import { canRestartForUpdate, nothingToInterrupt, settleForRestart, UPDATE_IPC, type RestartWork, type UpdateRestartMode, type UpdateState, type UpdateStatus } from '../shared/update-types'
 import { compareVersions } from '../shared/semver'
+import { notesSince } from '../shared/release-notes'
 import type { ResumeChat } from './update-resume'
 import { UpdateHolds } from './update-holds'
 import { runStartupUpdate } from './startup-update'
@@ -28,6 +29,8 @@ const WAITING_CHECK_EVERY_MS = 2 * 1000
 /** Set only when building a test copy, to update from a local server. */
 const FEED_OVERRIDE = import.meta.env.MAIN_VITE_UPDATE_FEED as string | undefined
 const LATEST_RELEASE = FEED_OVERRIDE ?? `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`
+const RELEASES = `https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=50`
+const NOTES_TIMEOUT_MS = 10_000
 const TRUSTED_DOWNLOAD = `https://github.com/${OWNER}/${REPO}/releases/download/`
 
 declare global {
@@ -227,6 +230,15 @@ export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean
     const url = state.state === 'available' && state.url !== null ? state.url : `https://github.com/${OWNER}/${REPO}/releases/latest`
     void shell.openExternal(url)
   })
+  // Asked for when the dialog opens, since a release's notes can be written after it's found.
+  ipcMain.handle(UPDATE_IPC.notes, async (_e, version: unknown) => {
+    const res = await net.fetch(RELEASES, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Delegatto' },
+      signal: AbortSignal.timeout(NOTES_TIMEOUT_MS)
+    })
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
+    return notesSince(await res.json(), app.getVersion(), String(version))
+  })
 
   const timers: NodeJS.Timeout[] = []
   if (channel !== 'dev') {
@@ -287,7 +299,7 @@ export function registerUpdater(hub: WindowHub, opts: { autoCheck: () => boolean
     },
     dispose() {
       for (const t of timers) clearTimeout(t)
-      for (const ch of [UPDATE_IPC.getStatus, UPDATE_IPC.check, UPDATE_IPC.install, UPDATE_IPC.download, UPDATE_IPC.updateAndRestart, UPDATE_IPC.setHold, UPDATE_IPC.work, UPDATE_IPC.restartWhenFinished, UPDATE_IPC.cancelRestart, UPDATE_IPC.openDownload, UPDATE_IPC.setOpenChat, UPDATE_IPC.takeResumedChat]) ipcMain.removeHandler(ch)
+      for (const ch of [UPDATE_IPC.getStatus, UPDATE_IPC.check, UPDATE_IPC.install, UPDATE_IPC.download, UPDATE_IPC.updateAndRestart, UPDATE_IPC.setHold, UPDATE_IPC.work, UPDATE_IPC.restartWhenFinished, UPDATE_IPC.cancelRestart, UPDATE_IPC.notes, UPDATE_IPC.openDownload, UPDATE_IPC.setOpenChat, UPDATE_IPC.takeResumedChat]) ipcMain.removeHandler(ch)
     }
   }
 }

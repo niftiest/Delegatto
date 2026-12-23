@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
+import { UpdateDialog } from './UpdateDialog'
 import { describeRestartWait, nothingToInterrupt, type RestartWork, type UpdateStatus } from '../../shared/update-types'
 
 /** Plain-language line for an update status. */
@@ -127,27 +128,34 @@ export function UpdatesPanel({ autoInstall }: { autoInstall: boolean }) {
   )
 }
 
-/** The corner icon: there's a new version, and a click updates. */
+/** The corner icon: there's a new version, and a click says what changed and offers to update. */
 export function UpdateIcon() {
   const status = useUpdateStatus()
   const restart = useRestartRequest()
+  /** The version the dialog is about, kept while a background check briefly forgets it. */
+  const [offer, setOffer] = useState<{ version: string; reason?: string } | null>(null)
+  const closeOffer = useCallback(() => setOffer(null), [])
   if (status === null) return null
   // Waiting to restart has its own bar, with a way to change your mind.
   if (status.restartWaiting !== null || status.restartAfterDownload) return null
   const downloading = status.state === 'downloading'
   const canAct = status.state === 'ready' || status.state === 'available'
-  if (!downloading && !canAct) return null
+  const dialog = offer !== null && !downloading && (
+    <UpdateDialog version={offer.version} currentVersion={status.currentVersion} {...(offer.reason !== undefined ? { reason: offer.reason } : {})}
+      ready={canAct} onUpdate={restart.request} onClose={closeOffer} />
+  )
   return (
     <>
-      <button type="button" className={`update-icon${downloading ? ' update-icon-busy' : ''}`} disabled={downloading}
-        title={downloading ? `A new version is downloading (${status.percent}%)` : status.state === 'ready' ? 'A new version is ready, click to restart into it' : 'A new version is available, click to update and restart'}
-        aria-label={downloading ? 'A new version is downloading' : status.state === 'ready' ? 'A new version is ready, click to restart into it' : 'A new version is available, click to update and restart'}
+      {(downloading || canAct) && <button type="button" className={`update-icon${downloading ? ' update-icon-busy' : ''}`} disabled={downloading}
+        title={downloading ? `A new version is downloading (${status.percent}%)` : status.state === 'ready' ? 'A new version is ready, click to see what changed' : 'A new version is available, click to see what changed'}
+        aria-label={downloading ? 'A new version is downloading' : status.state === 'ready' ? 'A new version is ready, click to see what changed' : 'A new version is available, click to see what changed'}
         onClick={() => {
-          if (status.state === 'ready' || (status.state === 'available' && status.reason === undefined)) restart.request()
-          else void api.openUpdateDownload()
+          if (status.state === 'ready') setOffer({ version: status.version })
+          else if (status.state === 'available') setOffer({ version: status.version, ...(status.reason !== undefined ? { reason: status.reason } : {}) })
         }}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M3 13.5h10" /></svg>
-      </button>
+      </button>}
+      {dialog}
       {restart.dialog}
     </>
   )
