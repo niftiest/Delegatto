@@ -29,6 +29,9 @@ const JUMP_HOLD_MS = 1200
 
 /** How long after clicking a card's header a change of height is put down to that card. */
 const CARD_OPEN_MS = 400
+/** How long the chat can go on moving after the reader turns the wheel or presses a key. */
+const INPUT_MS = 500
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Tab'])
 /** How far above the end the reader has to be before the jump button shows. */
 const JUMP_BUTTON_GAP = 200
 
@@ -327,9 +330,37 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     if (el.scrollHeight <= el.clientHeight) onReachTop()
   }, [items, hasMore, loadingOlder, onReachTop])
 
+  // The browser moves the chat up by itself when its end gets shorter: Claude's thinking
+  // or typing going away, or the message box changing size. A reply arriving before that
+  // is reported here makes it look like a reader who scrolled up. So a move up is only
+  // theirs if they did something, or if nothing changed size since the last one.
+  const lastInput = useRef(0)
+  const holdingMouse = useRef(false)
+  const lastSize = useRef('')
+  const noteInput = (): void => { lastInput.current = Date.now() }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => { if (SCROLL_KEYS.has(e.key)) noteInput() }
+    // Letting go of the scrollbar isn't reported, so the next move without a button says so.
+    const onMove = (e: MouseEvent): void => { if (holdingMouse.current && e.buttons === 0) { holdingMouse.current = false; noteInput() } }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousemove', onMove, true)
+    window.addEventListener('mouseup', onMove, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousemove', onMove, true)
+      window.removeEventListener('mouseup', onMove, true)
+    }
+  }, [])
+
   function handleScroll() {
     const el = parentRef.current
     if (el === null) return
+    const size = `${el.scrollHeight}|${el.clientHeight}`
+    const byReader = holdingMouse.current || Date.now() - lastInput.current < INPUT_MS || size === lastSize.current
+    lastSize.current = size
+    if (following.current && !byReader && el.scrollTop < lastScrollTop.current && gapBelow(el) > 1 && !holdingJump()) {
+      el.scrollTop = el.scrollHeight
+    }
     following.current = followAfterScroll(following.current, el.scrollTop, lastScrollTop.current, gapBelow(el), BOTTOM_MARGIN)
     lastScrollTop.current = el.scrollTop
     recordAnchor()
@@ -558,7 +589,9 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
   return (
     <PinnedMessages.Provider value={pinnedUuids}>
     <ShelvesContext.Provider value={shelves}>
-    <div className="stream" ref={parentRef} onScroll={handleScroll} onWheel={releaseJump} onMouseDown={releaseJump} onKeyDown={releaseJump}
+    <div className="stream" ref={parentRef} onScroll={handleScroll} onKeyDown={releaseJump}
+      onWheel={e => { releaseJump(); if (!e.ctrlKey) noteInput() }} onTouchMove={noteInput}
+      onMouseDown={() => { releaseJump(); holdingMouse.current = true }}
       onClickCapture={e => { if ((e.target as Element).closest('summary') !== null) openedCardAt.current = Date.now() }}>
       <div className="stream-content" ref={contentRef}>
       {savedTextOnly && <div className="saved-text-note">This chat's transcript no longer exists. This is the text Delegatto saved of it, without tool calls or their output.</div>}
