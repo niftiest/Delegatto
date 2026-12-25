@@ -92,11 +92,19 @@ export type IndexDebouncer = {
 export function createIndexDebouncer(
   sync: (sessionPk: number) => Promise<IndexFileResult | null>,
   onIndexed: (sessionPk: number) => void,
-  debounceMs = 150
+  { debounceMs = 150, minGapMs = 0 }: {
+    debounceMs?: number
+    /** At least this long between two scheduled syncs of one session: a busy turn writes
+     *  several rows a second, and each sync has every window reload what it shows. */
+    minGapMs?: number
+  } = {}
 ): IndexDebouncer {
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
 
+  const lastRun = new Map<number, number>()
+
   function run(sessionPk: number): void {
+    lastRun.set(sessionPk, Date.now())
     void sync(sessionPk).then(result => {
       if (result !== null) onIndexed(sessionPk)
     })
@@ -109,7 +117,7 @@ export function createIndexDebouncer(
       timers.set(sessionPk, setTimeout(() => {
         timers.delete(sessionPk)
         run(sessionPk)
-      }, debounceMs))
+      }, Math.max(debounceMs, (lastRun.get(sessionPk) ?? -Infinity) + minGapMs - Date.now())))
     },
     now(sessionPk: number): void {
       const existing = timers.get(sessionPk)

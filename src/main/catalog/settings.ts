@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: DEFAULT_THEME, themeScope: 'chat', activeTheme: null, themeColors: {}, autoCheckUpdates: true, autoInstallUpdates: true, updateOnStart: true, chromeIntegration: 'auto', density: 'comfortable', navDensity: 'comfortable', chatFontScale: FONT_SCALE_DEFAULT, sidebarFontScale: FONT_SCALE_DEFAULT, appFont: '', thinkingExpanded: false, toolCardsExpanded: false,
   toolDisplay: 'grouped', thinkingDisplay: 'show', promptSuggestions: 'off', showBlade: true, showContextRail: true,
   openRouterKey: '', avatarModel: 'openai/gpt-image-1', claudeIcon: { kind: 'initials' },
-  claudeBin: 'claude', idleReapMin: 10, extraFlags: [],
+  claudeBin: 'claude', idleReapMin: 2, extraFlags: [],
   confirmBeforeBypass: false,
   alwaysSendNow: false,
   extraDirInstructions: false,

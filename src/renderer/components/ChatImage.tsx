@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { imageSourceUrl, type ComposerImage } from '../lib'
+import { imageSourceSize, imageSourceUrl, type ComposerImage } from '../lib'
 
 /** Open or closed, closing on Esc. It takes the key before anything else can, or the same
  *  press would also stop Claude or take back a message. */
@@ -46,13 +46,16 @@ export function ComposerThumbnail({ image, onRemove }: { image: ComposerImage; o
  *  stores images in the transcript, so old chats show theirs too. */
 export function ChatImage({ source }: { source: unknown }) {
   const [open, setOpen] = useImageViewer()
+  const [gone, setGone] = useState(false)
   const url = imageSourceUrl(source)
+  const size = imageSourceSize(source)
 
-  if (url === null) return <div className="chat-image-missing">🖼 Image not available</div>
+  if (url === null || gone) return <div className="chat-image-missing">🖼 Image not available</div>
   return (
     <>
       <button type="button" className="chat-image" title="View full size" aria-label="View image full size" onClick={() => setOpen(true)}>
-        <img src={url} alt="" />
+        <img src={url} alt="" onError={() => setGone(true)}
+          {...(size !== null ? { className: 'sized', style: { '--iw': size.width, '--ir': size.width / size.height } as CSSProperties } : {})} />
       </button>
       {open && createPortal(
         <div className="image-viewer" role="dialog" aria-modal="true" aria-label="Image" onClick={() => setOpen(false)}>

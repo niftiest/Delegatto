@@ -64,7 +64,7 @@ describe('settings store', () => {
     // @ts-expect-error deliberately wrong types at the boundary
     const next = updateSettings(db, { theme: 'neon', idleReapMin: -5, extraFlags: [1, 2] })
     expect(next.theme).toBe('paper')        // 'neon' rejected
-    expect(next.idleReapMin).toBe(10)          // negative rejected
+    expect(next.idleReapMin).toBe(2)          // negative rejected
     expect(next.extraFlags).toEqual([])        // non-string array rejected
   })
 
@@ -99,7 +99,7 @@ describe('settings store', () => {
     db.prepare("INSERT INTO settings_kv (key, value) VALUES ('idleReapMin', '\"nope\"')").run()
     const s = getSettings(db)
     expect(s.theme).toBe('paper')
-    expect(s.idleReapMin).toBe(10)
+    expect(s.idleReapMin).toBe(2)
   })
 
   it('ignores the old limit on concurrent chats if an earlier version saved one', () => {

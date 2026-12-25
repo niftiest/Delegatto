@@ -711,6 +711,8 @@ body { margin:0; background:var(--bg); color:var(--tx);
 [data-theme="terminal"] .turn-user-images:has(+ .bubble-me) { align-self:flex-start; justify-content:flex-start; margin:0 0 0 2ch; }
 .turn-user-images .chat-image img { width:100%; height:100%; max-width:none; max-height:none; object-fit:cover; }
 .chat-image img { display:block; max-width:240px; max-height:180px; object-fit:contain; }
+/* Its size is known before it loads (--iw wide, --ir its width over its height), so nothing moves when it does. */
+img.sized { width:min(var(--iw) * 1px, 240px, 180px * var(--ir)); aspect-ratio:var(--ir); }
 .chat-image:hover { border-color:var(--accent); }
 .chat-image-missing { margin-top:4px; font-size:12px; color:var(--mu); }
 .image-viewer { position:fixed; inset:0; z-index:1000; display:flex; align-items:center; justify-content:center;
@@ -2002,7 +2004,8 @@ html[data-custom-font] body *:not(pre):not(pre *):not(code) { font-family:var(--
 [data-theme="terminal"] .claude-msg .turn-tool-images { align-self:flex-start; }
 [data-theme="terminal"] .turn-tool-images { justify-content:flex-start; margin:0 0 0 2ch; }
 .tool-card-images { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; padding:0 10px 8px; }
-.tool-card-images .chat-image img { max-height:120px; max-width:200px; width:auto; height:auto; }
+.tool-card-images .chat-image img { max-height:120px; max-width:200px; }
+.tool-card-images .chat-image img.sized { width:min(var(--iw) * 1px, 200px, 120px * var(--ir)); }
 
 /* Remote Control in Project options. */
 .project-remote-note { font-size:11.5px; color:var(--mu); padding:0 2px 6px; }

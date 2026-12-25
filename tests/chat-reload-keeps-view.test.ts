@@ -40,6 +40,26 @@ describe('reloading a chat while Claude works', () => {
     expect(merged.keptAbove).toBe(0)
   })
 
+  it('changes nothing when the page says what is already showing', () => {
+    const current = ['a1', 'a2', 'a3'].map(id => text(id))
+    expect(mergeReloadedPage(current, ['a2', 'a3'].map(id => text(id))).items).toBe(current)
+    const merged = mergeReloadedPage(current, [text('a2'), text('a3', 'assistant', 'new')]).items
+    expect(merged[1]).toBe(current[1])
+    expect((merged[2] as { text: string }).text).toBe('new')
+  })
+
+  it('keeps messages that came in while the page was being read, and only those', () => {
+    const current = ['a1', 'a2', 'gone', 'live'].map(id => text(id))
+    const merged = mergeReloadedPage(current, ['a1', 'a2'].map(id => text(id)), new Set(['live']))
+    expect(merged.items.map(i => i.uuid)).toEqual(['a1', 'a2', 'live'])
+  })
+
+  it('keeps an answer that came in while the page was being read', () => {
+    const tool = (result: unknown): RenderItem => ({ kind: 'tool', uuid: 't', toolUseId: 'u', name: 'Bash', input: {}, result, subagentToolUseId: null }) as RenderItem
+    const done = tool({ text: 'ok', isError: false })
+    expect(mergeReloadedPage([done], [tool(null)], new Set(['u'])).items[0]).toBe(done)
+  })
+
   it('accepts an empty page as it is', () => {
     expect(mergeReloadedPage([text('a')], [])).toEqual({ items: [], keptAbove: 0 })
   })

@@ -99,14 +99,31 @@ export function stableItemKeys(items: RenderItem[]): string[] {
 /** Fits a freshly loaded newest page into what's on screen. The page takes over from its
  *  first message on, and everything above stays. Dropping it would change which message
  *  starts the first turn, and a turn is keyed by that message, so a turn longer than a
- *  page would be rebuilt on every reload. `keptAbove` is 0 when the page starts the view
+ *  page would be rebuilt on every reload. `arrived`: what came in live moments ago (arrivedIds). `keptAbove` is 0 when the page starts the view
  *  or shares nothing with it, and the page's own paging position then applies. */
-export function mergeReloadedPage(current: RenderItem[], page: RenderItem[]): { items: RenderItem[]; keptAbove: number } {
+export function mergeReloadedPage(current: RenderItem[], page: RenderItem[], arrived: { has(uuid: string): boolean } = new Set<string>()): { items: RenderItem[]; keptAbove: number } {
   const first = page[0]
   if (first === undefined) return { items: page, keptAbove: 0 }
   const at = current.findIndex(item => item.uuid === first.uuid)
-  if (at <= 0) return { items: page, keptAbove: 0 }
-  return { items: [...current.slice(0, at), ...page], keptAbove: at }
+  if (at === -1) return { items: page, keptAbove: 0 }
+  // Most of a page is what's already showing. Those items stay the very same objects, so
+  // nothing about them is drawn again.
+  const keys = keysOf(current)
+  const shown = new Map(current.map((item, i) => [keys[i]!, item]))
+  const pageKeys = keysOf(page)
+  const fresh = page.map((item, i) => {
+    const old = shown.get(pageKeys[i]!)
+    if (old === undefined) return item
+    // The answer came in while the page was being read.
+    if (item.kind === 'tool' && item.result === null && old.kind === 'tool' && old.result !== null && arrived.has(old.toolUseId)) return old
+    return JSON.stringify(old) === JSON.stringify(item) ? old : item
+  })
+  // Messages that came in after the page was read are newer than it, not gone.
+  const end = current.map(item => item.uuid).lastIndexOf(page[page.length - 1]!.uuid)
+  const inPage = new Set(pageKeys)
+  const newer = end === -1 ? [] : current.slice(end + 1).filter((item, i) => arrived.has(item.uuid) && !inPage.has(keys[end + 1 + i]!))
+  const items = [...current.slice(0, at), ...fresh, ...newer]
+  return { items: items.length === current.length && items.every((item, i) => item === current[i]) ? current : items, keptAbove: at }
 }
 
 /** The chat once a message stopped before any reply has been taken back: nothing can
@@ -1128,6 +1145,12 @@ export function renderItemsFromStreamedRows(rows: StreamedRow[]): RenderItem[] {
   return buildRenderItems(all.filter(isDisplayRow).filter(row => !rewound.has(row.uuid)))
 }
 
+/** What these live rows bring, for mergeReloadedPage: messages by uuid, answers by their call's id. */
+export function arrivedIds(rows: StreamedRow[]): string[] {
+  const shown = rows.map(r => r.row).filter(isDisplayRow)
+  return [...shown.map(row => row.uuid), ...collectToolResults(shown).keys()]
+}
+
 /** Fills in results that arrived after their tool call was already showing.
  *  Returns the same array when there's nothing to change. */
 export function applyStreamedToolResults(items: RenderItem[], rows: StreamedRow[]): RenderItem[] {
@@ -1979,11 +2002,18 @@ export function mcpStatusLabel(status: string): string {
   }
 }
 
-/** A displayable URL for a stored image block, or null. Only base64 bitmaps: an SVG
- *  can carry script, and a remote URL would make opening a chat fetch from it. */
+/** A stored picture's size, when it's known before loading it. */
+export function imageSourceSize(source: unknown): { width: number; height: number } | null {
+  const s = source as { width?: unknown; height?: unknown } | null | undefined
+  return typeof s?.width === 'number' && typeof s.height === 'number' && s.width > 0 && s.height > 0 ? { width: s.width, height: s.height } : null
+}
+
+/** A displayable URL for a stored image block, or null: the address main reads it from the
+ *  transcript at, or the picture itself. Only base64 bitmaps: an SVG can carry script, and a remote URL would make opening a chat fetch from it. */
 export function imageSourceUrl(source: unknown): string | null {
   if (typeof source !== 'object' || source === null) return null
-  const s = source as { type?: unknown; media_type?: unknown; data?: unknown }
+  const s = source as { type?: unknown; media_type?: unknown; data?: unknown; url?: unknown }
+  if (s.type === 'stored') return typeof s.url === 'string' && s.url.startsWith('chat-image://') ? s.url : null
   if (s.type !== 'base64' || typeof s.data !== 'string' || s.data.length === 0) return null
   if (typeof s.media_type !== 'string' || !/^image\/(png|jpeg|gif|webp)$/.test(s.media_type)) return null
   return `data:${s.media_type};base64,${s.data}`

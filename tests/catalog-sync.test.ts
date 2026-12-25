@@ -126,7 +126,7 @@ describe('createIndexDebouncer', () => {
     try {
       const sync = vi.fn(async (pk: number) => ({ sessionPk: pk, added: 1, skipped: false }))
       const indexed: number[] = []
-      const deb = createIndexDebouncer(sync, pk => indexed.push(pk), 100)
+      const deb = createIndexDebouncer(sync, pk => indexed.push(pk), { debounceMs: 100 })
 
       deb.schedule(7)
       await vi.advanceTimersByTimeAsync(30)
@@ -150,7 +150,7 @@ describe('createIndexDebouncer', () => {
     try {
       const sync = vi.fn(async (pk: number) => ({ sessionPk: pk, added: 1, skipped: false }))
       const indexed: number[] = []
-      const deb = createIndexDebouncer(sync, pk => indexed.push(pk), 50)
+      const deb = createIndexDebouncer(sync, pk => indexed.push(pk), { debounceMs: 50 })
 
       deb.schedule(1)
       deb.schedule(2)
@@ -165,7 +165,7 @@ describe('createIndexDebouncer', () => {
     vi.useFakeTimers()
     try {
       const sync = vi.fn(async (pk: number) => ({ sessionPk: pk, added: 1, skipped: false }))
-      const deb = createIndexDebouncer(sync, () => {}, 50)
+      const deb = createIndexDebouncer(sync, () => {}, { debounceMs: 50 })
       deb.schedule(1)
       deb.dispose()
       await vi.advanceTimersByTimeAsync(1_000)
@@ -181,7 +181,7 @@ describe('createIndexDebouncer', () => {
   it('now() runs immediately and cancels a pending debounced call, so a result event is never stuck waiting out the window', async () => {
     const sync = vi.fn(async (pk: number) => ({ sessionPk: pk, added: 1, skipped: false }))
     const indexed: number[] = []
-    const deb = createIndexDebouncer(sync, pk => indexed.push(pk), 500)
+    const deb = createIndexDebouncer(sync, pk => indexed.push(pk), { debounceMs: 500 })
 
     try {
       deb.schedule(3) // a mid-stream onRows batch, debounced for 500ms
@@ -199,11 +199,28 @@ describe('createIndexDebouncer', () => {
   it('does not call onIndexed when sync resolves null (session unresolvable)', async () => {
     const sync = vi.fn(async () => null)
     const indexed: number[] = []
-    const deb = createIndexDebouncer(sync, pk => indexed.push(pk), 10)
+    const deb = createIndexDebouncer(sync, pk => indexed.push(pk), { debounceMs: 10 })
 
     deb.now(9)
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(sync).toHaveBeenCalledTimes(1)
     expect(indexed).toEqual([])
+  })
+
+  it('keeps scheduled syncs of a busy session apart, and never holds up a finished turn', async () => {
+    vi.useFakeTimers()
+    try {
+      const at: number[] = []
+      const start = Date.now()
+      const sync = vi.fn(async (pk: number) => { at.push(Date.now() - start); return { sessionPk: pk, added: 1, skipped: false } })
+      const deb = createIndexDebouncer(sync, () => {}, { debounceMs: 100, minGapMs: 3000 })
+      for (let t = 0; t < 5000; t += 500) { deb.schedule(1); await vi.advanceTimersByTimeAsync(500) }
+      expect(at).toEqual([100, 3100])
+      deb.now(1)
+      expect(at).toEqual([100, 3100, 5000])
+      deb.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

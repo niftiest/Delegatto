@@ -74,6 +74,7 @@ import { addAllowRule, defaultManagedFiles } from '../claude-settings/files'
 import { addHook, removeHook } from '../claude-settings/hooks-edit'
 import { hookEdit, runCliEdit } from '../claude-settings/cli-edit'
 import { loadTranscript } from '../ipc'
+import { withImageRefs } from '../jsonl/image-refs'
 import { exportFileName, exportText } from '../export-chat'
 import { AuditService } from '../audits'
 import { UserEnv } from '../user-env'
@@ -221,7 +222,10 @@ export type EngineIpcHandle = {
 
 /** How often to look for idle processes. A process closes within this long of the
  *  idle limit, which is close enough. */
-const REAP_INTERVAL_MS = 60 * 1000
+const REAP_INTERVAL_MS = 15 * 1000
+/** While Claude works, how often the chat's saved copy and the lists catch up. Its messages
+ *  show the moment they're written either way. */
+const INDEX_GAP_MS = 3000
 const SIDE_QUESTION_MS = 120_000
 /** How long the Remote Control sessions last listed are taken to be right, when they can't be listed. */
 const REMOTE_UNKNOWN_MS = 10 * 60_000
@@ -1340,7 +1344,8 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   // to wait out the debounce once the turn has actually settled).
   const indexDebouncer = createIndexDebouncer(
     (sessionPk) => syncSessionToCatalog(db, sessionPk),
-    (sessionPk) => { hub.send(ENGINE_IPC.indexed, sessionPk) }
+    (sessionPk) => { hub.send(ENGINE_IPC.indexed, sessionPk) },
+    { minGapMs: INDEX_GAP_MS }
   )
 
   // External-change sweep: picks up transcripts written outside Delegatto (a
@@ -1379,7 +1384,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
     try { hooks.onEvent?.(sessionPk, e) } catch (err) { console.error('[engine] event hook failed', err) }
   })
   coordinator.onRows((sessionPk, rows) => {
-    hub.send(ENGINE_IPC.rows, sessionPk, rows)
+    hub.send(ENGINE_IPC.rows, sessionPk, rows.map(r => ({ ...r, row: withImageRefs(r.row, sessionPk, r.byteOffset) })))
     indexDebouncer.schedule(sessionPk)
   })
   coordinator.onPermission((sessionPk, req) => {

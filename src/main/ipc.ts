@@ -40,6 +40,7 @@ import { streamRange } from './jsonl/stream'
 import { isDisplayRow, type LocalCommandRow } from './jsonl/parse'
 import { rewoundUuids } from './jsonl/rewound'
 import { buildRenderItems } from './jsonl/render'
+import { withImageRefs } from './jsonl/image-refs'
 import type { MessageRow } from './jsonl/rows'
 import type { TranscriptPage, ChannelRow, IndexProgress, RenderItem } from '../shared/types'
 import type { ChannelIcon } from '../shared/shell-types'
@@ -107,7 +108,9 @@ function savedTextPage(db: Catalog, sessionPk: number, window: string[], oldestS
 export async function loadTranscript(
   db: Catalog,
   sessionPk: number,
-  opts: { before?: number; limit?: number; fromSeq?: number } = {}
+  opts: { before?: number; limit?: number; fromSeq?: number } = {},
+  /** For a window, which loads each picture as it's shown. Otherwise they're all in the page. */
+  pictures: 'included' | 'addresses' = 'included'
 ): Promise<TranscriptPage> {
   const empty: TranscriptPage = { items: [], oldestSeq: null, hasMore: false }
 
@@ -182,7 +185,9 @@ export async function loadTranscript(
     const { rows } = await streamRange(session.file_path, start.o, toOffset)
     messages = []
     const rewound = rewoundUuids(rows.map(r => r.row))
-    for (const { row } of rows) if (isDisplayRow(row) && !rewound.has(row.uuid)) messages.push(row)
+    for (const { row, byteOffset } of rows) {
+      if (isDisplayRow(row) && !rewound.has(row.uuid)) messages.push(pictures === 'addresses' ? withImageRefs(row, sessionPk, byteOffset) : row)
+    }
   } catch (err) {
     // The catalog knew about messages (nodes were found above) but the JSONL is
     // gone -- almost always Claude Code's cleanupPeriodDays pruning an old chat.
@@ -262,7 +267,7 @@ export function registerIpc(db: Catalog, hub: WindowHub, hooks: IpcHooks = {}): 
   ipcMain.handle(IPC.listProjects, () => listProjects(db))
   ipcMain.handle(IPC.listSessions, (_e, projectId: number) => chatsToShow(db, projectId))
   ipcMain.handle(IPC.loadTranscript, (_e, sessionPk: number, opts?: { before?: number; limit?: number; fromSeq?: number }) =>
-    loadTranscript(db, sessionPk, opts))
+    loadTranscript(db, sessionPk, opts, 'addresses'))
   ipcMain.handle(IPC.syncSessionIfStale, (_e, sessionPk: number) => syncSessionIfStale(db, sessionPk))
   ipcMain.handle(IPC.listSubagents, (_e, toolUseId: string) => listSubagents(db, toolUseId))
   ipcMain.handle(IPC.search, (_e, query: string) => withoutMovedChats(db, search(db, query)))

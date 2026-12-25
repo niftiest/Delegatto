@@ -13,6 +13,7 @@ import { registerSyncIpc, type SyncIpcHandle } from './sync-ipc'
 import { installFileLog } from './file-log'
 import { registerUpdater } from './updater'
 import { registerTextMenu } from './text-menu'
+import { declareChatImages, serveChatImages } from './chat-images'
 import { guardClaudeWeb } from './claude-web'
 import { saveResume, takeResume, usableBounds } from './update-resume'
 import { getSettings, setLocalThemeCheck, updateSettings } from './catalog/settings'
@@ -249,6 +250,7 @@ function createWindow(): void {
   win.webContents.on('did-fail-load', reveal)
   win.webContents.on('render-process-gone', reveal)
 
+  serveChatImages(db)
   registerIpc(db, hub, {
     onIndexProgress: p => { if (!startupUpdating) splash?.showIndexProgress(p) },
     onSettingsChanged: s => {
@@ -389,6 +391,7 @@ function createWindow(): void {
 // -- Delegatto is a chrome-less shell; none of those items apply. This also
 // removes the menu bar from the window on Windows/Linux.
 Menu.setApplicationMenu(null)
+declareChatImages()
 // Windows groups notifications (and the taskbar entry) by this id; it matches
 // the installer's shortcut, so toasts show as "Delegatto".
 if (process.platform === 'win32') app.setAppUserModelId('com.niftiestpixel.delegatto')

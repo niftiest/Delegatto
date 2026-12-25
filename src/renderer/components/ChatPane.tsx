@@ -65,7 +65,7 @@ import { NO_AGENT_RUNS, type AppData, type PermissionDecision } from '../app-dat
 import { readStoredBool, type ProjectRail } from '../project-rail'
 import { paneBus } from '../pane-bus'
 import {
-  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf, deniedNotice, lastTurnEdits,
+  resolveChannelName, isStaleResponse, buildOutgoingText, terminalOnlyCommand, isClearCommand, reduceLivePreview, appendRowsToItems, arrivedIds, retryLabel, nextPermissionMode, permissionModeLabel, isRewindCommand, spawnErrorNotice, sideQuestionOf, renameCommandOf, addDirCommandOf, mcpCommandOf, type McpCommand, appCommandOf, type AppCommand, nthLatestReply, isForkCommand, stagedSettingsEdits, uncheckedNotice, forkCommandOf, clearCommandName, latestPlan, taskListOf, deniedNotice, lastTurnEdits,
   renderItemsFromStreamedRows, applyStreamedToolResults, pendingTools, shouldApplyReload, clearsRunning, hasAssistantRenderItem, suppressSealedPreview, previewSaved, mergeReloadedPage, dropCancelledMessage,
   type ComposerImage, type PastedTextChip, type LivePreview
 } from '../lib'
@@ -177,6 +177,9 @@ type ChatPaneProps = {
   onMountOpened?(error?: unknown): void
   app: AppActions
 }
+
+/** Longer than the catalog runs behind a chat that's working. */
+const JUST_ARRIVED_MS = 10_000
 
 /** One open chat: its header, transcript, live turn, composer and rail. The main window shows
  *  one; it stays mounted while the user moves between chats, and opening a chat resets what
@@ -361,6 +364,8 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
   // this: it only guards a reload against a session SWITCH, not a new turn
   // starting on the session that stayed open the whole time.
   const reloadGenRef = useRef(0)
+  // When each of the latest live messages came in: a reload's page can be a moment older.
+  const arrivedRef = useRef(new Map<string, number>())
   // The chat the pane's state belongs to, set the moment openSession starts. A `session`
   // prop that differs is a chat the pane hasn't opened yet (see ChatPaneHandle).
   const loadedForRef = useRef<number | null>(null)
@@ -688,6 +693,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
     const off = api.onRows((sessionPk, rows) => {
       if (sessionPk !== sid) return
       const newItems = renderItemsFromStreamedRows(rows)
+      for (const id of arrivedIds(rows)) arrivedRef.current.set(id, Date.now())
       // A row carrying only a tool's result adds no item but completes an earlier one.
       setItems(prev => appendRowsToItems(applyStreamedToolResults(prev, rows), newItems))
       if (newItems.length === 0) return
@@ -772,8 +778,11 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
           api.appLog(`indexed ${sid}: reloaded, ${page.items.length} items, ${itemsRef.current.length} before`)
           // Only what the page covers changes. Earlier messages keep their place on
           // screen and their paging position, and text still being typed keeps going.
-          const merged = mergeReloadedPage(itemsRef.current, page.items)
-          setItems(merged.items)
+          const recent = Date.now() - JUST_ARRIVED_MS
+          for (const [id, when] of arrivedRef.current) if (when < recent) arrivedRef.current.delete(id)
+          const merged = mergeReloadedPage(itemsRef.current, page.items, arrivedRef.current)
+          const mergedFrom = itemsRef.current
+          setItems(prev => prev === mergedFrom ? merged.items : mergeReloadedPage(prev, page.items, arrivedRef.current).items)
           if (merged.keptAbove === 0) { setOldestSeq(page.oldestSeq); setHasMore(page.hasMore) }
           // The catalog can run seconds behind the file: a page without the newest reply
           // leaves its bubble up.
