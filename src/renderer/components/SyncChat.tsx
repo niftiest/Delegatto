@@ -79,14 +79,13 @@ export function SyncChatBanner({ info, cwd = null, onOpenSettings, onCreateRepo,
   const get = onGetRepo === undefined ? undefined : info.repoToGet
   const [showFiles, setShowFiles] = useState(false)
   const lines: Array<{ key: string; text: string; warn?: boolean; action?: boolean }> = []
-  if (info.elsewhere !== null && info.paused === undefined) {
+  // Only while it's in use there: when this chat was last open somewhere else needs nothing done.
+  if (info.elsewhere?.active === true && info.paused === undefined) {
     const who = info.elsewhere.device === info.elsewhere.hostname ? info.elsewhere.device : `${info.elsewhere.device} (${info.elsewhere.hostname})`
     lines.push({
       key: 'elsewhere',
-      text: info.elsewhere.active
-        ? `Open on ${who}, last seen ${ago(info.elsewhere.lastSeenAt)}. Sending from both at once will split this chat.`
-        : `Last seen on ${who} ${ago(info.elsewhere.lastSeenAt)}.`,
-      warn: info.elsewhere.active
+      text: `Open on ${who}, last seen ${ago(info.elsewhere.lastSeenAt)}. Sending from both at once will split this chat.`,
+      warn: true
     })
   }
   if (info.conflict !== null) {
