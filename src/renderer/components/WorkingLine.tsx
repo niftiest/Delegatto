@@ -64,7 +64,7 @@ export function BackgroundTasksLine({ tasks, running, onStop, onShowOutput, rows
         const isScheduled = task.type === 'scheduled'
         return (
           <div className={`background-task${isScheduled ? ' scheduled-task' : ''}`} key={task.id}>
-            <span className="background-task-text" title={title}>{title} <span className="working-details">({details.join(' · ')})</span></span>
+            <span className="background-task-text" title={`${title} (${details.join(' · ')})`}>{title} <span className="working-details">({details.join(' · ')})</span></span>
             {onShowOutput !== undefined && taskHasOutput(task.type) && <button type="button" className="background-task-output" onClick={() => onShowOutput(task.id, title)}>Output</button>}
             {!isScheduled && <button type="button" className="queue-btn queue-remove background-task-stop" title="Stop this task" aria-label={`Stop ${title}`} onClick={() => onStop(task.id)}>✕</button>}
           </div>
@@ -84,7 +84,8 @@ export function AgentActivity({ runs, tasks, running, onView, onStop, onShowOutp
   runs: AgentRun[]
   tasks: BackgroundTask[]
   running: boolean
-  onView: (toolUseId: string) => void
+  /** Given the agent's id, or the call that started it when that isn't known. */
+  onView: (id: string) => void
   onStop: (taskId: string) => void
   onShowOutput?: (taskId: string, title: string) => void
 }) {
@@ -122,7 +123,7 @@ export function SubagentsLive({ runs, onView }: { runs: AgentRun[]; onView: (too
           <div className="subagent-live-head">
             <span className="working-star" aria-hidden="true">⤷</span>
             <span className="subagent-live-title" title={run.description}>Subagent{run.description.length > 0 ? `: ${run.description}` : ''}</span>
-            <button type="button" className="background-task-output" onClick={() => onView(run.toolUseId)}>View</button>
+            <button type="button" className="background-task-output" onClick={() => onView(run.taskId ?? run.toolUseId)}>View</button>
           </div>
           {run.steps.map((step, i) => <div className="subagent-live-step" key={`${i}:${step}`} title={step}>{step}</div>)}
         </div>

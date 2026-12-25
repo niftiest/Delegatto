@@ -133,12 +133,14 @@ export function sumTotalCostUsd(db: Catalog): number {
   return total
 }
 
-export function listSubagents(db: Catalog, toolUseId: string): SessionSummary[] {
+/** By the call that started it, or by its own id: an agent woken by a message is still
+ *  filed under its first call. */
+export function listSubagents(db: Catalog, id: string): SessionSummary[] {
   return db.prepare(`
     SELECT ${SESSION_COLUMNS} FROM sessions
-    WHERE kind = 'subagent' AND tool_use_id = ?
+    WHERE kind = 'subagent' AND (tool_use_id = ? OR agent_id = 'agent-' || ?)
     ORDER BY id
-  `).all(toolUseId) as SessionSummary[]
+  `).all(id, id) as SessionSummary[]
 }
 
 /** Everything the write-path engine coordinator (src/main/engine/

@@ -32,7 +32,7 @@ describe('reading the live frames', () => {
   })
 
   it('reads a subagent starting, working and ending', () => {
-    expect(parseEvent(STARTED)).toEqual({ kind: 'taskStarted', toolUseId: AGENT, description: 'Read a.txt and summarize' })
+    expect(parseEvent(STARTED)).toEqual({ kind: 'taskStarted', toolUseId: AGENT, taskId: 'a1', description: 'Read a.txt and summarize' })
     expect(parseEvent(STEP)).toEqual({ kind: 'subagentStep', parent: AGENT, label: 'Read a.txt' })
     expect(parseEvent(SAID)).toEqual({ kind: 'subagentStep', parent: AGENT, label: 'The file has one line.' })
     expect(parseEvent(ENDED)).toEqual({ kind: 'taskEnded', toolUseId: AGENT })
@@ -83,6 +83,12 @@ describe('following subagents', () => {
   it('drops one when it ends, and ignores a step for one it has not seen', () => {
     expect(run([start('a'), start('b'), { kind: 'taskEnded', toolUseId: 'a' }]).map(r => r.toolUseId)).toEqual(['b'])
     expect(run([step('nobody', 'x')])).toEqual([])
+  })
+
+  it('takes a new name when it gets a new job, keeping its steps', () => {
+    const runs = run([{ kind: 'taskStarted', toolUseId: 'a', taskId: 't', description: 'old' }, step('a', '1'), { kind: 'taskRenamed', taskId: 't', description: 'new' }])
+    expect(runs).toEqual([{ toolUseId: 'a', taskId: 't', description: 'new', steps: ['1'] }])
+    expect(reduceAgentRuns(runs, { kind: 'taskRenamed', taskId: 'other', description: 'x' })).toBe(runs)
   })
 
   it('does not start one twice', () => {

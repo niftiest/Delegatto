@@ -2,7 +2,7 @@ import type { LiveEvent } from './engine-types'
 
 /** What each running subagent is doing, built from Claude Code's live frames. */
 
-export type AgentRun = { toolUseId: string; description: string; steps: string[] }
+export type AgentRun = { toolUseId: string; description: string; steps: string[]; taskId?: string }
 
 const MAX_STEPS = 4
 const MAX_LABEL = 90
@@ -37,7 +37,10 @@ export function reduceAgentRuns(runs: AgentRun[], ev: LiveEvent): AgentRun[] {
   switch (ev.kind) {
     case 'taskStarted':
       if (runs.some(r => r.toolUseId === ev.toolUseId)) return runs
-      return [...runs, { toolUseId: ev.toolUseId, description: ev.description, steps: [] }]
+      return [...runs, { toolUseId: ev.toolUseId, description: ev.description, steps: [], ...(ev.taskId !== undefined ? { taskId: ev.taskId } : {}) }]
+    case 'taskRenamed':
+      if (!runs.some(r => r.taskId === ev.taskId && r.description !== ev.description)) return runs
+      return runs.map(r => r.taskId === ev.taskId ? { ...r, description: ev.description } : r)
     case 'subagentStep': {
       if (!runs.some(r => r.toolUseId === ev.parent)) return runs
       return runs.map(r => r.toolUseId === ev.parent ? { ...r, steps: [...r.steps, ev.label].slice(-MAX_STEPS) } : r)

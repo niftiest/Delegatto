@@ -1,4 +1,5 @@
 import type { SpawnSpec } from './transport'
+import { AgentJobs } from './agent-jobs'
 import { ScheduledJobs } from './scheduled-jobs'
 import type { BackgroundTask, LiveEvent, EngineSnapshot, TurnInfo } from '../../shared/engine-types'
 
@@ -51,8 +52,7 @@ function settingsKey(spec: SpawnSpec): string {
 /** Claude Code's new list, keeping when each task started and how far it has got. */
 /** What the chat shows: Claude Code's background tasks, then the jobs Claude scheduled. */
 function tasksOf(entry: Entry): BackgroundTask[] {
-  const jobs = entry.scheduled.list()
-  return jobs.length === 0 ? entry.backgroundTasks : [...entry.backgroundTasks, ...jobs]
+  return [...entry.backgroundTasks.map(t => entry.agentJobs.label(t)), ...entry.scheduled.list()]
 }
 
 /** Work that dies with the process, so it mustn't be closed for being idle or restarted
@@ -67,7 +67,7 @@ function holdsProcess(entry: Entry): boolean {
 function mergeBackgroundTasks(known: BackgroundTask[], incoming: BackgroundTask[], now: number): BackgroundTask[] {
   return incoming.map(t => {
     const before = known.find(k => k.id === t.id)
-    return before === undefined ? { ...t, startedAt: now } : { ...t, startedAt: before.startedAt, lastTool: before.lastTool, tokens: before.tokens }
+    return before === undefined ? { ...t, startedAt: now } : { ...t, startedAt: before.startedAt, lastTool: before.lastTool, tokens: before.tokens, ...(before.doing !== undefined ? { doing: before.doing } : {}) }
   })
 }
 
@@ -117,6 +117,8 @@ interface Entry {
   /** Jobs Claude scheduled in this process (CronCreate, /loop). They're session-only and die
    *  with it, so they too keep it from being closed for being idle. */
   scheduled: ScheduledJobs
+  /** What each subagent was last asked to do. */
+  agentJobs: AgentJobs
   /** Set the instant this entry is reaped/shut down. Captured by closures
    *  passed to `transport.on`/`onExit` at spawn time, so a transport's own
    *  late-firing callbacks (e.g. a delayed OS-level exit after we've already
@@ -504,7 +506,7 @@ export class SessionPool {
   private spawn(sessionKey: string, spec: SpawnSpec, msg: object | null): void {
     const transport = this.transportFactory(spec)
     const now = this.now()
-    const entry: Entry = { transport, spec, startedAt: now, lastActivity: now, busy: msg !== null, turnStartedAt: now, turnTokens: 0, backgroundTasks: [], scheduled: new ScheduledJobs(this.now), disposed: false }
+    const entry: Entry = { transport, spec, startedAt: now, lastActivity: now, busy: msg !== null, turnStartedAt: now, turnTokens: 0, backgroundTasks: [], scheduled: new ScheduledJobs(this.now), agentJobs: new AgentJobs(), disposed: false }
     this.live.set(sessionKey, entry)
 
     transport.on((e) => {
@@ -532,7 +534,7 @@ export class SessionPool {
         return
       }
       if (e.kind === 'taskProgress') {
-        entry.backgroundTasks = entry.backgroundTasks.map(t => t.id === e.taskId ? { ...t, lastTool: e.lastTool ?? t.lastTool, tokens: e.tokens ?? t.tokens } : t)
+        entry.backgroundTasks = entry.backgroundTasks.map(t => t.id === e.taskId ? { ...t, lastTool: e.lastTool ?? t.lastTool, tokens: e.tokens ?? t.tokens, ...(e.doing !== undefined ? { doing: e.doing } : {}) } : t)
         this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
         return
       }
@@ -544,7 +546,17 @@ export class SessionPool {
         if (changed) this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
         return
       }
-      if (e.kind === 'assistant' && entry.scheduled.onToolUse(e.blocks)) this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
+      if (e.kind === 'assistant') {
+        const renamed = entry.agentJobs.onToolUse(e.blocks)
+        for (const r of renamed) this.emitTo(sessionKey, { kind: 'taskRenamed', ...r })
+        if (entry.scheduled.onToolUse(e.blocks) || renamed.length > 0) this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
+      }
+      if (e.kind === 'taskStarted') {
+        this.emitTo(sessionKey, entry.agentJobs.onStarted(e))
+        // The task list can arrive first, before this says which message woke the agent.
+        this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
+        return
+      }
       this.emitTo(sessionKey, e)
     })
 

@@ -15,7 +15,7 @@ const parsed = (o: object): LiveEvent => parseEvent(JSON.stringify(o))!
 describe('reading background tasks off the stream', () => {
   it('reads the task list and progress', () => {
     expect(parsed(CHANGED)).toEqual({ kind: 'background', tasks: [{ id: 'a1', type: 'local_agent', description: 'Run slow.py', agent: 'general-purpose', startedAt: 0, lastTool: null, tokens: null }] })
-    expect(parsed(PROGRESS)).toEqual({ kind: 'taskProgress', taskId: 'a1', lastTool: 'Bash', tokens: 21890 })
+    expect(parsed(PROGRESS)).toEqual({ kind: 'taskProgress', taskId: 'a1', lastTool: 'Bash', tokens: 21890, doing: 'Running it' })
   })
 
   it("doesn't take a subagent's words or tokens for Claude's own", () => {
@@ -59,6 +59,32 @@ describe('the pool and background work', () => {
     expect(t.events.some(e => e.kind === 'taskProgress')).toBe(false)
     t.emit(EMPTY)
     expect(t.pool.backgroundTasks('k')).toEqual([])
+  })
+
+  it('names an agent by what it was last asked, not by its first job', () => {
+    const t = setup()
+    t.pool.send('k', t.spec, {})
+    const message = (id: string, to: string, summary: string): void => t.emit({ type: 'assistant', uuid: id, message: { content: [{ type: 'tool_use', id, name: 'SendMessage', input: { to, summary, message: 'long text' } }] } })
+    const started = (toolUseId: string): void => t.emit({ type: 'system', subtype: 'task_started', task_id: 'a1', tool_use_id: toolUseId, task_type: 'local_agent', description: 'Run slow.py' })
+    const title = (): string => t.pool.backgroundTasks('k')[0]!.description
+    // Woken by its id, as after a restart.
+    message('m1', 'a1', 'Match the pitch')
+    t.emit(CHANGED)
+    started('m1')
+    expect(title()).toBe('Match the pitch')
+    expect(t.events).toContainEqual({ kind: 'taskStarted', toolUseId: 'm1', taskId: 'a1', description: 'Match the pitch' })
+    // A message while it works.
+    message('m2', 'a1', 'Skip the check')
+    expect(title()).toBe('Skip the check')
+    expect(t.events).toContainEqual({ kind: 'taskRenamed', taskId: 'a1', description: 'Skip the check' })
+    // Woken by a name this process has not seen before: known once it starts.
+    message('m3', 'helper', 'Export it')
+    started('m3')
+    expect(title()).toBe('Export it')
+    message('m4', 'helper', 'Once more')
+    expect(title()).toBe('Once more')
+    message('m5', 'someone-else', 'Not for this one')
+    expect(title()).toBe('Once more')
   })
 
   it("doesn't reap a process with background work, however quiet, then does once it's done", () => {

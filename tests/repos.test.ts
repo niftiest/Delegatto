@@ -92,6 +92,7 @@ describe('repos', () => {
     const { db, p } = seed()
     upsertSession(db, { projectId: p, sessionId: 'sess-1', kind: 'subagent', filePath: '/f/agent-a.jsonl', fileSize: 3, fileMtimeMs: 3, agentId: 'agent-a', toolUseId: 'toolu_01', agentType: 'general-purpose', agentDesc: 'Explore' })
     expect(listSubagents(db, 'toolu_01')).toHaveLength(1)
+    expect(listSubagents(db, 'a')).toHaveLength(1)
     expect(listSubagents(db, 'toolu_missing')).toEqual([])
   })
 

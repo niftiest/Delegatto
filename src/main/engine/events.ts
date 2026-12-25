@@ -54,12 +54,12 @@ function parseSystem(row: Record<string, unknown>): LiveEvent {
   if (row.subtype === 'elicitation_complete' && typeof row.elicitation_id === 'string') return { kind: 'elicitationComplete', elicitationId: row.elicitation_id }
   if (row.subtype === 'scheduled_task_fire') return { kind: 'scheduledFire', content: typeof row.content === 'string' ? row.content : '' }
   if (row.subtype === 'task_started' && row.task_type === 'local_agent' && typeof row.tool_use_id === 'string') {
-    return { kind: 'taskStarted', toolUseId: row.tool_use_id, description: typeof row.description === 'string' ? row.description : '' }
+    return { kind: 'taskStarted', toolUseId: row.tool_use_id, description: typeof row.description === 'string' ? row.description : '', ...(typeof row.task_id === 'string' ? { taskId: row.task_id } : {}) }
   }
   if (row.subtype === 'task_notification' && typeof row.tool_use_id === 'string') return { kind: 'taskEnded', toolUseId: row.tool_use_id }
   if (row.subtype === 'task_progress' && typeof row.task_id === 'string') {
     const tokens = isPlainObject(row.usage) && typeof row.usage.total_tokens === 'number' ? row.usage.total_tokens : null
-    return { kind: 'taskProgress', taskId: row.task_id, lastTool: typeof row.last_tool_name === 'string' ? row.last_tool_name : null, tokens }
+    return { kind: 'taskProgress', taskId: row.task_id, lastTool: typeof row.last_tool_name === 'string' ? row.last_tool_name : null, tokens, ...(typeof row.description === 'string' && row.description.trim().length > 0 ? { doing: row.description.trim() } : {}) }
   }
   if (row.subtype === 'api_retry') {
     return {

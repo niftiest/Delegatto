@@ -1003,6 +1003,7 @@ export function reduceLivePreview(prev: LivePreview | null, event: LiveEvent): L
     case 'writesLost':
     case 'thinkingDelta':
     case 'taskStarted':
+    case 'taskRenamed':
     case 'subagentStep':
     case 'taskEnded':
     case 'other':
@@ -1219,7 +1220,9 @@ export function backgroundTaskLabel(task: BackgroundTask, now: number): { title:
   }
   const kind =task.type === 'local_bash' ? 'Bash' : task.type === 'local_agent' ? (task.agent ?? 'Agent') : task.type.replace(/^local_/, '')
   const details = [elapsedLabel(now - task.startedAt)]
-  if (task.lastTool !== null) details.push(task.lastTool)
+  // The step it's on says more than the tool it's using, which stands in until there is one.
+  const step = task.doing ?? task.lastTool
+  if (step !== null && step !== task.description) details.push(step)
   if (task.tokens !== null && task.tokens > 0) details.push(`${tokenLabel(task.tokens)} context`)
   return { title: task.description.length > 0 ? `${kind}: ${task.description}` : kind, details }
 }

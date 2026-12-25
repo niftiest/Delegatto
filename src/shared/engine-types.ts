@@ -62,11 +62,13 @@ export type LiveEvent =
   /** Everything running in the background now. The pool adds start times and the latest progress. */
   | { kind: 'background'; tasks: BackgroundTask[] }
   /** How one background agent is getting on. The pool folds this into `background`. */
-  | { kind: 'taskProgress'; taskId: string; lastTool: string | null; tokens: number | null }
+  | { kind: 'taskProgress'; taskId: string; lastTool: string | null; tokens: number | null; doing?: string }
   /** Claude's thinking as it comes, when the process was started to send it. */
   | { kind: 'thinkingDelta'; text: string }
   /** A subagent has started; `toolUseId` is the Agent call it belongs to. */
-  | { kind: 'taskStarted'; toolUseId: string; description: string }
+  | { kind: 'taskStarted'; toolUseId: string; description: string; taskId?: string }
+  /** Claude gave a subagent it already has something new to do. */
+  | { kind: 'taskRenamed'; taskId: string; description: string }
   /** One thing a subagent did or said. */
   | { kind: 'subagentStep'; parent: string; label: string }
   /** A subagent has finished, however it finished. */
@@ -184,6 +186,8 @@ export type BackgroundTask = {
   startedAt: number
   lastTool: string | null
   tokens: number | null
+  /** The step it's on, in Claude Code's words. */
+  doing?: string
   /** Housekeeping Claude Code says isn't activity: not counted as work going on. */
   ambient?: boolean
   /** Runs outside this process: shown as running, but the chat needn't stay up for it. */
