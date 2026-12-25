@@ -128,7 +128,7 @@ class Child extends EventEmitter {
 describe('a chat with artifacts on', () => {
   it('answers the hook Claude Code calls before it publishes', async () => {
     const child = new Child()
-    const t = new Transport({ cwd: 'C:\\w', skipPermissions: false }, { claudeBin: 'claude', spawnFn: () => child as unknown as ChildLike, guard: new ArtifactGuard(() => true) })
+    const t = new Transport({ cwd: 'C:\\w', skipPermissions: false }, { claudeBin: 'claude', spawnFn: () => child as unknown as ChildLike, hookSets: [new ArtifactGuard(() => true)] })
     t.start()
     child.stdout.write(JSON.stringify({ type: 'control_request', request_id: 'h1', request: { subtype: 'hook_callback', callback_id: 'delegatto-artifact-pre', input: { tool_name: 'Artifact', tool_input: { action: 'publish' } } } }) + '\n')
     await new Promise(r => setImmediate(r))

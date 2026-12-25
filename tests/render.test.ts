@@ -2,7 +2,7 @@ import { END_REMOTE_TEXT } from '../src/shared/remote-chats'
 import { describe, it, expect } from 'vitest'
 import { buildRenderItems } from '../src/main/jsonl/render'
 import type { MessageRow } from '../src/main/jsonl/rows'
-import { RESUME_NOTE, displayText } from '../src/main/jsonl/synthetic'
+import { CHECKED_LABEL, RESUME_NOTE, checkNote, displayText } from '../src/main/jsonl/synthetic'
 
 const assistant = (uuid: string, content: unknown[]): MessageRow => ({
   type: 'assistant', uuid, parentUuid: null, timestamp: '2026-07-23T10:00:00Z',
@@ -188,5 +188,15 @@ describe("a remote session's end, asked for on another PC", () => {
   })
   it('stays out of chat previews and search', () => {
     expect(displayText({}, END_REMOTE_TEXT)).toBe('')
+  })
+})
+
+describe('the check on a quiet subagent', () => {
+  it('shows as a notice, without what Claude Code put in front of it, and not in previews', () => {
+    const note = checkNote([{ id: 'a1', description: 'Build it', doing: 'Running make', minutes: 12 }])
+    const text = `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n${note}`
+    expect(buildRenderItems([{ ...user('c1', text), isMeta: true } as MessageRow])).toMatchObject([{ kind: 'notice', label: CHECKED_LABEL, text: note }])
+    expect(note).toContain('"Build it" (agent a1): nothing new for 12 minutes, last on: Running make')
+    expect(displayText({ isMeta: true }, text)).toBe('')
   })
 })

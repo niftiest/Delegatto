@@ -1210,6 +1210,9 @@ export function workingDetails(d: {
   return out
 }
 
+/** A subagent showing nothing new for this long says so on its line. */
+const QUIET_NOTICE_MS = 5 * 60_000
+
 /** One line about a background task: what it is, what it's doing, how long it's taken. */
 export function backgroundTaskLabel(task: BackgroundTask, now: number): { title: string; details: string[] } {
   if (task.type === 'scheduled') {
@@ -1224,6 +1227,7 @@ export function backgroundTaskLabel(task: BackgroundTask, now: number): { title:
   const step = task.doing ?? task.lastTool
   if (step !== null && step !== task.description) details.push(step)
   if (task.tokens !== null && task.tokens > 0) details.push(`${tokenLabel(task.tokens)} context`)
+  if (task.type === 'local_agent' && task.activeAt !== undefined && now - task.activeAt >= QUIET_NOTICE_MS) details.push(`nothing new for ${elapsedLabel(now - task.activeAt)}`)
   return { title: task.description.length > 0 ? `${kind}: ${task.description}` : kind, details }
 }
 

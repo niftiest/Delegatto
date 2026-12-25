@@ -188,6 +188,8 @@ export type BackgroundTask = {
   tokens: number | null
   /** The step it's on, in Claude Code's words. */
   doing?: string
+  /** When it last did something new. */
+  activeAt?: number
   /** Housekeeping Claude Code says isn't activity: not counted as work going on. */
   ambient?: boolean
   /** Runs outside this process: shown as running, but the chat needn't stay up for it. */

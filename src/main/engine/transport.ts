@@ -1,8 +1,15 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { ArtifactGuard } from './artifact-guard'
 import { elicitationFrom, parseControlRequest, parseControlResponse, parseEvent } from './events'
 import type { LiveEvent } from '../../shared/engine-types'
+
+/** Something Claude Code calls back at certain moments, such as before a tool runs. */
+export interface HookSet {
+  /** By event, for the `initialize` request. */
+  readonly hooks: Record<string, object[]>
+  /** The answer to a callback, or null when it isn't one of its own. */
+  answer(callbackId: unknown, input: unknown): object | null
+}
 
 /** The code Claude Code gave when it refused a control request, or null. */
 export function controlErrorCode(err: unknown): string | null {
@@ -183,7 +190,7 @@ export class Transport {
   private readonly spec: SpawnSpec
   private readonly claudeBin: string
   private readonly spawnFn: SpawnFn
-  private readonly guard: ArtifactGuard | undefined
+  private readonly hookSets: readonly HookSet[]
   private child: ChildLike | null = null
   private started = false
   private exited = false
@@ -206,16 +213,21 @@ export class Transport {
    *  test against an in-memory child (see `tests/engine-transport.test.ts`'s
    *  `FakeChild`). Task 4 (pool) should construct via
    *  `new Transport(spec, { claudeBin })` and only pass `spawnFn` in tests. */
-  constructor(spec: SpawnSpec, opts: { claudeBin: string; spawnFn?: SpawnFn; folderExists?: (path: string) => boolean; guard?: ArtifactGuard }) {
+  constructor(spec: SpawnSpec, opts: { claudeBin: string; spawnFn?: SpawnFn; folderExists?: (path: string) => boolean; hookSets?: readonly HookSet[] }) {
     this.spec = spec
     this.claudeBin = opts.claudeBin
     this.spawnFn = opts.spawnFn ?? defaultSpawn
     this.folderExists = opts.folderExists ?? existsSync
-    this.guard = opts.guard
+    this.hookSets = opts.hookSets ?? []
   }
 
-  /** Goes with the `initialize` request, so Claude Code calls the guard. */
-  get hooks(): object | undefined { return this.guard?.hooks }
+  /** Goes with the `initialize` request, so Claude Code calls them. */
+  get hooks(): object | undefined {
+    if (this.hookSets.length === 0) return undefined
+    const all: Record<string, object[]> = {}
+    for (const set of this.hookSets) for (const [event, on] of Object.entries(set.hooks)) all[event] = [...(all[event] ?? []), ...on]
+    return all
+  }
 
   private readonly folderExists: (path: string) => boolean
 
@@ -359,8 +371,9 @@ export class Transport {
         else if (asked.subtype === 'can_use_tool') this.emitEvent({ kind: 'permissionAsked', requestId: asked.requestId, args: asked.request })
         // A tool call for a server hosted in this app (group chat tools): main answers it.
         else if (asked.subtype === 'mcp_message' && typeof asked.request.server_name === 'string') this.emitEvent({ kind: 'mcpMessage', requestId: asked.requestId, serverName: asked.request.server_name, message: asked.request.message })
-        else if (asked.subtype === 'hook_callback' && this.guard !== undefined) {
-          const answer = this.guard.answer(asked.request.callback_id, asked.request.input)
+        else if (asked.subtype === 'hook_callback' && this.hookSets.length > 0) {
+          let answer: object | null = null
+          for (const set of this.hookSets) answer ??= set.answer(asked.request.callback_id, asked.request.input)
           this.respond(asked.requestId, answer, answer === null ? "Delegatto doesn't know that hook." : undefined)
         }
         // Nothing else is ever asked of this app. Silence would leave Claude Code waiting.

@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   claudeBin: 'claude', idleReapMin: 2, extraFlags: [],
   confirmBeforeBypass: false,
   alwaysSendNow: false,
+  delegateWork: false, agentCheckMin: 10,
   extraDirInstructions: false,
   autoCleanDays: null, autoCleanProjects: {}, retentionNoticeDismissed: false,
   mcpWarnIgnore: [], trustedFolders: [],
@@ -72,6 +73,7 @@ export function coerce<K extends keyof AppSettings>(key: K, value: unknown): App
   if (key === 'appFont') return (validFontName(value) ?? undefined) as AppSettings[K] | undefined
   // Bounded numbers
   if (key === 'idleReapMin') return (typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.floor(value) : undefined) as AppSettings[K] | undefined
+  if (key === 'agentCheckMin') return (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined) as AppSettings[K] | undefined
   // Nullable non-negative money
   if (key === 'defaultBudgetUsd') {
     if (value === null) return null as AppSettings[K]

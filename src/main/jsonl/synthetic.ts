@@ -22,6 +22,20 @@ export function isResumeNote(text: string): boolean {
   return text.includes(RESUME_NOTE)
 }
 
+/** What Delegatto tells Claude when a subagent has gone quiet. Also a message from the app. */
+const CHECK_START = 'Delegatto noticed that work you started has gone quiet:'
+export const CHECKED_LABEL = 'Asked Claude to check on a quiet subagent'
+export function checkNote(agents: ReadonlyArray<{ id: string; description: string; doing?: string; minutes: number }>): string {
+  const lines = agents.map(a => `- "${a.description}" (agent ${a.id}): nothing new for ${a.minutes} minutes${a.doing !== undefined ? `, last on: ${a.doing.split(/\r?\n/)[0]!.slice(0, 200)}` : ''}`)
+  return `${CHECK_START}\n${lines.join('\n')}\nLook now, without waiting on it: its log and output, and whether the processes it started are alive and getting anywhere. If it's waiting on something slow that is really moving, leave it and say so in one line. If it has hung or crashed, stop it and any process it left behind, then start again from where it got to, or tell the user what went wrong.`
+}
+
+/** The note in a saved row, without what Claude Code put in front of it, or null. */
+export function checkNoteIn(text: string): string | null {
+  const at = text.indexOf(CHECK_START)
+  return at === -1 ? null : text.slice(at)
+}
+
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g
 

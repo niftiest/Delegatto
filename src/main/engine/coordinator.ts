@@ -492,7 +492,20 @@ export class EngineCoordinator {
 
   /** The Resume button: after an interrupt, asks Claude to carry on where it stopped. The note
    *  goes as a message from the app, so the chat doesn't show the user typing it. */
-  resume(sessionPk: number): void {
+  resume(sessionPk: number): void { this.sendNote(sessionPk, RESUME_NOTE) }
+
+  /** Has Claude look at agents that have shown nothing new for a while. */
+  checkAgents(sessionKey: string, note: string): void {
+    const sessionPk = this.sessionKeyToPk.get(sessionKey)
+    if (sessionPk !== undefined) this.sendNote(sessionPk, note)
+  }
+
+  /** Whether a chat is waiting for the user to allow something, which holds its agents up too. */
+  isWaitingForUser(sessionKey: string): boolean {
+    return [...this.pendingPermissions.values()].some(p => p.req.sessionKey === sessionKey)
+  }
+
+  private sendNote(sessionPk: number, note: string): void {
     const info = this.deps.lookupSession(sessionPk)
     if (info === null) {
       this.emitEvent(sessionPk, unknownSessionEvent())
@@ -511,7 +524,7 @@ export class EngineCoordinator {
     this.ensureWatcher(sessionPk, info)
     const spec = buildSpawnSpec(info, this.effectiveDefaults(sessionPk), this.deps.rulesStore,
       this.deps.chromeEnabled?.() ?? false, this.spawnExtrasFor(sessionPk), this.sessionRulesFor(sessionPk))
-    this.deps.pool.send(info.sessionKey, spec, { type: 'user', isSynthetic: true, message: { role: 'user', content: RESUME_NOTE } })
+    this.deps.pool.send(info.sessionKey, spec, { type: 'user', isSynthetic: true, message: { role: 'user', content: note } })
   }
 
   /** Makes sure this chat has a process, with no message sent. False if it can't have one. */

@@ -193,6 +193,7 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
                 options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]}
                 on={v => patch({ promptSuggestions: v as AppSettings['promptSuggestions'] })} />
               <Toggle label="Always send messages right away while Claude works" hint="Claude takes in what you send at once, stopping what it's doing if it has to, instead of reading it at its next step. With this off, the green Send now button does it for one message." value={settings.alwaysSendNow} on={v => patch({ alwaysSendNow: v })} />
+              <Toggle label="Hand work to subagents" hint={`Claude gives work to background subagents, so the chat stays free. They and everything they launch log their progress, so Claude can see what is moving, stuck or crashed. Uses more of your plan. Applies from your next message. ${PER_PROJECT_HINT}`} value={settings.delegateWork} on={v => patch({ delegateWork: v })} />
               <Toggle label="Load CLAUDE.md from extra folders" hint="Folders added to a project (Project options, or /add-dir) bring their CLAUDE.md instructions too, not only their files. Applies to chats as they next start." value={settings.extraDirInstructions} on={v => patch({ extraDirInstructions: v })} />
               <Toggle label="Show session blade" hint="A column listing a project's sessions, for projects with more than one." value={settings.showBlade} on={v => patch({ showBlade: v })} />
               <Toggle label="Show context rail" hint="The right-hand Files / Context / Usage panel." value={settings.showContextRail} on={v => patch({ showContextRail: v })} />
@@ -274,6 +275,8 @@ export function SettingsWindow({ onClose, onSettingsChanged, projectCwd = null, 
               <TextField label="Path to the claude binary" value={settings.claudeBin} on={v => patch({ claudeBin: v })} />
               <NumberField label="Close idle chats after (minutes)" hint="Closes a chat's Claude process once nothing has been running in it for this long, which frees around 150 MB each. The chat picks up where it was on your next message, which takes a moment longer to start."
                 value={settings.idleReapMin} on={v => patch({ idleReapMin: v ?? 2 })} />
+              <NumberField label="Check on quiet subagents after (minutes)" hint="A subagent that hangs never reports back. When one has shown nothing new for this long, Claude is asked to look at it, and to stop it if it's stuck. Each check uses a little of your plan, and they get further apart. 0 turns this off."
+                value={settings.agentCheckMin} on={v => patch({ agentCheckMin: v ?? 10 })} />
               <Select label="Claude in Chrome" value={settings.chromeIntegration}
                 options={[{ value: 'auto', label: 'Automatic (follow Claude Code)' }, { value: 'on', label: 'Always on' }, { value: 'off', label: 'Off' }]}
                 on={v => patch({ chromeIntegration: v as AppSettings['chromeIntegration'] })} />

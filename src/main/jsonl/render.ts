@@ -1,6 +1,6 @@
 import { blocksOf, type LocalCommandRow } from './parse'
 import type { MessageRow } from './rows'
-import { bashEcho, commandEcho, commandOutput, COMPACT_LABEL, isResumeNote, REMOTE_ENDED_LABEL, RESUME_NOTE, RESUMED_LABEL, roomMessage } from './synthetic'
+import { bashEcho, CHECKED_LABEL, checkNoteIn, commandEcho, commandOutput, COMPACT_LABEL, isResumeNote, REMOTE_ENDED_LABEL, RESUME_NOTE, RESUMED_LABEL, roomMessage } from './synthetic'
 import { isEndRemote } from '../../shared/remote-chats'
 import type { RenderItem, ToolResult } from '../../shared/types'
 
@@ -126,10 +126,12 @@ export function buildRenderItems(rows: Array<MessageRow | LocalCommandRow>, emit
     previousMessageEmitted = emitFor === undefined || emitFor.has(row.uuid)
     if (!previousMessageEmitted) continue // lookahead row: results-only, no render
     if (row.isMeta === true) {
-      // The CLI's context notes are never part of the conversation, except the note the
-      // Resume button sent, which shows where the chat picked up again.
+      // The CLI's context notes are never part of the conversation, except the notes
+      // Delegatto sent: Resume's, which shows where the chat picked up again, and a check on a quiet agent.
       const text = blocksOf(row).map(b => b.type === 'text' ? String((b as { text?: unknown }).text ?? '') : '').join('')
       if (row.type === 'user' && isResumeNote(text)) items.push({ kind: 'notice', uuid: row.uuid, ts: row.timestamp ?? null, text: RESUME_NOTE, label: RESUMED_LABEL })
+      const check = row.type === 'user' ? checkNoteIn(text) : null
+      if (check !== null) items.push({ kind: 'notice', uuid: row.uuid, ts: row.timestamp ?? null, text: check, label: CHECKED_LABEL })
       continue
     }
     const role = row.type

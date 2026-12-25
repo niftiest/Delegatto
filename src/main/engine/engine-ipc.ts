@@ -36,6 +36,8 @@ import { RemoteChatsService, remoteIdInTranscript } from '../remote-chats'
 import { DesignsService } from '../designs'
 import { projectDesigns } from '../project-designs'
 import { ArtifactGuard } from './artifact-guard'
+import { DelegateGuide } from './delegate-guide'
+import { checkNote } from '../jsonl/synthetic'
 import { isPageLook } from '../../shared/claude-page-fit'
 import { setPageLook, signOutOfClaudeWeb, tidyDesign } from '../claude-web'
 import { claudeUpdater, manifestUrl, sizeInManifest, updatesTurnedOff, watchDownload } from '../claude-update'
@@ -43,7 +45,7 @@ import type { ClaudeUpdateState, RemoteChat } from '../../shared/remote-chats'
 import { withVisualDesigner, type Design } from '../../shared/designs'
 import { InstructionsCache, rememberContextWindow, savedContext } from '../context-saved'
 import { clearProjectModels, getProjectSettings, getProjectSettingsByDir, optionsFromWindow, updateProjectSettings } from '../catalog/project-settings'
-import { suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
+import { delegationWanted, suggestionsWanted, type ProjectSettings, type ContextUsage } from '../../shared/project-options'
 import { hijackChat } from './hijack'
 import { listMemoryFiles, parseMemoryDialog, readMemoryFile, writeMemoryFile, type MemorySources } from '../project-memory'
 import type { MemoryFile, MemoryFileContent, MemorySaveResult } from '../../shared/project-memory-types'
@@ -226,6 +228,8 @@ const REAP_INTERVAL_MS = 15 * 1000
 /** While Claude works, how often the chat's saved copy and the lists catch up. Its messages
  *  show the moment they're written either way. */
 const INDEX_GAP_MS = 3000
+/** How often subagents are looked over for one that has gone quiet. */
+const QUIET_INTERVAL_MS = 30_000
 const SIDE_QUESTION_MS = 120_000
 /** How long the Remote Control sessions last listed are taken to be right, when they can't be listed. */
 const REMOTE_UNKNOWN_MS = 10 * 60_000
@@ -299,7 +303,13 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   const pool = new SessionPool({
     idleReapMs: () => getSettings(db).idleReapMin * 60 * 1000,
     // Read at each start, so the setting applies from the next chat process on.
-    transportFactory: (spec) => { setExtraDirInstructions(getSettings(db).extraDirInstructions); return new Transport(spec, { claudeBin: claudeBin(), spawnFn: chatSpawn, ...(getSettings(db).designs ? { guard: new ArtifactGuard(() => getSettings(db).askBeforePublish) } : {}) }) },
+    transportFactory: (spec) => { setExtraDirInstructions(getSettings(db).extraDirInstructions); return new Transport(spec, {
+      claudeBin: claudeBin(), spawnFn: chatSpawn,
+      hookSets: [
+        new DelegateGuide(() => delegationWanted(getSettings(db).delegateWork, getProjectSettingsByDir(db, cwdToProjectDir(spec.cwd)))),
+        ...(getSettings(db).designs ? [new ArtifactGuard(() => getSettings(db).askBeforePublish)] : [])
+      ]
+    }) },
     isExternallyLive: isSessionExternallyLive,
     trustToAttest: cwd => trustToAttest(cwd),
     // A group chat member's chat is told about the room tools when it starts, and a synced one
@@ -323,6 +333,13 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
   // per-request timeout, which does the same for the same reason).
   const reapInterval = setInterval(() => pool.reapIdle(Date.now()), REAP_INTERVAL_MS)
   reapInterval.unref?.()
+  const quietInterval = setInterval(() => {
+    const now = Date.now()
+    for (const { sessionKey, agents } of pool.takeQuietAgents(now, getSettings(db).agentCheckMin * 60_000, key => coordinator.isWaitingForUser(key))) {
+      coordinator.checkAgents(sessionKey, checkNote(agents.map(a => ({ id: a.id, description: a.description, ...(a.doing !== undefined ? { doing: a.doing } : {}), minutes: Math.round((now - a.activeAt!) / 60_000) }))))
+    }
+  }, QUIET_INTERVAL_MS)
+  quietInterval.unref?.()
 
   // Bare MCP tool name -- the CLI advertises it under the server as `approve`
   // and prefixes the server itself, resolving --permission-prompt-tool to
@@ -1523,6 +1540,7 @@ export function registerEngineIpc(db: Catalog, hub: WindowHub, hooks: EngineHook
       shellRunner.dispose()
       ipcMain.removeHandler(ENGINE_IPC.killEngine)
       clearInterval(reapInterval)
+      clearInterval(quietInterval)
       indexDebouncer.dispose()
       externalSweep.dispose()
       stopFocusSweep()

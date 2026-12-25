@@ -13,6 +13,7 @@ function clean(raw: unknown): ProjectSettings {
   if (typeof r.effort === 'string' && r.effort.length > 0) out.effort = r.effort
   if (typeof r.skipPermissions === 'boolean') out.skipPermissions = r.skipPermissions
   if (typeof r.promptSuggestions === 'boolean') out.promptSuggestions = r.promptSuggestions
+  if (typeof r.delegateWork === 'boolean') out.delegateWork = r.delegateWork
   if (typeof r.filesExpanded === 'boolean') out.filesExpanded = r.filesExpanded
   if (typeof r.sideExpanded === 'boolean') out.sideExpanded = r.sideExpanded
   if (typeof r.alwaysSendNow === 'boolean') out.alwaysSendNow = r.alwaysSendNow
@@ -83,7 +84,7 @@ export function clearProjectModels(db: Catalog): number {
 /** The settings Project options may change from the window. The model, effort and permissions
  *  are left out: those go through the chat's own controls, which also change the running chat.
  *  A key sent as undefined goes back to following Settings, so it's kept. */
-const FROM_WINDOW = ['alwaysSendNow', 'remoteKeep', 'promptSuggestions', 'toolDisplay', 'thinkingDisplay', 'filesExpanded', 'sideExpanded', 'extraDirs', 'auditNudge'] as const
+const FROM_WINDOW = ['alwaysSendNow', 'remoteKeep', 'promptSuggestions', 'delegateWork', 'toolDisplay', 'thinkingDisplay', 'filesExpanded', 'sideExpanded', 'extraDirs', 'auditNudge'] as const
 
 export function optionsFromWindow(patch: Partial<Record<keyof ProjectSettings, unknown>>): Partial<Record<keyof ProjectSettings, unknown>> {
   const out: Partial<Record<keyof ProjectSettings, unknown>> = {}

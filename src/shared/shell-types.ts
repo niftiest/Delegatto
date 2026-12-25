@@ -88,6 +88,10 @@ export type AppSettings = {
   thinkingDisplay: ThinkingDisplaySetting
   /** Same rule as toolDisplay. */
   promptSuggestions: SuggestionsSetting
+  /** Claude hands work to background subagents and keeps the chat free. Same rule as toolDisplay. */
+  delegateWork: boolean
+  /** Minutes a subagent can show nothing new before Claude is asked to check on it. 0: never. */
+  agentCheckMin: number
   /** Command-deck redesign: the separate session Blade column. Default false --
    *  the redesigned layout is rail + chat list + chat + context rail; the blade
    *  is an opt-in fourth column for users who want a per-session picker. */

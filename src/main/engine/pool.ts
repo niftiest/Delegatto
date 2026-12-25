@@ -67,9 +67,15 @@ function holdsProcess(entry: Entry): boolean {
 function mergeBackgroundTasks(known: BackgroundTask[], incoming: BackgroundTask[], now: number): BackgroundTask[] {
   return incoming.map(t => {
     const before = known.find(k => k.id === t.id)
-    return before === undefined ? { ...t, startedAt: now } : { ...t, startedAt: before.startedAt, lastTool: before.lastTool, tokens: before.tokens, ...(before.doing !== undefined ? { doing: before.doing } : {}) }
+    return before === undefined ? { ...t, startedAt: now, activeAt: now } : { ...t, startedAt: before.startedAt, ...(before.activeAt !== undefined ? { activeAt: before.activeAt } : {}), lastTool: before.lastTool, tokens: before.tokens, ...(before.doing !== undefined ? { doing: before.doing } : {}) }
   })
 }
+
+/** When a quiet agent is asked about, in limits: at one, three and nine, then every twelve. */
+const QUIET_STEPS = [1, 3, 9]
+const QUIET_REPEAT = 12
+/** Longer than this between two ticks means the PC slept. */
+const SLEPT_MS = 2 * 60_000
 
 /** A process just woken can take a while to answer about its files. */
 const REWIND_WAIT_MS = 30_000
@@ -119,6 +125,8 @@ interface Entry {
   scheduled: ScheduledJobs
   /** What each subagent was last asked to do. */
   agentJobs: AgentJobs
+  /** Agents that have gone quiet: since when, and how often Claude has been asked about it. */
+  quiet: Map<string, { since: number; asked: number }>
   /** Set the instant this entry is reaped/shut down. Captured by closures
    *  passed to `transport.on`/`onExit` at spawn time, so a transport's own
    *  late-firing callbacks (e.g. a delayed OS-level exit after we've already
@@ -478,6 +486,34 @@ export class SessionPool {
     }
   }
 
+  /** Caller-ticked: the agents that have shown nothing new for `limit`, once each time they're
+   *  due to be looked at. An agent that hangs never reports back, so nothing else would tell
+   *  Claude. Not while Claude is working, or `waiting` on an answer from the user. */
+  takeQuietAgents(nowMs: number, limit: number, waiting: (sessionKey: string) => boolean): Array<{ sessionKey: string; agents: BackgroundTask[] }> {
+    const slept = this.lastQuietTick === null ? 0 : nowMs - this.lastQuietTick
+    this.lastQuietTick = nowMs
+    const out: Array<{ sessionKey: string; agents: BackgroundTask[] }> = []
+    for (const [sessionKey, entry] of this.live) {
+      if (entry.disposed) continue
+      // The PC was asleep: nothing could have happened in that time.
+      if (slept > SLEPT_MS) entry.backgroundTasks = entry.backgroundTasks.map(t => t.activeAt === undefined ? t : { ...t, activeAt: t.activeAt + slept })
+      for (const id of entry.quiet.keys()) if (!entry.backgroundTasks.some(t => t.id === id)) entry.quiet.delete(id)
+      if (limit <= 0 || entry.busy || waiting(sessionKey)) continue
+      const due = tasksOf(entry).filter(t => {
+        if (t.type !== 'local_agent' || t.ambient === true || t.activeAt === undefined) return false
+        const known = entry.quiet.get(t.id)
+        const asked = known?.since === t.activeAt ? known.asked : 0
+        // Further apart each time, since it may well be waiting on something slow.
+        if (nowMs - t.activeAt < limit * QUIET_STEPS[Math.min(asked, QUIET_STEPS.length - 1)]! + Math.max(0, asked - QUIET_STEPS.length + 1) * limit * QUIET_REPEAT) return false
+        entry.quiet.set(t.id, { since: t.activeAt, asked: asked + 1 })
+        return true
+      })
+      if (due.length > 0) out.push({ sessionKey, agents: due })
+    }
+    return out
+  }
+  private lastQuietTick: number | null = null
+
   /** Gracefully closes+disposes every live transport.
    *  Idempotent: a second call finds nothing live, so it is a safe no-op.
    *
@@ -506,7 +542,7 @@ export class SessionPool {
   private spawn(sessionKey: string, spec: SpawnSpec, msg: object | null): void {
     const transport = this.transportFactory(spec)
     const now = this.now()
-    const entry: Entry = { transport, spec, startedAt: now, lastActivity: now, busy: msg !== null, turnStartedAt: now, turnTokens: 0, backgroundTasks: [], scheduled: new ScheduledJobs(this.now), agentJobs: new AgentJobs(), disposed: false }
+    const entry: Entry = { transport, spec, startedAt: now, lastActivity: now, busy: msg !== null, turnStartedAt: now, turnTokens: 0, backgroundTasks: [], scheduled: new ScheduledJobs(this.now), agentJobs: new AgentJobs(), quiet: new Map(), disposed: false }
     this.live.set(sessionKey, entry)
 
     transport.on((e) => {
@@ -534,7 +570,10 @@ export class SessionPool {
         return
       }
       if (e.kind === 'taskProgress') {
-        entry.backgroundTasks = entry.backgroundTasks.map(t => t.id === e.taskId ? { ...t, lastTool: e.lastTool ?? t.lastTool, tokens: e.tokens ?? t.tokens, ...(e.doing !== undefined ? { doing: e.doing } : {}) } : t)
+        entry.backgroundTasks = entry.backgroundTasks.map(t => t.id === e.taskId ? { ...t,
+          // The same report again, during one long step, isn't something new.
+          ...((e.tokens ?? t.tokens) !== t.tokens || (e.doing ?? t.doing) !== t.doing || (e.lastTool ?? t.lastTool) !== t.lastTool ? { activeAt: entry.lastActivity } : {}),
+          lastTool: e.lastTool ?? t.lastTool, tokens: e.tokens ?? t.tokens, ...(e.doing !== undefined ? { doing: e.doing } : {}) } : t)
         this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
         return
       }
@@ -549,6 +588,8 @@ export class SessionPool {
       if (e.kind === 'assistant') {
         const renamed = entry.agentJobs.onToolUse(e.blocks)
         for (const r of renamed) this.emitTo(sessionKey, { kind: 'taskRenamed', ...r })
+        // Just told something, so it gets its time again.
+        entry.backgroundTasks = entry.backgroundTasks.map(t => renamed.some(r => r.taskId === t.id) ? { ...t, activeAt: entry.lastActivity } : t)
         if (entry.scheduled.onToolUse(e.blocks) || renamed.length > 0) this.emitTo(sessionKey, { kind: 'background', tasks: tasksOf(entry) })
       }
       if (e.kind === 'taskStarted') {

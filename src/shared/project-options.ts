@@ -21,6 +21,8 @@ export type ProjectSettings = {
   effort?: string
   skipPermissions?: boolean
   promptSuggestions?: boolean
+  /** Claude hands work to background subagents, so the chat stays free. */
+  delegateWork?: boolean
   toolDisplay?: ToolDisplay
   thinkingDisplay?: ThinkingDisplay
   /** Whether the Files panel is open. Unset: whatever was last chosen anywhere. */
@@ -52,6 +54,10 @@ export function effectiveThinkingDisplay(setting: ThinkingDisplaySetting, projec
 export function suggestionsWanted(setting: SuggestionsSetting, project: ProjectSettings | null, claudeAllows: boolean): boolean {
   if (!claudeAllows) return false
   return project?.promptSuggestions ?? setting === 'on'
+}
+
+export function delegationWanted(setting: boolean, project: ProjectSettings | null): boolean {
+  return project?.delegateWork ?? setting
 }
 
 /** Turning tool calls back on in a project keeps the way Settings shows them, grouped or all. */

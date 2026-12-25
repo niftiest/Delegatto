@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppSettings } from '../../shared/shell-types'
-import { effectiveThinkingDisplay, effectiveToolDisplay, shownToolDisplay, type ProjectSettings } from '../../shared/project-options'
+import { delegationWanted, effectiveThinkingDisplay, effectiveToolDisplay, shownToolDisplay, type ProjectSettings } from '../../shared/project-options'
 import type { SessionSummary } from '../../shared/types'
 import type { ProjectSyncState } from '../../shared/sync-types'
 
@@ -101,6 +101,8 @@ export function ProjectOptions({ settings, chat, onChange, onOpenSettings, sessi
           )}
           <Switch label="Messages interrupt Claude" on={chat.alwaysSendNow ?? settings.alwaysSendNow}
             onChange={on => onChange({ alwaysSendNow: on })} />
+          <Switch label="Hand work to subagents" on={delegationWanted(settings.delegateWork, chat)}
+            onChange={on => onChange({ delegateWork: on })} />
           <Switch label="Tool calls" on={tools !== 'hidden'}
             onChange={on => onChange({ toolDisplay: on ? shownToolDisplay(settings.toolDisplay) : 'hidden' })} />
           <Switch label="Claude's thoughts" on={thoughts === 'show'}

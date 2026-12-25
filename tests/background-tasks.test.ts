@@ -87,6 +87,48 @@ describe('the pool and background work', () => {
     expect(title()).toBe('Once more')
   })
 
+  describe('an agent that goes quiet', () => {
+    const MIN = 60_000
+    const none = (): boolean => false
+    /** Ticks as the app does, every 30 seconds, and says after how many minutes it was asked about. */
+    const watch = (t: ReturnType<typeof setup>, minutes: number, waiting = none, limit = 10 * MIN): number[] => {
+      const asked: number[] = []
+      for (let i = 1; i <= minutes * 2; i++) if (t.pool.takeQuietAgents(t.tick(30_000), limit, waiting).length > 0) asked.push(i / 2)
+      return asked
+    }
+    const begin = (): ReturnType<typeof setup> => { const t = setup(); t.pool.send('k', t.spec, {}); t.emit(CHANGED); t.finishTurn(); return t }
+
+    it('is asked about, then less and less often', () => {
+      expect(watch(begin(), 340)).toEqual([10, 30, 90, 210, 330])
+    })
+
+    it('starts over once it does something, but not for the same report again', () => {
+      const t = begin()
+      t.emit(PROGRESS)
+      watch(t, 6)
+      t.emit(PROGRESS)
+      expect(watch(t, 5)).toEqual([4])
+      t.emit({ ...PROGRESS, description: 'Next step' })
+      expect(watch(t, 12)).toEqual([10])
+    })
+
+    it('is left alone while Claude works, while the user is asked something, and when turned off', () => {
+      const busy = setup()
+      busy.pool.send('k', busy.spec, {})
+      busy.emit(CHANGED)
+      expect(watch(busy, 30)).toEqual([])
+      expect(watch(begin(), 30, () => true)).toEqual([])
+      expect(watch(begin(), 30, none, 0)).toEqual([])
+    })
+
+    it("doesn't count time the PC was asleep", () => {
+      const t = begin()
+      watch(t, 2)
+      t.tick(8 * 60 * MIN)
+      expect(watch(t, 9)).toEqual([8.5]) // the tick that notices the sleep doesn't count either
+    })
+  })
+
   it("doesn't reap a process with background work, however quiet, then does once it's done", () => {
     const t = setup()
     t.pool.send('k', t.spec, {})
@@ -141,6 +183,12 @@ describe('the pool and background work', () => {
 })
 
 describe('backgroundTaskLabel', () => {
+  it('says when a subagent has shown nothing new for a while', () => {
+    const agent = { id: 'a', type: 'local_agent', description: 'x', agent: 'fork', startedAt: 0, lastTool: null, tokens: null, activeAt: 0 }
+    expect(backgroundTaskLabel(agent, 4 * 60_000).details.join()).not.toContain('nothing new')
+    expect(backgroundTaskLabel(agent, 7 * 60_000).details.join()).toContain('nothing new for 7m')
+  })
+
   const base: BackgroundTask = { id: 'a', type: 'local_bash', description: 'Run slow.py', agent: null, startedAt: 0, lastTool: null, tokens: null }
 
   it('says what kind of work it is and how long it has taken', () => {
