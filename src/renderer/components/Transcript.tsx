@@ -5,6 +5,8 @@ import type { PermissionRequest } from '../../shared/engine-types'
 import type { ChannelIcon } from '../../shared/shell-types'
 import { ClaudeAvatar } from './ClaudeAvatar'
 import { ToolCard } from './ToolCard'
+import { LazyDetails } from './LazyDetails'
+import { Shelf, Shelves, ShelvesContext, startsShelf } from './Shelf'
 import { ChatImage } from './ChatImage'
 import { Markdown, UserText } from './Markdown'
 import type { ClaudeCommand } from '../../shared/claude-info-types'
@@ -18,6 +20,7 @@ import { PinBadge, PinnedMessages } from './PinBadge'
 import { hideClearedLimitNotices, limitCleared } from '../usage-limit'
 
 const NO_PINS: ReadonlySet<string> = new Set()
+const INITIALS: ChannelIcon = { kind: 'initials' }
 
 type ResolvePermission = (id: string, decision: 'allow' | 'allow_always' | 'allow_folder' | 'allow_auto' | 'deny', editedInput?: unknown, denyMessage?: string) => void
 
@@ -37,18 +40,17 @@ function ShellOutput({ uuid, text }: { uuid: string; text: string }) {
   return (
     <div className="bubble-claude shell-output-card" data-msg={uuid}>
       <PinBadge uuid={uuid} />
-      <details>
-        <summary className="shell-output-summary">
-          <span className="shell-output-label">Output · {lines.length === 1 ? '1 line' : `${lines.length.toLocaleString('en-US')} lines`}</span>
-          <span className="shell-output-preview">{first}</span>
-        </summary>
-        <pre className="shell-output">{text}</pre>
-      </details>
+      <LazyDetails id={`shell:${uuid}`} summaryClass="shell-output-summary" summary={<>
+        <span className="shell-output-label">Output · {lines.length === 1 ? '1 line' : `${lines.length.toLocaleString('en-US')} lines`}</span>
+        <span className="shell-output-preview">{first}</span>
+      </>}>
+        {() => <pre className="shell-output">{text}</pre>}
+      </LazyDetails>
     </div>
   )
 }
 
-export function Transcript({ pendingToolIds, groupToolCalls = true, items: allItems, hasMore, loadingOlder, loading, onReachTop, permissionRequests, onResolvePermission, elicitations = [], onAnswerElicitation, onOpenLink, livePreview, liveThinking = null, sending = false, savedTextOnly = false, showToolCalls = true, showThinking = true, onAtBottomChange, fileMissing = false, claudeIcon = { kind: 'initials' }, scrollToBottomSignal, thinkingExpanded = false, toolCardsExpanded = false, jumpTo = null, onJumped, pinnedUuids = NO_PINS, onResume, commands = null }: {
+export function Transcript({ pendingToolIds, groupToolCalls = true, items: allItems, hasMore, loadingOlder, loading, onReachTop, permissionRequests, onResolvePermission, elicitations = [], onAnswerElicitation, onOpenLink, livePreview, liveThinking = null, sending = false, savedTextOnly = false, showToolCalls = true, showThinking = true, onAtBottomChange, fileMissing = false, claudeIcon = INITIALS, scrollToBottomSignal, thinkingExpanded = false, toolCardsExpanded = false, jumpTo = null, onJumped, pinnedUuids = NO_PINS, onResume, commands = null }: {
   items: RenderItem[]
   hasMore: boolean
   loadingOlder: boolean
@@ -129,6 +131,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
   // For the right-click menu's Copy Message.
   useMemo(() => rememberMessageTexts(allItems), [allItems])
   const parentRef = useRef<HTMLDivElement>(null)
+  const [shelves] = useState(() => new Shelves(() => parentRef.current))
   // Stable React keys so a loadOlder prepend reconciles the existing message
   // DOM in place (no remount), which is what keeps the scroll-preservation
   // below correct. A single message uuid can emit several RenderItems (a text
@@ -155,8 +158,8 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     })
   }, [turns])
 
-  // Chat scroll behaviour (no virtualization — the paged loader caps the DOM
-  // at ~60 messages/page, so a plain flowing column scrolls as one, which is
+  // Chat scroll behaviour (no virtualizer: every message has its place in the
+  // column, and a Shelf empties the ones far from the view, so a plain flowing column scrolls as one, which is
   // exactly what a chat wants; a virtualizer boxed each message into its own
   // scroll region). This component is remounted (key={session.id} in App) on
   // every session switch, so neither ref carries stale geometry across sessions.
@@ -221,6 +224,29 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     anchor.current = { at: a.at, node }
   }
 
+  // Noted right before the change, not at the last scroll: the reader may have moved since.
+  // Until they do, the same place holds for every change, or rounding would add up.
+  const heldPlace = useRef<{ top: number; anchor: typeof anchor.current } | null>(null)
+  shelves.holdPlace = change => {
+    const el = parentRef.current
+    const held = el !== null && scrolledToBottom.current && !holdingJump()
+    if (held && !following.current) {
+      if (heldPlace.current?.top === el.scrollTop) anchor.current = heldPlace.current.anchor
+      else recordAnchor()
+    }
+    change()
+    if (!held) return
+    if (following.current) el.scrollTop = el.scrollHeight
+    else {
+      restoreAnchor()
+      // Dropped into a stretch that wasn't drawn yet, the first message found was one further
+      // down. Now that it's drawn, hold on to what the reader is looking at.
+      const offScreen = anchor.current !== null && anchor.current.at.offset >= el.clientHeight
+      if (offScreen) recordAnchor()
+      heldPlace.current = { top: el.scrollTop, anchor: anchor.current }
+    }
+  }
+
   useLayoutEffect(() => {
     const el = parentRef.current
     if (el === null) return
@@ -253,7 +279,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
       if (!following.current) {
         // Something above changed height. A card the reader just opened grows from where
         // they clicked, so it moves nothing they're reading; anything else is held still.
-        if (openedCard) recordAnchor()
+        if (openedCard) { recordAnchor(); heldPlace.current = null }
         else restoreAnchor()
         reportAtBottom()
         return
@@ -270,6 +296,27 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     observer.observe(content)
     return () => observer.disconnect()
   }, [hasStream])
+
+  // Whatever changes how tall messages are makes the heights kept for the ones not drawn stale.
+  useEffect(() => {
+    const content = contentRef.current
+    if (content === null) return
+    const look = (): string => {
+      const { theme, density } = document.documentElement.dataset
+      return `${getComputedStyle(content).width}|${getComputedStyle(content).fontFamily}|${theme}|${density}`
+    }
+    let last = look()
+    const check = (): void => {
+      if (parentRef.current?.clientHeight === 0) return // hidden behind a search
+      const now = look()
+      if (now !== last) { last = now; shelves.remeasure() }
+    }
+    const width = new ResizeObserver(check)
+    width.observe(content)
+    const theme = new MutationObserver(check)
+    theme.observe(document.documentElement, { attributes: true })
+    return () => { width.disconnect(); theme.disconnect() }
+  }, [hasStream, shelves])
 
   // If a page renders shorter than the viewport, the container never becomes
   // scrollable and the user can't scroll-to-top to pull the next page — so
@@ -340,6 +387,160 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
     reportAtBottom()
   }, [scrollToBottomSignal])
 
+  // Kept as it was unless something in it changed. Each word of a reply being written, and
+  // each step of a subagent, renders this component again, and going through every message
+  // each time is what made a long chat slow to scroll and type in.
+  const drawnTurns = useMemo(() => turns.map((turn, ti) => {
+    const keyAt = (li: number): string => itemKeys[turn.startIndex + li]!
+    const ts = formatStamp(firstTs(turn.items))
+    /** Some of the turn's items, from `from` up to `to`, drawn only while they're near the view. */
+    const shelf = (from: number, to: number, draw: () => ReactNode): ReactNode => (
+      <Shelf key={keyAt(from)} id={keyAt(from)} contents={`${to - from}:${groupToolCalls}:${thinkingExpanded}:${toolCardsExpanded}`}
+        wanted={jumpTo !== null && turn.items.slice(from, to).some(it => it.uuid === jumpTo)}>{draw}</Shelf>
+    )
+    const divider = dividers[ti]
+    const dayDivider = divider !== null && divider !== undefined
+      ? <div key={`day:${keyAt(0)}`} className="day-divider"><span>{divider}</span></div>
+      : null
+
+    if (turn.role === 'notice') {
+      return (
+        <Fragment key={keyAt(0)}>
+          {dayDivider}
+          {shelf(0, turn.items.length, () => <div className="turn-notice">
+            {turn.items.map((it, li) => (
+              it.kind === 'notice'
+                ? <Fragment key={keyAt(li)}>
+                    <LazyDetails id={keyAt(li)} className="notice-card" summaryClass="notice-summary" summary={<>
+                        <span className="notice-badge" aria-hidden="true">⚙</span>
+                        <span className="notice-headline">{it.label ?? noticeHeadline(it.text)}</span>
+                        {ts && <time className="notice-time">{ts}</time>}
+                      </>}>
+                      {() => <pre className="notice-body">{it.text}</pre>}
+                    </LazyDetails>
+                    {it.uuid === resumeAt && (
+                      <button type="button" className="notice-resume" title="Claude carries on from where it stopped"
+                        onClick={() => { setResumedFrom(it.uuid); onResume?.() }}>Resume</button>
+                    )}
+                  </Fragment>
+                : null
+            ))}
+          </div>)}
+        </Fragment>
+      )
+    }
+
+    if (turn.role === 'user') {
+      return (
+        <Fragment key={keyAt(0)}>
+          {dayDivider}
+          {shelf(0, turn.items.length, () => <div className="turn-user">
+            <div className="turn-user-col">
+              <div className="turn-meta">
+                {ts && <time className="turn-time">{ts}</time>}
+                <span className="turn-author">You</span>
+              </div>
+              {userMessageParts(turn.items).map(part => (
+                <div key={keyAt(part.first)} className="turn-user-msg">
+                  {part.images.length > 0 && (
+                    <div className="turn-user-images">
+                      {part.images.map(li => {
+                        const it = turn.items[li]!
+                        return it.kind === 'image' ? <ChatImage key={keyAt(li)} source={it.source} /> : null
+                      })}
+                    </div>
+                  )}
+                  {part.texts.map(li => {
+                    const it = turn.items[li]!
+                    return it.kind === 'text' ? <div key={keyAt(li)} className="bubble-me txt" data-msg={it.uuid}><PinBadge uuid={it.uuid} /><UserText text={it.text} commands={commands} /></div> : null
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>)}
+        </Fragment>
+      )
+    }
+
+    return (
+      <Fragment key={keyAt(0)}>
+        {dayDivider}
+        <div className="turn">
+          <ClaudeAvatar icon={claudeIcon} size={28} />
+          <div className="turn-body">
+            <div className="turn-meta">
+              <span className="turn-author claude">Claude</span>
+              {ts && <time className="turn-time">{ts}</time>}
+            </div>
+            {(() => {
+              // Thoughts in a row open and close as one. Its key is the first thought's, so
+              // one that's open stays open as more arrive.
+              const renderThoughts = (indices: number[]): ReactNode => {
+                const texts = indices.flatMap(i => { const it = turn.items[i]!; return it.kind === 'thinking' ? [it.text] : [] })
+                return (
+                  <LazyDetails key={keyAt(indices[0]!)} id={keyAt(indices[0]!)} className="turn-thinking" defaultOpen={thinkingExpanded}
+                    summaryClass="thinking" summary={<>✳ {thoughtsLabel(texts)}</>}>
+                    {() => texts.map((text, i) => <div key={i} className="txt think-body">{text}</div>)}
+                  </LazyDetails>
+                )
+              }
+              const renderItem = (it: RenderItem, k: string): ReactNode => {
+                if (it.kind === 'text') {
+                  const seen = toolImages.get(it)
+                  const body = it.literal === true
+                    ? <ShellOutput key={k} uuid={it.uuid} text={it.text} />
+                    : <Markdown key={k} text={it.text} className="bubble-claude" anchor={it.uuid} />
+                  if (seen === undefined) return body
+                  // Small icons on the bubble's bottom-right edge, as the user's own pictures are.
+                  return (
+                    <div key={k} className="claude-msg">
+                      {body}
+                      <div className="turn-tool-images" aria-label="What Claude looked at">
+                        {seen.map((source, i) => <ChatImage key={i} source={source} />)}
+                      </div>
+                    </div>
+                  )
+                }
+                if (it.kind === 'tool') return <ToolCard key={k} item={it} defaultOpen={toolCardsExpanded} pending={pendingToolIds?.has(it.toolUseId) ?? false} />
+                if (it.kind === 'image') return <ChatImage key={k} source={it.source} />
+                return null
+              }
+              const renderRun = (indices: number[]): ReactNode[] => thoughtRuns(indices, turn.items).map(run =>
+                turn.items[run[0]!]!.kind === 'thinking' ? renderThoughts(run) : renderItem(turn.items[run[0]!]!, keyAt(run[0]!)))
+              type Part = ReturnType<typeof groupToolRuns>[number]
+              const renderPart = (part: Part): ReactNode => {
+                if (part.group === 'thoughts') return renderThoughts(part.indices)
+                if (!part.group) return renderRun([part.index])
+                const run = part.indices.map(i => turn.items[i]!)
+                return (
+                  <LazyDetails key={keyAt(part.indices[0]!)} id={`run:${keyAt(part.indices[0]!)}`} className="tool-run" defaultOpen={toolCardsExpanded}
+                    summaryClass="tool-run-summary" summary={toolRunSummary(run)}>
+                    {() => <div className="tool-run-body">{renderRun(part.indices)}</div>}
+                  </LazyDetails>
+                )
+              }
+              const parts: Part[] = groupToolCalls ? groupToolRuns(turn.items)
+                : thoughtRuns(turn.items.map((_, li) => li), turn.items).map(run => run.length > 1 ? { group: 'thoughts', indices: run } : { group: false, index: run[0]! })
+              const startOf = (part: Part): number => part.group === false ? part.index : part.indices[0]!
+              // A turn can run to hundreds of messages, so it's shelved in stretches.
+              const stretches: Part[][] = []
+              for (const part of parts) {
+                if (stretches.length === 0 || startsShelf(keyAt(startOf(part)))) stretches.push([part])
+                else stretches[stretches.length - 1]!.push(part)
+              }
+              return stretches.map((stretch, i) => {
+                const next = stretches[i + 1]
+                return shelf(startOf(stretch[0]!), next === undefined ? turn.items.length : startOf(next[0]!),
+                  () => stretch.map(part => <Fragment key={keyAt(startOf(part))}>{renderPart(part)}</Fragment>))
+              })
+            })()}
+          </div>
+        </div>
+      </Fragment>
+    )
+  }),
+  [turns, itemKeys, dividers, toolImages, resumeAt, onResume, commands, claudeIcon, thinkingExpanded, toolCardsExpanded, groupToolCalls, pendingToolIds, jumpTo])
+
   if (!hasStream) {
     if (fileMissing) {
       return (
@@ -356,142 +557,13 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
 
   return (
     <PinnedMessages.Provider value={pinnedUuids}>
+    <ShelvesContext.Provider value={shelves}>
     <div className="stream" ref={parentRef} onScroll={handleScroll} onWheel={releaseJump} onMouseDown={releaseJump} onKeyDown={releaseJump}
       onClickCapture={e => { if ((e.target as Element).closest('summary') !== null) openedCardAt.current = Date.now() }}>
       <div className="stream-content" ref={contentRef}>
       {savedTextOnly && <div className="saved-text-note">This chat's transcript no longer exists. This is the text Delegatto saved of it, without tool calls or their output.</div>}
       {hasMore && <div className="empty">{loadingOlder ? 'Loading earlier messages…' : 'Scroll up for earlier messages'}</div>}
-      {turns.map((turn, ti) => {
-        const keyAt = (li: number): string => itemKeys[turn.startIndex + li]!
-        const ts = formatStamp(firstTs(turn.items))
-        const divider = dividers[ti]
-        const dayDivider = divider !== null && divider !== undefined
-          ? <div key={`day:${keyAt(0)}`} className="day-divider"><span>{divider}</span></div>
-          : null
-
-        if (turn.role === 'notice') {
-          return (
-            <Fragment key={keyAt(0)}>
-              {dayDivider}
-              <div className="turn-notice">
-                {turn.items.map((it, li) => (
-                  it.kind === 'notice'
-                    ? <Fragment key={keyAt(li)}>
-                        <details className="notice-card">
-                          <summary className="notice-summary">
-                            <span className="notice-badge" aria-hidden="true">⚙</span>
-                            <span className="notice-headline">{it.label ?? noticeHeadline(it.text)}</span>
-                            {ts && <time className="notice-time">{ts}</time>}
-                          </summary>
-                          <pre className="notice-body">{it.text}</pre>
-                        </details>
-                        {it.uuid === resumeAt && (
-                          <button type="button" className="notice-resume" title="Claude carries on from where it stopped"
-                            onClick={() => { setResumedFrom(it.uuid); onResume?.() }}>Resume</button>
-                        )}
-                      </Fragment>
-                    : null
-                ))}
-              </div>
-            </Fragment>
-          )
-        }
-
-        if (turn.role === 'user') {
-          return (
-            <Fragment key={keyAt(0)}>
-              {dayDivider}
-              <div className="turn-user">
-                <div className="turn-user-col">
-                  <div className="turn-meta">
-                    {ts && <time className="turn-time">{ts}</time>}
-                    <span className="turn-author">You</span>
-                  </div>
-                  {userMessageParts(turn.items).map(part => (
-                    <div key={keyAt(part.first)} className="turn-user-msg">
-                      {part.images.length > 0 && (
-                        <div className="turn-user-images">
-                          {part.images.map(li => {
-                            const it = turn.items[li]!
-                            return it.kind === 'image' ? <ChatImage key={keyAt(li)} source={it.source} /> : null
-                          })}
-                        </div>
-                      )}
-                      {part.texts.map(li => {
-                        const it = turn.items[li]!
-                        return it.kind === 'text' ? <div key={keyAt(li)} className="bubble-me txt" data-msg={it.uuid}><PinBadge uuid={it.uuid} /><UserText text={it.text} commands={commands} /></div> : null
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </Fragment>
-          )
-        }
-
-        return (
-          <Fragment key={keyAt(0)}>
-            {dayDivider}
-            <div className="turn">
-              <ClaudeAvatar icon={claudeIcon} size={28} />
-              <div className="turn-body">
-                <div className="turn-meta">
-                  <span className="turn-author claude">Claude</span>
-                  {ts && <time className="turn-time">{ts}</time>}
-                </div>
-                {(() => {
-                  // Thoughts in a row open and close as one. Its key is the first thought's, so
-                  // one that's open stays open as more arrive.
-                  const renderThoughts = (indices: number[]): ReactNode => {
-                    const texts = indices.flatMap(i => { const it = turn.items[i]!; return it.kind === 'thinking' ? [it.text] : [] })
-                    return (
-                      <details key={keyAt(indices[0]!)} className="turn-thinking" open={thinkingExpanded || undefined}>
-                        <summary className="thinking">✳ {thoughtsLabel(texts)}</summary>
-                        {texts.map((text, i) => <div key={i} className="txt think-body">{text}</div>)}
-                      </details>
-                    )
-                  }
-                  const renderItem = (it: RenderItem, k: string): ReactNode => {
-                    if (it.kind === 'text') {
-                      const seen = toolImages.get(it)
-                      const body = it.literal === true
-                        ? <ShellOutput key={k} uuid={it.uuid} text={it.text} />
-                        : <Markdown key={k} text={it.text} className="bubble-claude" anchor={it.uuid} />
-                      if (seen === undefined) return body
-                      // Small icons on the bubble's bottom-right edge, as the user's own pictures are.
-                      return (
-                        <div key={k} className="claude-msg">
-                          {body}
-                          <div className="turn-tool-images" aria-label="What Claude looked at">
-                            {seen.map((source, i) => <ChatImage key={i} source={source} />)}
-                          </div>
-                        </div>
-                      )
-                    }
-                    if (it.kind === 'tool') return <ToolCard key={k} item={it} defaultOpen={toolCardsExpanded} pending={pendingToolIds?.has(it.toolUseId) ?? false} />
-                    if (it.kind === 'image') return <ChatImage key={k} source={it.source} />
-                    return null
-                  }
-                  const renderRun = (indices: number[]): ReactNode[] => thoughtRuns(indices, turn.items).map(run =>
-                    turn.items[run[0]!]!.kind === 'thinking' ? renderThoughts(run) : renderItem(turn.items[run[0]!]!, keyAt(run[0]!)))
-                  if (!groupToolCalls) return renderRun(turn.items.map((_, li) => li))
-                  return groupToolRuns(turn.items).map(part => {
-                    if (part.group === 'thoughts') return renderThoughts(part.indices)
-                    if (!part.group) return renderRun([part.index])
-                    const run = part.indices.map(i => turn.items[i]!)
-                    return (
-                      <details key={keyAt(part.indices[0]!)} className="tool-run" open={toolCardsExpanded || undefined}>
-                        <summary className="tool-run-summary">{toolRunSummary(run)}</summary>
-                        <div className="tool-run-body">{renderRun(part.indices)}</div>
-                      </details>
-                    )
-                  })
-                })()}
-              </div>
-            </div>
-          </Fragment>
-        )
-      })}
+      {drawnTurns}
       {sending && (
         <div className="turn-user">
           <div className="turn-user-col">
@@ -557,6 +629,7 @@ export function Transcript({ pendingToolIds, groupToolCalls = true, items: allIt
         </div>
       )}
     </div>
+    </ShelvesContext.Provider>
     </PinnedMessages.Provider>
   )
 }

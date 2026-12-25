@@ -381,14 +381,18 @@ export function relativeTime(iso: string | null, nowMs: number = Date.now()): st
     : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** Kept, as making one takes far longer than using it, and a long chat formats thousands. */
+const CLOCK = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' })
+const SHORT_DATE = new Intl.DateTimeFormat([], { month: 'numeric', day: 'numeric', year: '2-digit' })
+
 /** A message clock in the viewer's locale and timezone: "5:34 PM" (or 24h
- *  where the locale prefers it). The stored ts is UTC ISO; toLocaleTimeString
+ *  where the locale prefers it). The stored ts is UTC ISO; this
  *  renders it in local time. Returns '' for a null/unparseable timestamp. */
 export function formatClock(iso: string | null | undefined): string {
   if (iso === null || iso === undefined) return ''
   const t = Date.parse(iso)
   if (Number.isNaN(t)) return ''
-  return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return CLOCK.format(t)
 }
 
 /** A message header's time: "1:06 AM" within the last 24 hours, and with the date after
@@ -398,7 +402,7 @@ export function formatStamp(iso: string | null | undefined, nowMs: number = Date
   if (clock === '') return ''
   const t = Date.parse(iso!)
   if (nowMs - t <= 24 * 60 * 60 * 1000) return clock
-  return `${clock} ${new Date(t).toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' })}`
+  return `${clock} ${SHORT_DATE.format(t)}`
 }
 
 /** A stable per-local-calendar-day key (YYYYMMDD in the viewer's timezone), or

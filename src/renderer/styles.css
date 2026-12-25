@@ -457,7 +457,9 @@ body { margin:0; background:var(--bg); color:var(--tx);
   color:#fff; font-weight:700; font-size:13px; overflow:hidden; user-select:none; }
 .claude-avatar img { width:100%; height:100%; object-fit:cover; }
 .turn-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; }
-.turn-body > .tool, .turn-body > details, .turn-body > .perm-card, .turn-body > .plan-card { max-width:780px; }
+/* A stretch of the chat that's emptied while it's far from the view (Shelf.tsx). */
+.shelf { flex:none; display:flex; flex-direction:column; gap:inherit; min-width:0; }
+.turn-body > .shelf > .tool, .turn-body > .shelf > details, .turn-body > details, .turn-body > .perm-card, .turn-body > .plan-card { max-width:780px; }
 .turn-meta { display:flex; align-items:baseline; gap:8px; }
 .turn-author { font-size:13px; font-weight:700; color:var(--txt); }
 .turn-author.claude { color:var(--accent); }
@@ -1208,7 +1210,7 @@ main[data-theme="terminal"] { font-family:var(--mono); font-size:var(--t-fs); co
 [data-theme="terminal"] .turn-user .turn-meta, [data-theme="terminal"] .turn .turn-meta { display:none; }
 [data-theme="terminal"] .turn { padding:0 18px; gap:0; }
 [data-theme="terminal"] .turn-body { gap:10px; }
-[data-theme="terminal"] .turn-body > .tool, [data-theme="terminal"] .turn-body > details,
+[data-theme="terminal"] .turn-body > .shelf > .tool, [data-theme="terminal"] .turn-body > .shelf > details, [data-theme="terminal"] .turn-body > details,
 [data-theme="terminal"] .turn-body > .perm-card, [data-theme="terminal"] .turn-body > .plan-card { max-width:none; }
 [data-theme="terminal"] .txt { font-size:var(--t-fs); line-height:1.45; }
 
@@ -1584,7 +1586,7 @@ td.mg-c-date { font-family:var(--mono); font-size:11.5px; }
 [data-density="compact"] .turn-body { gap:4px; }
 [data-density="compact"] .turn-avatar { width:22px; height:22px; font-size:11px; }
 [data-density="compact"] .turn, [data-density="compact"] .turn-user { padding:0 14px; }
-[data-density="compact"] .turn-body > .tool summary { padding-top:3px; padding-bottom:3px; }
+[data-density="compact"] .turn-body > .shelf > .tool summary { padding-top:3px; padding-bottom:3px; }
 
 /* ── Retention notice ─────────────────────────────────────────────────────── */
 .retention-bar { background:var(--amber); color:#111; }

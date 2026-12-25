@@ -1464,7 +1464,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
           <div style={{ display: findTerms === '' ? 'contents' : 'none' }}><Transcript key={`transcript-${session.id}`} items={stale ? NO_ITEMS : items} hasMore={hasMore && !stale} loadingOlder={loadingOlder && !stale}
               loading={sessionLoading || stale} onReachTop={loadOlder} livePreview={stale ? null : livePreview} liveThinking={showThinking ? liveThinking : null} showThinking={showThinking} sending={sendingPks.has(session.id)} savedTextOnly={savedTextOnly}
               showToolCalls={toolDisplay !== 'hidden'} groupToolCalls={toolDisplay === 'grouped'} fileMissing={transcriptFileMissing}
-              claudeIcon={settings?.claudeIcon ?? { kind: 'initials' }} pinnedUuids={rail.pinnedUuids}
+              claudeIcon={settings?.claudeIcon} pinnedUuids={rail.pinnedUuids}
               onResume={!running && !stale && !readOnly ? onResume : undefined}
               commands={chipCommands}
               thinkingExpanded={settings?.thinkingExpanded ?? false}

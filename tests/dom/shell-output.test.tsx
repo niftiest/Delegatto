@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest'
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { Transcript } from '../../src/renderer/components/Transcript'
 
 const run = (output: string) => [
@@ -17,6 +17,8 @@ describe('what a ! command printed', () => {
     expect(details.open).toBe(false)
     expect(c.querySelector('.shell-output-label')?.textContent).toBe('Output · 3 lines')
     expect(c.querySelector('.shell-output-preview')?.textContent).toBe('To sign in, open https://microsoft.com/devicelogin')
+    expect(details.querySelector('pre.shell-output')).toBeNull()
+    fireEvent.click(details.querySelector('summary')!)
     expect(details.querySelector('pre.shell-output')?.textContent).toContain('ABC123')
   })
 
