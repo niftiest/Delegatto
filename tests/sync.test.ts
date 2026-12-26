@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodePath } from '../src/main/manage/paths'
@@ -54,13 +54,14 @@ type Pc = {
   run: Runner
   titles: Map<string, string>
   incoming: SyncIncoming[][]
+  catchUps: Array<{ on: boolean; incoming: string[] }>;
   transfers: Array<SyncTransfer | null>
   keys: ReturnType<typeof memoryKeys>
   projectRepos: boolean
 }
 
 /** `again`: the same PC, with Delegatto started over. */
-function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
+function makePc(name: string, opts: { run?: Runner; again?: Pc; sleep?: (ms: number) => Promise<void> } = {}): Pc {
   const tree = opts.again?.tree ?? new FakeClaudeTree()
   const keys = opts.again?.keys ?? memoryKeys()
   const dataDir = join(base, `${name}-data`)
@@ -72,6 +73,7 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
   const titles = new Map<string, string>()
   const incoming: SyncIncoming[][] = []
   const transfers: Array<SyncTransfer | null> = []
+  const catchUps: Pc['catchUps'] = []
   const run = opts.run ?? realRunner
   const service = new SyncService({
     paths: tree.paths, run, hub, keys, dataDir, hostname: name,
@@ -89,9 +91,10 @@ function makePc(name: string, opts: { run?: Runner; again?: Pc } = {}): Pc {
     onChange: () => {},
     onIncoming: list => { incoming.push(list) },
     onTransfer: t => { transfers.push(t) },
-    sleep: () => Promise.resolve()
+    onCatchUp: on => { catchUps.push({ on, incoming: service.incomingChats().map(i => i.sessionId) }) },
+    sleep: opts.sleep ?? (() => Promise.resolve())
   })
-  const pc: Pc = { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, keys, projectRepos: true }
+  const pc: Pc = { name, tree, service, busy, open, external, stopped, dataDir, run, titles, incoming, transfers, catchUps, keys, projectRepos: true }
   return pc
 }
 
@@ -571,10 +574,11 @@ describe('syncing between two PCs', () => {
 
   it('puts what is moving in one line', () => {
     const t: SyncTransfer = { direction: 'download', name: 'HotspotProxy', index: 1, count: 2, percent: 75, bytes: 12.25 * 2 ** 20, perSecond: 123 * 1024 }
-    expect(transferLabel(t)).toBe('Syncing 1 of 2: HotspotProxy · ↓ 123 KB/s · 12.3 MB · 75%')
-    expect(transferLabel({ ...t, direction: 'upload', perSecond: 2.5 * 2 ** 20 })).toBe('Syncing 1 of 2: HotspotProxy · ↑ 2.5 MB/s · 12.3 MB · 75%')
-    expect(transferLabel({ ...t, percent: null, bytes: 0, perSecond: null })).toBe('Syncing 1 of 2: HotspotProxy · ↓ starting')
-    expect(transferLabel(t, true)).toBe('Syncing 1 of 2: HotspotProxy · ↓ waiting for GitHub · 12.3 MB · 75%')
+    expect(transferLabel(t)).toBe('Downloading 1 of 2: HotspotProxy · ↓ 123 KB/s · 12.3 MB · 75%')
+    expect(transferLabel({ ...t, direction: 'upload', perSecond: 2.5 * 2 ** 20 })).toBe('Uploading 1 of 2: HotspotProxy · ↑ 2.5 MB/s · 12.3 MB · 75%')
+    expect(transferLabel({ ...t, percent: null, bytes: 0, perSecond: null })).toBe('Downloading 1 of 2: HotspotProxy · ↓ starting')
+    expect(transferLabel({ ...t, count: 1 })).toBe('Downloading HotspotProxy · ↓ 123 KB/s · 12.3 MB · 75%')
+    expect(transferLabel(t, true)).toBe('Downloading 1 of 2: HotspotProxy · ↓ waiting for GitHub · 12.3 MB · 75%')
   })
 
   it('says which project is moving, one at a time, both ways', async () => {
@@ -1428,6 +1432,67 @@ describe('other PCs and project code', () => {
     expect(repoFiles().some(f => f.includes(projectId))).toBe(false)
     expect(existsSync(chatFile(a, rootA, sid))).toBe(true)
     expect(existsSync(chatFile(b, rootB, sid))).toBe(true)
+  })
+
+  it('catching up holds chats until it knows what is new, and by then the ones getting messages are named', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    await ok(b.service.syncNow()); await ok(a.service.syncNow())
+    b.catchUps.length = 0
+    // Nothing new: held, then let go.
+    await b.service.startUp()
+    expect(b.catchUps.map(c => c.on)).toEqual([true, false])
+    expect(b.service.isCatchingUp()).toBe(false)
+    // Something new: the chat is already marked as getting messages when the rest are let go.
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'while B was off')}\n`)
+    await ok(a.service.syncNow())
+    b.catchUps.length = 0
+    await b.service.startUp()
+    expect(b.catchUps).toEqual([{ on: true, incoming: [] }, { on: false, incoming: [sid] }])
+    expect(textsOf(chatFile(b, rootB, sid))).toContain('while B was off')
+  })
+
+  it('catching up lets go when GitHub cannot be reached, and does nothing with automatic sync off', async () => {
+    const { b } = await pair()
+    renameSync(bare, `${bare}.away`)
+    b.catchUps.length = 0
+    await b.service.startUp()
+    expect(b.catchUps.map(c => c.on)).toEqual([true, false])
+    renameSync(`${bare}.away`, bare)
+    b.service.setAuto(false)
+    b.catchUps.length = 0
+    await b.service.startUp()
+    expect(b.catchUps).toEqual([])
+  })
+
+  it('a message waits for a check already under way, and for the messages it brings', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    const late = makePc('PC-B', { again: b, sleep: () => new Promise(() => {}) })
+    await late.service.tick()
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'sent on A a moment ago')}\n`)
+    await ok(a.service.syncNow())
+    void late.service.tick()
+    await late.service.beforeSend(sid, rootB, 5000)
+    expect(textsOf(chatFile(late, rootB, sid))).toContain('sent on A a moment ago')
+  })
+
+  it('Sync now says what it downloaded and what it uploaded', async () => {
+    const { a, b, rootA, rootB, sid } = await pair()
+    const nameA = (await a.service.status()).projects.find(p => p.projectId !== null)!.name
+    await ok(b.service.syncNow()); await ok(a.service.syncNow())
+    expect(await a.service.syncNow()).toEqual({ ok: true, downloaded: [], uploaded: [] })
+    appendFileSync(chatFile(a, rootA, sid), `${userRow(rootA, sid, 'from A')}\n`)
+    expect(await a.service.syncNow()).toEqual({ ok: true, downloaded: [], uploaded: [nameA] })
+    const got = await b.service.syncNow()
+    expect(got).toMatchObject({ ok: true, uploaded: [] })
+    expect(got.ok && got.downloaded).toHaveLength(1)
+    expect(textsOf(chatFile(b, rootB, sid))).toContain('from A')
+    // Both ways in one press.
+    const other = randomUUID()
+    a.tree.addSessionRaw(rootA, other, userRow(rootA, other, 'a new chat on A'))
+    await ok(a.service.syncNow())
+    appendFileSync(chatFile(b, rootB, sid), `${userRow(rootB, sid, 'from B')}\n`)
+    const both = await b.service.syncNow()
+    expect(both.ok && [both.downloaded.length, both.uploaded.length]).toEqual([1, 1])
   })
 
   it('starting fresh keeps every project and drops old history, and other PCs carry on', async () => {

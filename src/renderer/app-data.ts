@@ -29,6 +29,8 @@ export type AppData = {
   refreshNav: () => void
   planUsage: PlanUsage
   incoming: SyncIncoming[]
+  /** Set while synced chats wait to hear what other PCs added; calling it stops waiting. */
+  catchingUp: (() => void) | null
   remote: RemoteSession[]
   active: ActiveChat[]
   syncStatus: SyncStatus | null
@@ -96,6 +98,13 @@ export function useAppData(refreshNav: () => void): AppData {
       setIncoming(list)
     })
   }, [])
+  const [catchingUp, setCatchingUp] = useState(false)
+  useEffect(() => {
+    let heard = false
+    void api.syncCatchingUp().then(on => { if (!heard) setCatchingUp(on === true) }).catch(() => {})
+    return api.onSyncCatchUp(on => { heard = true; setCatchingUp(on) })
+  }, [])
+  const skipCatchUp = useCallback(() => setCatchingUp(false), [])
   // Chats a live claude has under Remote Control (/rc) -- badged in the rail,
   // chat list, session list and chat header. App-wide, pushed by main.
   const [remote, setRemote] = useState<RemoteSession[]>([])
@@ -297,7 +306,7 @@ export function useAppData(refreshNav: () => void): AppData {
 
   return {
     settings, setSettings, channels, setChannels, channelsRef, refreshNav: refreshNavLatest,
-    planUsage, incoming, remote, active, syncStatus, syncStates,
+    planUsage, incoming, catchingUp: catchingUp ? skipCatchUp : null, remote, active, syncStatus, syncStates,
     permissionsByPk, permArrivedRef, onResolvePermission,
     elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk,
     draftsRef, refreshUpdateHold

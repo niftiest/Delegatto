@@ -25,7 +25,7 @@ export function useSyncTransfer(): TransferNow | null {
   return transfer === null ? null : { transfer, stalled }
 }
 
-/** "Syncing 1 of 2: Name · ↓ 123 KB/s · 12.3 MB · 75%" over a bar. */
+/** "Downloading 1 of 2: Name · ↓ 123 KB/s · 12.3 MB · 75%" over a bar. */
 export function SyncTransferBar({ now }: { now: TransferNow }) {
   const { percent } = now.transfer
   return (

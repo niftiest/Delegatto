@@ -13,6 +13,14 @@ function size(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
+const listed = (names: string[]): string => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
+
+/** What Sync now did each way. */
+function movedText(downloaded: string[], uploaded: string[]): string {
+  if (downloaded.length === 0 && uploaded.length === 0) return 'Up to date: nothing new to download or upload.'
+  return `${downloaded.length > 0 ? `Downloaded what’s new in ${listed(downloaded)}. ` : ''}${uploaded.length > 0 ? `Uploaded what’s new in ${listed(uploaded)}.` : 'Nothing to upload.'}${downloaded.length === 0 ? ' Nothing to download.' : ''}`
+}
+
 /** Settings > Project sync: connect a private repo, choose projects, set up projects from other PCs. */
 export function SyncSettings({ reviewId }: { reviewId?: string }) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
@@ -24,6 +32,8 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
   const [turnedOff, setTurnedOff] = useState<SyncProjectRow[]>([])
   const moving = useSyncTransfer()
   const [syncedNow, setSyncedNow] = useState<string | null>(null)
+  /** Sync now was pressed and hasn't finished. */
+  const [syncing, setSyncing] = useState(false)
 
   useEffect(() => {
     void api.syncStatus().then(s => {
@@ -46,14 +56,14 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
 
   async function syncNow(): Promise<void> {
     setSyncedNow(null)
-    let moved = false
-    const off = api.onSyncTransfer(t => { if (t !== null) moved = true })
-    const r = await api.syncNow().finally(off)
-    report(r)
-    if (!r.ok) return
-    const names = synced.map(p => p.name).join(', ')
-    setSyncedNow(synced.length === 0 ? 'No projects sync on this PC yet.'
-      : `${moved ? 'Synced' : 'Checked'} ${synced.length} project${synced.length === 1 ? '' : 's'}${moved ? '' : ', nothing new'}: ${names}.`)
+    setSyncing(true)
+    try {
+      const r = await api.syncNow()
+      report(r)
+      if (r.ok) setSyncedNow(movedText(r.downloaded, r.uploaded))
+    } finally {
+      setSyncing(false)
+    }
   }
 
   async function optIn(row: SyncProjectRow): Promise<void> {
@@ -89,7 +99,12 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
         </>
       )}
 
-      <h3 className="settings-sub">Synced projects ({synced.length})</h3>
+      <div className="sync-heading">
+        <h3 className="settings-sub">Synced projects ({synced.length})</h3>
+        <button type="button" className="btn-primary" disabled={syncing} onClick={() => void syncNow()}>{syncing ? 'Syncing…' : 'Sync now'}</button>
+      </div>
+      {syncedNow !== null ? <p className="settings-note" role="status">{syncedNow}</p>
+        : <p className="settings-note">Downloads what’s new from your other PCs, then uploads what’s new here.</p>}
       {synced.length > 0 && <p className="settings-note">Every project that syncs on this PC is listed here. The others stay on this PC only.</p>}
       {synced.length === 0 && justOff.length === 0 && <p className="settings-note">None yet.</p>}
       {synced.map(p => (
@@ -148,10 +163,6 @@ export function SyncSettings({ reviewId }: { reviewId?: string }) {
           <div className="settings-row-label">Sync automatically<span className="settings-hint">Checks GitHub every minute or two, and after each reply. Off: only when you press Sync now.</span></div>
           <input type="checkbox" checked={status.auto} onChange={e => { void api.syncSetAuto(e.target.checked) }} />
         </label>
-        <div className="sync-actions">
-          <button type="button" className="btn-secondary" disabled={status.busy} title={status.busy ? 'A sync is running now. You can press this again once it’s done.' : undefined} onClick={() => void syncNow()}>{status.busy ? 'Already syncing…' : 'Sync now'}</button>
-          {syncedNow !== null && !status.busy && <span className="settings-note" role="status">{syncedNow}</span>}
-        </div>
         <p className="settings-note">All your synced projects are kept in one private GitHub repo: {status.repo}{status.repoSizeBytes !== null ? ` (${size(status.repoSizeBytes)})` : ''}.</p>
         {status.repoSizeBytes !== null && status.repoSizeBytes > 2 ** 30 && (
           <p className="settings-note">GitHub suggests keeping repos under 1 GB. “Start fresh” removes old versions, and syncing fewer projects helps too.</p>

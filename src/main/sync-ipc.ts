@@ -17,9 +17,10 @@ import { SYNC_IPC, type FindingDecisions, type SyncChatInfo, type TakeOverOutcom
  *  protection for the key on this PC, timers, and the window. */
 
 const CHECK_EVERY_MS = 90_000
-const FIRST_CHECK_MS = 20_000
+/** Coming back to a window checks again, unless the last check is newer than this. */
+const FOCUS_CHECK_MS = 30_000
 const AFTER_TURN_MS = 5_000
-const BEFORE_SEND_WAIT_MS = 2_000
+const BEFORE_SEND_WAIT_MS = 5_000
 
 function repoApiError(text: string): boolean {
   return /HTTP 404|Not Found/i.test(text)
@@ -149,6 +150,7 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     },
     onIncoming: list => send(SYNC_IPC.incoming, list),
     onTransfer: t => send(SYNC_IPC.transfer, t),
+    onCatchUp: on => send(SYNC_IPC.catchUp, on),
     onChange: () => {
       // Coalesced: the status walks the project folders.
       if (pushTimer !== null) return
@@ -213,6 +215,7 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     [SYNC_IPC.recoveryKey]: () => service.recoveryKey(),
     [SYNC_IPC.turnOn]: (_e, key: string | null) => service.turnOn(typeof key === 'string' ? key : null),
     [SYNC_IPC.incomingNow]: () => service.incomingChats(),
+    [SYNC_IPC.catchUpNow]: () => service.isCatchingUp(),
     [SYNC_IPC.transferNow]: () => service.currentTransfer(),
     [SYNC_IPC.replaceRecoveryKey]: () => service.replaceRecoveryKey(),
     [SYNC_IPC.disconnect]: () => service.disconnect()
@@ -235,9 +238,11 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
   })
 
   const check = (): void => { void service.tick() }
-  const first = setTimeout(check, FIRST_CHECK_MS)
+  const catchUp = (): void => { void service.startUp().catch(err => console.error('[sync] catching up failed', err)) }
+  catchUp()
+  const offFocus = hub.onAnyFocus(() => service.checkIfOlderThan(FOCUS_CHECK_MS))
   const every = setInterval(check, CHECK_EVERY_MS)
-  powerMonitor.on('resume', check)
+  powerMonitor.on('resume', catchUp)
 
   let afterTurn: NodeJS.Timeout | null = null
   return {
@@ -248,11 +253,11 @@ export function registerSyncIpc(db: Catalog, hub: WindowHub, engine: EngineIpcHa
     projectFolderRenamed: (from, to) => service.projectFolderRenamed(from, to),
     projectDeleted: async workingDir => { await service.projectDeleted(workingDir) },
     dispose() {
-      clearTimeout(first)
+      offFocus()
       clearInterval(every)
       if (afterTurn !== null) clearTimeout(afterTurn)
       if (pushTimer !== null) clearTimeout(pushTimer)
-      powerMonitor.removeListener('resume', check)
+      powerMonitor.removeListener('resume', catchUp)
       offVisibility()
       for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel)
     }

@@ -15,6 +15,8 @@ export const SYNC_IPC = {
   enableProgress: 'sync:enableProgress',
   incoming: 'sync:incoming',
   incomingNow: 'sync:incomingNow',
+  catchUp: 'sync:catchUp',
+  catchUpNow: 'sync:catchUpNow',
   transfer: 'sync:transfer',
   transferNow: 'sync:transferNow',
   disableProject: 'sync:disableProject',
@@ -88,8 +90,9 @@ function amount(bytes: number): string {
 export function transferLabel(t: SyncTransfer, stalled = false): string {
   const arrow = t.direction === 'download' ? '↓' : '↑'
   const speed = stalled ? 'waiting for GitHub' : t.perSecond !== null ? `${amount(t.perSecond)}/s` : t.percent === null ? 'starting' : ''
+  const what = `${t.direction === 'download' ? 'Downloading' : 'Uploading'} ${t.count > 1 ? `${t.index} of ${t.count}: ` : ''}${t.name}`
   return [
-    `Syncing ${t.index} of ${t.count}: ${t.name}`, `${arrow} ${speed}`.trim(),
+    what, `${arrow} ${speed}`.trim(),
     ...(t.bytes > 0 ? [amount(t.bytes)] : []), ...(t.percent !== null ? [`${t.percent}%`] : [])
   ].join(' · ')
 }
@@ -226,6 +229,8 @@ export type ResolveOutcome =
   | { ok: false; error: string }
 
 export type SyncResult = { ok: true } | { ok: false; error: string }
+/** Sync now: the names of the projects something new came in for, and went out from. */
+export type SyncNowResult = { ok: true; downloaded: string[]; uploaded: string[] } | { ok: false; error: string }
 
 /** What the chat list says about something waiting on GitHub. `ids` are what dismissing it covers. */
 export type SyncOffer = { text: string; ids: string[] }
@@ -284,13 +289,18 @@ export type SyncApi = {
   /** Chats getting messages from another PC right now. */
   syncIncoming(): Promise<SyncIncoming[]>
   onSyncIncoming(cb: (list: SyncIncoming[]) => void): () => void
+  /** Whether this PC, just started or woken, is still finding out what other PCs added. Synced
+   *  chats can't be written to until it knows. */
+  syncCatchingUp(): Promise<boolean>
+  onSyncCatchUp(cb: (on: boolean) => void): () => void
   /** What's moving to or from GitHub right now, if anything. */
   syncTransfer(): Promise<SyncTransfer | null>
   onSyncTransfer(cb: (t: SyncTransfer | null) => void): () => void
   syncDisableProject(projectId: string): Promise<SyncResult>
   /** Progress arrives through onSyncEnableProgress, for the folder. */
   syncLinkProject(projectId: string, folder: string): Promise<LinkOutcome>
-  syncNow(): Promise<SyncResult>
+  /** Downloads what's new from other PCs, then uploads what's new here. */
+  syncNow(): Promise<SyncNowResult>
   syncDecideFindings(projectId: string, decisions: FindingDecisions): Promise<SyncResult>
   syncResolveConflict(sessionId: string): Promise<ResolveOutcome>
   syncChatInfo(sessionPk: number): Promise<SyncChatInfo>

@@ -26,7 +26,7 @@ describe('Settings > Project sync while something is moving', () => {
     await open(true)
     expect(screen.getByText('Checking for changes…')).toBeTruthy()
     act(() => { fake.emit('onSyncTransfer', MOVING) })
-    expect(screen.getByText('Syncing 1 of 2: PlantPal · ↓ 123 KB/s · 3.0 MB · 75%')).toBeTruthy()
+    expect(screen.getByText('Downloading 1 of 2: PlantPal · ↓ 123 KB/s · 3.0 MB · 75%')).toBeTruthy()
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('75')
     act(() => { fake.emit('onSyncTransfer', null) })
     expect(screen.queryByRole('progressbar')).toBeNull()
@@ -37,24 +37,45 @@ describe('Settings > Project sync while something is moving', () => {
     vi.useFakeTimers()
     act(() => { fake.emit('onSyncTransfer', MOVING) })
     act(() => { vi.advanceTimersByTime(10_000) })
-    expect(screen.getByText('Syncing 1 of 2: PlantPal · ↓ waiting for GitHub · 3.0 MB · 75%')).toBeTruthy()
+    expect(screen.getByText('Downloading 1 of 2: PlantPal · ↓ waiting for GitHub · 3.0 MB · 75%')).toBeTruthy()
   })
 
-  it('says why Sync now can’t be pressed, and whose folder each one is', async () => {
+  it('has Sync now in plain sight, saying it goes both ways', async () => {
+    await open(false)
+    const button = screen.getByRole('button', { name: 'Sync now' })
+    expect(button.closest('details')).toBeNull()
+    expect(screen.getByText('Downloads what’s new from your other PCs, then uploads what’s new here.')).toBeTruthy()
+  })
+
+  it('can be pressed during a background check, and only says Syncing once it was', async () => {
     await open(true)
-    expect((screen.getByRole('button', { name: 'Already syncing…' }) as HTMLButtonElement).disabled).toBe(true)
+    let finish = (): void => {}
+    fake.override({ syncNow: () => new Promise(r => { finish = () => r({ ok: true, downloaded: [], uploaded: [] }) }) })
+    const button = screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button); await flush()
+    expect(button.textContent).toBe('Syncing…')
+    expect(button.disabled).toBe(true)
+    await act(async () => { finish() })
+    expect(button.textContent).toBe('Sync now')
+  })
+
+  it('says whose folder each one is', async () => {
+    await open(true)
     expect(screen.getByText('Folder on this PC: C:\\work\\PlantPal')).toBeTruthy()
     expect(screen.getByText(/Every project that syncs on this PC is listed here/)).toBeTruthy()
   })
 
-  it('names what Sync now covered once it is done', async () => {
+  it.each([
+    [[], [], 'Up to date: nothing new to download or upload.'],
+    [['PlantPal'], [], 'Downloaded what’s new in PlantPal. Nothing to upload.'],
+    [[], ['PlantPal', 'Orchard'], 'Uploaded what’s new in PlantPal and Orchard. Nothing to download.'],
+    [['PlantPal'], ['A', 'B', 'C'], 'Downloaded what’s new in PlantPal. Uploaded what’s new in A, B and C.']
+  ])('says what Sync now moved each way: %j, %j', async (downloaded, uploaded, text) => {
     await open(false)
-    fake.override({ syncNow: () => Promise.resolve({ ok: true }) })
+    fake.override({ syncNow: () => Promise.resolve({ ok: true, downloaded, uploaded }) })
     fireEvent.click(screen.getByRole('button', { name: 'Sync now' })); await flush()
-    expect(screen.getByText('Checked 1 project, nothing new: PlantPal.')).toBeTruthy()
-    fake.override({ syncNow: () => { fake.emit('onSyncTransfer', MOVING); fake.emit('onSyncTransfer', null); return Promise.resolve({ ok: true }) } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sync now' })); await flush()
-    expect(screen.getByText('Synced 1 project: PlantPal.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(text)
   })
 
   it('says the repo is where every project is kept, so it isn’t taken for a project', async () => {

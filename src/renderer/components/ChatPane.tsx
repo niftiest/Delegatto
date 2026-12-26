@@ -186,7 +186,7 @@ const JUST_ARRIVED_MS = 10_000
  *  belongs to the last one (see openSession). */
 export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, session, project, sessions, data, rail, sync, railSlot, sideSlot = null, railShown, onSideOpened, onOpenDesign, designOpen = false, hidden, variant, focused, onFocus, headerStart, headerEnd, dialogSlot, onOpenSession, onOpenChat, onSessionUpdated, onSessionsChanged, onMountOpened, app }: ChatPaneProps) {
   const split = variant === 'split'
-  const { settings, setSettings, channels, planUsage, incoming, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
+  const { settings, setSettings, channels, planUsage, incoming, catchingUp, remote, syncStates, permissionsByPk, elicitations, setChatElicitations, sendingPks, markSending, agentRunsByPk, draftsRef, refreshUpdateHold } = data
   const refreshNavRef = useRef(data.refreshNav)
   refreshNavRef.current = data.refreshNav
   const syncChat = sync.chat
@@ -1573,7 +1573,7 @@ export function ChatPane({ ref, remoteUse = null, onSwitchToRemote = null, sessi
           // session into another. What's in progress survives the switch: text
           // via draftsRef, chips and the queue in composeStore.
           <Composer key={`composer-${session.id}`} sessionPk={session.id} running={running && !stale}
-            alwaysSendNow={projectSettings.alwaysSendNow ?? settings?.alwaysSendNow ?? false} onSendNow={uuid => { void api.sendNow(session.id, uuid) }} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn}
+            alwaysSendNow={projectSettings.alwaysSendNow ?? settings?.alwaysSendNow ?? false} onSendNow={uuid => { void api.sendNow(session.id, uuid) }} focused={focused} settled={settledPk === session.id} shellStops={shellStops} onCycleMode={() => { const next = nextPermissionMode(chatMode); changeChatMode(next); return permissionModeLabel(next) }} lock={externalLock} syncing={syncingIn} catchingUp={syncChat.info.synced && !running ? catchingUp : null}
             inUse={inUse === null ? null : <InUseBar key={session.id} sessionPk={session.id} use={inUse} paused={syncChat.info.paused}
               onMoved={() => { setMovedUse(`${inUse.chat.id} ${session.id}`); syncChat.refresh(); inUse.refresh() }} />} cwd={project.cwd ?? null} suggestion={suggestion}
             agents={initAgents} skills={initSkills} designs={settings?.designs === true} onOpenDesign={onOpenDesign}

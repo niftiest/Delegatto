@@ -103,7 +103,7 @@ export function runningHint(queued: number): string {
     : 'Enter queues for Claude\'s next step · Esc stops'
 }
 
-export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, inUse = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables, designs = false, onOpenDesign }: {
+export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow, focused = true, settled = false, shellStops = 0, onCycleMode, lock = null, syncing = null, catchingUp = null, inUse = null, cwd = null, suggestion = null, agents = null, skills = null, onHijack, onShellCommand, initialDraft, onDraftChange, onSend, onSubmit, onInterrupt, onRewind, onCancelSending, onQueueLengthChange, onRunHint, onOpenVariables, designs = false, onOpenDesign }: {
   /** Shows a claude.ai page beside the chat. */
   onOpenDesign?: (url: string, title: string) => void
   /** Offer the user's claude.ai designs under +. */
@@ -129,6 +129,9 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   /** Set while messages from another PC are being added to this chat: nothing can be sent
    *  until they're in, and the chat reloads to show them. Any draft text is kept. */
   syncing?: SyncIncoming | null
+  /** Set while it isn't known yet whether another PC added to this chat: the box waits, and
+   *  calling it is "Type anyway". */
+  catchingUp?: (() => void) | null
   /** Says the chat is in use on another PC, in place of writing here. */
   inUse?: ReactNode
   /** The chat's folder: where / commands and @ files come from. */
@@ -203,7 +206,8 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   const [hijackError, setHijackError] = useState<string | null>(null)
   const hijackState = lock === null ? null : hijackBlock(lock)
   const moving = useSyncTransfer()
-  const blocked = lock !== null || syncing !== null || inUse !== null
+  const waitsForSync = syncing !== null || catchingUp !== null
+  const blocked = lock !== null || waitsForSync || inUse !== null
   useEffect(() => { if (hijackState !== null) setHijackConfirm(false) }, [hijackState])
   useEffect(() => { if (lock === null) { setHijackConfirm(false); setHijackError(null) } }, [lock])
   async function hijack() {
@@ -329,7 +333,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
     const next = nextHeld(queue)
     if (prevRunning.current && !running && next !== undefined && !blocked) sendHeld(next)
     prevRunning.current = running
-  }, [running, queue, onSend, lock, syncing]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [running, queue, onSend, lock, waitsForSync]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const seenStops = useRef(shellStops)
   useEffect(() => {
@@ -350,14 +354,17 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
   }, [settled])
 
   // A message held while messages came in from another PC goes once they're in.
-  const wasSyncing = useRef(syncing !== null)
+  const wasSyncing = useRef(waitsForSync)
   useEffect(() => {
     const was = wasSyncing.current
-    wasSyncing.current = syncing !== null
-    if (!was || blocked || running) return
+    wasSyncing.current = waitsForSync
+    if (!was || blocked) return
+    // Being held took the cursor out of the box.
+    if (focused && (document.activeElement === null || document.activeElement === document.body)) textareaRef.current?.focus()
+    if (running) return
     const next = nextHeld(queue)
     if (next !== undefined) sendHeld(next)
-  }, [syncing]) // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waitsForSync]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follows the queue's messages through Claude Code.
   const queueRef = useRef(queue)
@@ -823,6 +830,17 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
           </span>
         </div>
       )}
+      {catchingUp !== null && syncing === null && lock === null && inUse === null && (
+        <div className="composer-lock composer-syncing" role="status">
+          <span className="composer-lock-icon" aria-hidden="true">⟳</span>
+          <span className="composer-syncing-body">
+            <span>Checking for new messages from your other PCs… You can type once that’s done.</span>
+          </span>
+          <span className="composer-lock-actions">
+            <button type="button" className="btn-secondary" title="If another PC has added to this chat, a message sent now can split it in two" onClick={catchingUp}>Type anyway</button>
+          </span>
+        </div>
+      )}
       {showSuggestion && (
         <button type="button" className="composer-suggestion" title="Tab or click to use it; it won’t send until you press Enter" onClick={useSuggestion}>
           <span aria-hidden="true">✦</span> {suggestion}
@@ -842,7 +860,7 @@ export function Composer({ sessionPk, running, alwaysSendNow = false, onSendNow,
           <textarea
             ref={textareaRef}
             className="composer-input"
-            placeholder={lock !== null || inUse !== null ? 'Chat is open elsewhere' : syncing !== null ? 'Syncing new messages…' : 'Message Claude  ·  / for commands  ·  @ for files  ·  ! for a shell command'}
+            placeholder={lock !== null || inUse !== null ? 'Chat is open elsewhere' : syncing !== null ? 'Syncing new messages…' : catchingUp !== null ? 'Checking your other PCs…' : 'Message Claude  ·  / for commands  ·  @ for files  ·  ! for a shell command'}
             disabled={blocked}
             value={text}
             rows={1}

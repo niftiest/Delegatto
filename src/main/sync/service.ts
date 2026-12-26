@@ -19,7 +19,7 @@ import { isSessionId, isTextFile, keyEndingAt, locateRow, readRows, rowKey, says
 import { readFilesUsed, type FileUsed } from './files-used'
 import type {
   EnableProgress, SyncIncoming, FindingDecisions, GithubState, LinkOutcome, ProjectScan, RemoteProject, RepoSearch, ResolveOutcome, ScanProgress,
-  SecretFinding, FileNotHere, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncResult, SyncStatus, SyncTransfer
+  SecretFinding, FileNotHere, SetupOutcome, TurnOnOutcome, SyncChatInfo, TakeOverOutcome, SyncConflict, SyncDevice, SyncProjectRow, SyncNowResult, SyncResult, SyncStatus, SyncTransfer
 } from '../../shared/sync-types'
 
 /** Keeps chosen projects' chats the same across PCs through a private GitHub repo.
@@ -55,6 +55,16 @@ const CLOSE_WAIT_MS = 8_000
 const SCAN_CACHE_MS = 60_000
 /** How far claude.ai's clock and the other PC's may disagree on when a chat last changed. */
 const UPLOAD_SLACK_MS = 2 * 60_000
+/** Catching up: how often GitHub is tried, since a PC that just woke may not be online yet, and
+ *  how long chats are held at most. */
+const CATCH_UP_TRIES = 4
+const CATCH_UP_RETRY_MS = 3_000
+const CATCH_UP_MS = 30_000
+/** The longest a message is held for messages that are coming in. */
+const INCOMING_WAIT_MS = 2 * 60_000
+/** The two halves of Sync now, as Settings shows them. */
+const CHECKING_GITHUB = 'Checking GitHub for anything new'
+const CHECKING_HERE = 'Checking this PC for anything new'
 /** How long to wait for the other PC to upload its last reply. */
 const UPLOAD_LOOKS = 5
 const UPLOAD_LOOK_EVERY_MS = 15_000
@@ -105,6 +115,8 @@ export type SyncDeps = {
   projectRepos(): boolean
   onChange(): void
   /** Which chats are getting messages from another PC, each time that changes. */
+  /** This PC started or stopped finding out what other PCs added; see startUp. */
+  onCatchUp?(on: boolean): void
   onIncoming?(list: SyncIncoming[]): void
   /** What's moving to or from GitHub, a few times a second while something is. */
   onTransfer?(t: SyncTransfer | null): void
@@ -284,12 +296,17 @@ export class SyncService {
   private queue: Promise<unknown> = Promise.resolve()
   private busyCount = 0
   private activity: string | null = null
+  /** What Sync now has moved so far, by project; null when nobody pressed it. */
+  private moved: { downloaded: Set<string>; uploaded: Set<string> } | null = null
   private lastError: string | null = null
   private lastCheckAt: number | null = null
   private repoSize: number | null = null
   /** Chats getting messages from another PC in this pass, by session id. */
   private incoming = new Map<string, SyncIncoming>()
   private incomingSentAt = 0
+  private catchingUp = false
+  /** A check GitHub hasn't answered yet: `answered` once it's known which chats have something new. */
+  private asking: { answered: Promise<void>; answer: () => void } | null = null
   private transfer: SyncTransfer | null = null
   private transferSentAt = 0
 
@@ -1156,34 +1173,99 @@ export class SyncService {
 
   // ---------------------------------------------------------------- the sync itself
 
-  syncNow(): Promise<SyncResult> {
-    return this.guarded('Syncing', async () => {
+  async syncNow(): Promise<SyncNowResult> {
+    const moved = { downloaded: new Set<string>(), uploaded: new Set<string>() }
+    const result = await this.guarded(CHECKING_GITHUB, async () => {
       this.requireRepo()
-      await this.cycle()
+      this.moved = moved
+      try { await this.cycle() } finally { this.moved = null }
       await this.publishPresence(false)
       await this.refreshPresence(true)
     })
+    return result.ok ? { ok: true, downloaded: [...moved.downloaded], uploaded: [...moved.uploaded] } : result
+  }
+
+  /** Says which half of Sync now is under way. */
+  private step(label: string): void {
+    if (this.moved === null || this.activity === label) return
+    this.activity = label
+    this.deps.onChange()
   }
 
   /** The periodic check: one small request, and a full sync only if something changed. */
   tick(): Promise<void> {
     if (this.state.repo === null || !this.state.auto) return Promise.resolve()
+    if (this.asking === null) {
+      let answer = (): void => {}
+      const answered = new Promise<void>(r => { answer = r })
+      this.asking = { answered, answer }
+    }
     return this.enqueue('Checking for changes', async () => {
       try {
         await this.checkOnce()
         this.lastError = null
+        this.knowWhatsNew()
       } catch (e) {
         const text = errorText(e)
         if (text !== this.lastError) console.warn(`[sync] check failed: ${text}`)
         this.lastError = text
+      } finally {
+        this.stopAsking()
       }
     })
   }
 
+  private stopAsking(): void {
+    this.asking?.answer()
+    this.asking = null
+  }
+
+  /** GitHub has answered, and any chat with something new is marked, so the rest can go on. */
+  private knowWhatsNew(): void {
+    this.lastCheckAt = this.now()
+    this.stopAsking()
+    this.setCatchingUp(false)
+  }
+
+  private setCatchingUp(on: boolean): void {
+    if (this.catchingUp === on) return
+    this.catchingUp = on
+    this.deps.onCatchUp?.(on)
+  }
+
+  isCatchingUp(): boolean {
+    return this.catchingUp
+  }
+
+  /** Delegatto just started, or the PC just woke: other PCs may have gone on with chats here, so
+   *  they're held until it's known which. Lets go when GitHub can't be reached. */
+  async startUp(): Promise<void> {
+    if (this.catchingUp || this.codec === null || this.state.repo === null || !this.state.auto) return
+    if (Object.keys(this.state.projects).length === 0) return
+    this.setCatchingUp(true)
+    const limit = setTimeout(() => this.setCatchingUp(false), CATCH_UP_MS)
+    try {
+      for (let n = 1; this.catchingUp; n++) {
+        await this.tick()
+        if (!this.catchingUp || n === CATCH_UP_TRIES) break
+        await this.sleep(CATCH_UP_RETRY_MS)
+      }
+    } finally {
+      clearTimeout(limit)
+      this.setCatchingUp(false)
+    }
+  }
+
+  /** Someone came back to the window: look again, unless that was just done. */
+  checkIfOlderThan(ms: number): void {
+    if (this.asking !== null || (this.lastCheckAt !== null && this.now() - this.lastCheckAt < ms)) return
+    void this.tick()
+  }
+
   private async checkOnce(): Promise<void> {
     if (this.git === null || this.codec === null) return
-    this.lastCheckAt = this.now()
     const remote = await this.git.listRemote()
+    if (remote.main === this.state.remoteSha) this.knowWhatsNew()
     if (remote.main !== this.state.remoteSha || await this.localChanged()) await this.cycle()
     const changed = remote.presence.size !== this.presenceShas.size ||
       [...remote.presence].some(([id, sha]) => this.presenceShas.get(id) !== sha)
@@ -1270,17 +1352,19 @@ export class SyncService {
     for (let attempt = 1; attempt <= PUSH_ATTEMPTS; attempt++) {
       const watch = this.enableProgress
       watch?.report({ workingDir: watch.root, phase: 'download', done: 0, total: 0 })
+      this.step(CHECKING_GITHUB)
       const paused = this.state.paused ?? [], leftOut = this.state.leftOut ?? []
       if (paused.length !== leftOut.length || paused.some(id => !leftOut.includes(id))) await this.applySparse()
-      const main = await this.pull((paths, lastBy) => this.markIncoming(paths, lastBy))
+      const main = await this.pull((paths, lastBy) => { this.markIncoming(paths, lastBy); this.knowWhatsNew() })
       this.checkRepoKey()
       await this.loadCatalog()
       const pending: Array<() => void> = []
       let localChanges = false
       const uploading: string[] = []
+      this.step(CHECKING_HERE)
       for (const p of Object.values(this.state.projects)) {
         const before = pending.length
-        if (await this.syncProject(p, pending)) localChanges = true
+        if (await this.syncProject(p, pending)) { localChanges = true; this.moved?.downloaded.add(this.projectName(p.projectId)) }
         if (pending.length > before) uploading.push(this.projectName(p.projectId))
       }
       if (localChanges) void this.refreshCatalogue().catch(() => {})
@@ -1302,6 +1386,7 @@ export class SyncService {
       this.setTransfer(null)
       if (pushed) {
         for (const done of pending) done()
+        for (const project of uploading) this.moved?.uploaded.add(project)
         this.state.remoteSha = await git.currentHead()
         this.finishCycle()
         this.repoSize = await this.deps.hub.sizeBytes(this.state.repo!).catch(() => this.repoSize)
@@ -2203,14 +2288,16 @@ export class SyncService {
     }
   }
 
-  /** Only asks GitHub if the last check is a few minutes old, such as after the PC woke from
-   *  sleep, and never holds a message up for long. */
+  /** Waits for a check that's under way, or makes one if the last is a few minutes old, but never
+   *  for long. Only messages coming in to this very chat hold it longer. */
   async beforeSend(sessionId: string, cwd: string | null, waitMs: number): Promise<SyncChatInfo> {
     const info = await this.chatInfo(sessionId, cwd)
     if (!info.synced || !this.state.auto) return info
-    if (this.lastCheckAt !== null && this.now() - this.lastCheckAt < STALE_CHECK_MS) return info
-    const check = this.tick()
-    await Promise.race([check, this.sleep(waitMs)])
+    const stale = this.lastCheckAt === null || this.now() - this.lastCheckAt >= STALE_CHECK_MS
+    if (this.asking === null && stale) void this.tick()
+    if (this.asking !== null) await Promise.race([this.asking.answered, this.sleep(waitMs)])
+    // Sending while they're being written would split the chat.
+    if (this.incoming.has(sessionId)) await Promise.race([this.queue, this.sleep(INCOMING_WAIT_MS)])
     return this.chatInfo(sessionId, cwd)
   }
 

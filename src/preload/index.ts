@@ -450,6 +450,12 @@ const sync: SyncApi = {
     ipcRenderer.on(SYNC_IPC.incoming, listener)
     return () => { ipcRenderer.off(SYNC_IPC.incoming, listener) }
   },
+  syncCatchingUp: () => ipcRenderer.invoke(SYNC_IPC.catchUpNow),
+  onSyncCatchUp: cb => {
+    const listener = (_e: IpcRendererEvent, on: boolean) => cb(on)
+    ipcRenderer.on(SYNC_IPC.catchUp, listener)
+    return () => { ipcRenderer.off(SYNC_IPC.catchUp, listener) }
+  },
   onSyncEnableProgress: cb => {
     const listener = (_e: IpcRendererEvent, p: EnableProgress) => cb(p)
     ipcRenderer.on(SYNC_IPC.enableProgress, listener)
